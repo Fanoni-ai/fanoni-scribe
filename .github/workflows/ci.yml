@@ -209,7 +209,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          # Bump the `v2` suffix whenever you change which browsers
+          # `e2e:install` downloads — otherwise a hit on the old cache
+          # restores only the previous browser set and tests fail with
+          # "Executable doesn't exist". v2 = chromium + webkit.
+          key: pw-v2-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
