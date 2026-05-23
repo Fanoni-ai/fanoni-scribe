@@ -25,6 +25,7 @@ import { useFetch } from '../../lib/use-fetch';
 import { Topbar } from '../../components/WebShell';
 import { Icon } from '../../components/Icon';
 import { Loading, ErrorView, Empty } from '../../components/AsyncState';
+import { PatientEditSheet } from '../../components/PatientEditSheet';
 import { fmtDate, fmtDateTime, fmtDuration } from '../../lib/format';
 
 type Tab = 'overview' | 'visits' | 'medications' | 'family' | 'documents' | 'consent';
@@ -38,6 +39,7 @@ export function PatientDetailPage() {
 function PatientDetail({ id }: { id: string }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('overview');
+  const [editing, setEditing] = useState(false);
 
   // Identity + summary lists
   const patient    = useFetch(`pat:${id}`,            () => patientsApi.get(id),                                  [id]);
@@ -65,7 +67,9 @@ function PatientDetail({ id }: { id: string }) {
         crumb={<><Link to="/web/patients" style={{ color: 'inherit' }}>PATIENTS</Link> · {p.name.toUpperCase()}</>}
         title={p.name}
         action={<div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-sm">Export chart</button>
+          <button className="btn btn-sm" onClick={() => setEditing(true)}>
+            <Icon.Edit style={{ width: 14, height: 14 }} /> Edit
+          </button>
           <button className="btn btn-primary btn-sm" onClick={() => navigate(`/web/patients/${p.id}/start`)}>New visit</button>
         </div>}
       />
@@ -142,6 +146,14 @@ function PatientDetail({ id }: { id: string }) {
           onRefresh={consentRows.refetch}
         />}
       </div>
+
+      {editing && (
+        <PatientEditSheet
+          patient={p}
+          onClose={() => setEditing(false)}
+          onSaved={() => patient.refetch()}
+        />
+      )}
     </>
   );
 }

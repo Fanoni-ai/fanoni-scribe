@@ -63,6 +63,72 @@ docker compose exec api node dist/db/seed.js   # prints initial owner password
 
 Visit http://localhost:8088, log in with the printed owner credentials.
 
+## Running Scribe + Fanoni EHR together (full integration)
+
+To develop or test the complete recording workflow — pre-visit FHIR sync, SSO, post-visit note import — run both apps at the same time.
+
+### 1. Boot Fanoni Scribe
+
+```bash
+cd /path/to/fanoni-scribe
+cp .env.example .env   # then fill in the values below
+docker compose up -d
+docker compose exec api node dist/db/migrate.js
+docker compose exec api node dist/db/seed.js   # prints owner credentials
+```
+
+Key values in Scribe's `.env` for EHR integration:
+
+```env
+EHR_FHIR_BASE_URL=http://host.docker.internal:8103   # EHR FHIR server (inside docker)
+FRONTEND_ORIGIN=http://localhost:5174                 # allow EHR origin through CORS
+```
+
+### 2. Boot Fanoni EHR
+
+```bash
+cd /path/to/fanoni-ehr/docker
+docker compose up -d       # FHIR backend: postgres + redis + medplum-server
+
+cd ..
+VITE_SCRIBE_BASE_URL=http://localhost:8088 npm run dev   # http://localhost:5174
+```
+
+Or add `VITE_SCRIBE_BASE_URL=http://localhost:8088` to the EHR's `.env` file so you don't have to prefix every `npm run dev`.
+
+### 3. Create a matching provider account
+
+Each doctor needs an account in **both systems with the same email address**.
+
+**In the EHR:** create a Practitioner with email `dr@example.com` (or use one from the Synthea import).
+
+**In Scribe:** go to `http://localhost:8088/web/team` → Invite member → enter the same email. Or via SQL:
+
+```bash
+docker compose exec postgres psql -U fanoni -d fanoni_scribe -c "
+INSERT INTO users (id, tenant_id, email, name, role)
+VALUES ('usr_dev1', 'org-default', 'dr@example.com', 'Dr. Dev', 'Provider')
+ON CONFLICT (tenant_id, email) DO NOTHING;"
+```
+
+### 4. Verify end-to-end
+
+1. Open EHR at `http://localhost:5174`, sign in as the provider.
+2. Go to `/scribe` → should show **"Connected"** automatically (SSO, no second password).
+3. Open any encounter chart → click **Record** → Scribe opens in a new tab with the patient's problems, meds, and allergies already loaded.
+4. Record the visit → Gemini generates SOAP (~40 s) → sign the note in Scribe.
+5. Back in the EHR encounter chart → click **"Scribe ▾"** → select the visit → SOAP sections pre-fill → sign in EHR → FHIR Composition created.
+
+### Environment variable summary (integration)
+
+| Variable | Set in | Value |
+|---|---|---|
+| `EHR_FHIR_BASE_URL` | Scribe `.env` | `http://host.docker.internal:8103` (local) |
+| `FRONTEND_ORIGIN` | Scribe `.env` | `http://localhost:5174` (EHR origin) |
+| `VITE_SCRIBE_BASE_URL` | EHR `.env` | `http://localhost:8088` (Scribe base URL) |
+
+---
+
 ## Test
 
 ```sh

@@ -693,3 +693,164 @@
   0%   { background: color-mix(in oklab, var(--brand-blue, #2563eb) 25%, transparent); }
   100% { background: transparent; }
 }
+
+/* — PatientEditSheet (gap screen #02: patient inline edit) — */
+.patient-edit-sheet {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.patient-edit-sheet__backdrop {
+  position: absolute; inset: 0;
+  background: var(--overlay, rgba(11, 18, 32, 0.45));
+  animation: pes-fade-in var(--dur, 200ms) var(--ease, ease-out);
+}
+.patient-edit-sheet__sheet {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  max-height: 88vh;
+  background: var(--surface);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 32px rgba(11, 18, 32, 0.18);
+  display: flex; flex-direction: column;
+  animation: pes-slide-up var(--dur, 200ms) var(--ease, ease-out);
+}
+@keyframes pes-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pes-slide-up {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+.patient-edit-sheet__handle {
+  width: 36px; height: 4px; border-radius: 2px;
+  background: var(--surface-3);
+  margin: 8px auto 0;
+}
+.patient-edit-sheet__header {
+  display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; padding: 12px 20px 12px;
+}
+.patient-edit-sheet__title {
+  font-size: 15px; font-weight: 600; text-align: center;
+}
+.patient-edit-sheet__hdr-btn {
+  background: transparent; border: none;
+  font-family: inherit; font-size: 14px;
+  color: var(--fg-2); cursor: pointer;
+  padding: 4px 8px; border-radius: 6px;
+  text-align: left;
+}
+.patient-edit-sheet__hdr-btn--primary {
+  color: var(--blue-600); font-weight: 600; text-align: right;
+}
+.patient-edit-sheet__hdr-btn:disabled {
+  opacity: 0.4; cursor: not-allowed;
+}
+.patient-edit-sheet__dirty-strip {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 20px 6px;
+  font-family: var(--font-mono); font-size: 10px;
+}
+.patient-edit-sheet__dirty-pill {
+  padding: 3px 8px; border-radius: 5px;
+  background: var(--blue-50); color: var(--blue-700);
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.patient-edit-sheet__dirty-hint { color: var(--fg-3); }
+.patient-edit-sheet__body {
+  flex: 1; overflow-y: auto; padding: 8px 20px 20px;
+  -webkit-overflow-scrolling: touch;
+}
+.patient-edit-sheet__section { margin-bottom: 20px; }
+.patient-edit-sheet__section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 8px;
+}
+.patient-edit-sheet__section-label {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--fg-3); text-transform: uppercase;
+  letter-spacing: 0.06em; font-weight: 600;
+}
+.patient-edit-sheet__section-edited {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--blue-600);
+}
+.patient-edit-sheet__field {
+  display: grid; grid-template-columns: 120px 1fr;
+  gap: 10px; align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.patient-edit-sheet__field-label {
+  font-size: 13px; color: var(--fg-2);
+}
+.patient-edit-sheet__input {
+  font-family: inherit; font-size: 14px;
+  background: transparent; color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px;
+  text-align: right; width: 100%;
+  transition: background var(--dur-fast, 120ms) ease, border-color var(--dur-fast, 120ms) ease;
+}
+.patient-edit-sheet__input:focus-visible {
+  outline: none;
+  border-color: var(--blue-500);
+  box-shadow: var(--ring);
+}
+.patient-edit-sheet__input--mono { font-family: var(--font-mono); }
+.patient-edit-sheet__input--dirty {
+  background: var(--blue-50);
+  border-color: var(--blue-500);
+}
+.patient-edit-sheet__chips {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-height: 44px;
+}
+.patient-edit-sheet__chips--warn { /* allergies — slight tint */
+  background: var(--warning-bg, transparent);
+}
+.patient-edit-sheet__chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 4px 0 10px;
+  border-radius: 999px;
+  font-size: 12px; font-weight: 500;
+  background: var(--surface-2); color: var(--fg);
+}
+.patient-edit-sheet__chip--warn { background: var(--warning-bg); color: var(--warning); }
+.patient-edit-sheet__chip--info { background: var(--blue-50);    color: var(--blue-700); }
+.patient-edit-sheet__chip-x {
+  width: 18px; height: 18px; border-radius: 9px;
+  background: rgba(0, 0, 0, 0.08); border: none;
+  color: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; line-height: 1;
+  padding: 0;
+}
+[data-theme="dark"] .patient-edit-sheet__chip-x {
+  background: rgba(255, 255, 255, 0.12);
+}
+.patient-edit-sheet__chip-input {
+  flex: 1; min-width: 100px;
+  height: 26px; border: none; outline: none;
+  background: transparent; font-family: inherit; font-size: 13px;
+  color: var(--fg);
+}
+.patient-edit-sheet__error {
+  margin: 0 20px 8px;
+  padding: 10px 12px; border-radius: 8px;
+  background: var(--danger-bg); color: var(--danger);
+  font-size: 13px;
+}
+.patient-edit-sheet__footer {
+  padding: 12px 20px max(24px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+.patient-edit-sheet__audit-note {
+  text-align: center; margin-top: 8px;
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--fg-3); letter-spacing: 0.06em;
+}
