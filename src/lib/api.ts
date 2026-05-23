@@ -418,7 +418,7 @@ export const visitParticipants = {
     api<{ ok: true }>(`/visits/${visitId}/participants/${id}`, { method: 'DELETE' }),
 };
 
-export type DocumentationLanguage = 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+export type DocumentationLanguage = 'en' | 'es' | 'zh' | 'vi' | 'tl' | 'ar' | 'fr' | 'patient';
 
 export interface ApiTenant {
   id: string;
@@ -429,12 +429,20 @@ export interface ApiTenant {
   address: string | null;
   stateOfPractice: string | null;
   consentTemplate: string | null;
+  /** Days the audio file is retained. Quoted to the patient in the
+   *  consent template ({retention_days}). Bounded by the GCS bucket
+   *  lifecycle floor (currently 30 days). */
+  audioRetentionDays: number;
+  /** Days a DRAFT (unsigned) transcript is kept. Signed notes are
+   *  retained per HIPAA forever regardless of this value. */
+  transcriptRetentionDays: number;
   createdAt: string;
 }
 
 export type TenantPatch = Partial<Pick<ApiTenant,
   'name' | 'region' | 'timezone' | 'documentationLanguage' |
-  'address' | 'stateOfPractice' | 'consentTemplate'
+  'address' | 'stateOfPractice' | 'consentTemplate' |
+  'audioRetentionDays' | 'transcriptRetentionDays'
 >>;
 
 export const tenant = {

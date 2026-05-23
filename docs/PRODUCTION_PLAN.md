@@ -24,7 +24,7 @@ Everything below is sequenced so each tier is shippable on its own — we can ru
 - ✅ Vertex AI on `fanoni` GCP project (BAA-eligible Gemini Pro multimodal + Flash)
 - ✅ 3-step pipeline: transcribe (Pro multimodal) → extract (Pro structured) → ICD-10 + E/M (Flash). End-to-end ~40 s.
 - ✅ **Transcript-anchored citations** on every claim with click-to-jump highlight; `[unverified]` flag for ungrounded claims
-- ✅ **Multi-language documentation** — English / French / Yoruba / Hausa / Igbo / patient-match (per-tenant)
+- ✅ **Multi-language documentation** — English / Spanish / Chinese / Vietnamese / Tagalog / Arabic / French / patient-match (per-tenant). USA-first language set per US Census top non-English languages.
 - ✅ Real Postgres with FHIR-shaped tables: conditions, allergies, medications, family_history, observations, document_references, questionnaire_responses
 - ✅ **Postgres row-level security** via NOBYPASSRLS `app` role; every tenant query inside `withTenant()`
 - ✅ **BullMQ + Memorystore Redis** async queue; api enqueues, separate worker drains
@@ -156,7 +156,7 @@ What makes a clinic actually want to use it instead of typing their notes.
 | 4.7 | **Toast notifications + skeleton loaders** | 🔴 |
 | 4.8 | **Consent template editor** | ✅ done — tenant-level template with `{provider}` + `{retention_days}` interpolation, rendered on the mobile consent screen |
 | 4.9 | **Tenant Settings persistence** (org name, address, timezone, state, documentation language) | ✅ done |
-| 4.10 | **Multi-language documentation** — English / French / Yoruba / Hausa / Igbo / patient — Gemini emits SOAP in the chosen language regardless of spoken language | ✅ done |
+| 4.10 | **Multi-language documentation** — English / Spanish / Chinese / Vietnamese / Tagalog / Arabic / French / patient — Gemini emits SOAP in the chosen language regardless of spoken language. USA-first per US Census. | ✅ done |
 | 4.11 | **Account menu on Worklist** — sign-out moved behind a confirm dialog; quick switch to /web | ✅ done |
 | 4.12 | **Smart resume from Worklist/History** — single-draft cases jump straight to /review; in-progress visits resume at consent/record | ✅ done |
 | 4.13 | **Templates editor** (currently single hard-coded SOAP) | 🔴 |
@@ -173,7 +173,7 @@ Goes alongside Week 5+ once the first clinic is live.
 |---|---|
 | Tenant scale | Email-based invites · SSO (Google Workspace / Microsoft) · sub-organizations (hospital with N clinics) · per-tenant data residency |
 | Billing | Stripe subscription · per-provider/month metering · usage caps · LLM cost monitoring per tenant |
-| Multi-language | Spanish (Tier 4) · Yoruba / Hausa / Igbo / French (Tier 5+) · per-tenant language config |
+| Multi-language | Spanish + Chinese + Vietnamese + Tagalog + Arabic + French ✅ shipped Tier 4 · per-tenant config |
 | Native apps | iOS + Android wrapper (Capacitor or React Native) — PWA covers 95% of needs but App Store presence matters for procurement |
 | Advanced AI | MedGemma for second-opinion on tricky differentials · model A/B testing harness · prompt versioning |
 | Compliance | SOC 2 Type 1 → Type 2 · HITRUST · pen test by external firm |

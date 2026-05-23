@@ -24,7 +24,7 @@
 
 ### Multi-tenant + multi-language + multi-party
 - Owner/Admin/Provider/Reviewer roles, bcrypt-12 passwords, rotating refresh tokens
-- Per-tenant **documentation language** — English / French / Yoruba / Hausa / Igbo / "match patient's language". Same English audio → Yoruba SOAP if tenant prefers. ICD-10 codes stay international.
+- Per-tenant **documentation language** (USA-first per US Census) — English / Spanish / Chinese / Vietnamese / Tagalog / Arabic / French / "match patient's language". Same English audio → Spanish SOAP if tenant prefers. ICD-10 codes stay international.
 - Per-tenant **consent template** with `{provider}` + `{retention_days}` interpolation
 - Per-tenant org name, address, timezone, state/region of practice
 - **Multi-party visits (Tier 3.8)** — pre-visit setup screen declares everyone present beyond the doctor + patient: legal guardian, interpreter (with BCP-47 language), nurse, family member, other provider. Gemini diarizes by declared role; transcript shows colored role chips; SOAP attributes statements correctly ("Per guardian, the patient has had…", "Per nurse, BP 138/82").

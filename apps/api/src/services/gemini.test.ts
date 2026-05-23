@@ -34,17 +34,17 @@ describe('Multi-party diarization contract (Tier 3.8)', () => {
     // here at typecheck rather than at runtime in the pipeline.
     const guardian: Participant = {
       role: 'LEGAL_GUARDIAN',
-      name: 'Adaeze Smith',
-      relationship: 'father',
+      name: 'Jane Smith',
+      relationship: 'mother',
     };
     const interpreter: Participant = {
       role: 'INTERPRETER',
-      lang: 'yo',
+      lang: 'es',
     };
     const bare: Participant = { role: 'OTHER' };
 
     expect(guardian.role).toBe('LEGAL_GUARDIAN');
-    expect(interpreter.lang).toBe('yo');
+    expect(interpreter.lang).toBe('es');
     expect(bare.name).toBeUndefined();
   });
 });

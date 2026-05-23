@@ -16,6 +16,9 @@ import { log } from '../log.js';
 
 const DEFAULT_TENANT_ID = process.env.SEED_TENANT_ID ?? 'org-default';
 const DEFAULT_TENANT_NAME = process.env.SEED_TENANT_NAME ?? 'Fanoni Health';
+// Default seed tenant is a single-clinic US deployment. Region + timezone
+// match a real Google Cloud Run + Eastern Time setup; states-of-practice
+// is set later from the UI dropdown.
 const OWNER_EMAIL = process.env.SEED_OWNER_EMAIL ?? 'admin@fanoni.local';
 const OWNER_NAME  = process.env.SEED_OWNER_NAME  ?? 'Site Administrator';
 
@@ -24,7 +27,7 @@ async function main() {
     `INSERT INTO tenants (id, name, region, tz)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (id) DO NOTHING`,
-    [DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, 'us-east-1', 'UTC'],
+    [DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, 'us-central1', 'America/New_York'],
   );
 
   const existing = await pool.query<{ id: string }>(

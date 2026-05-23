@@ -132,6 +132,15 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # Override the inherited Dockerfile HEALTHCHECK — that one probes
+    # /api/health (the api service's path). The worker exposes /health
+    # (singular) on the same port, so point the probe there.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>r.ok?process.exit(0):process.exit(1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
   scribe:

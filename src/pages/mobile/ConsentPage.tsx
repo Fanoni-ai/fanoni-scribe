@@ -141,21 +141,35 @@ function Consent({ id }: { id: string }) {
             </h1>
 
             <div className="consent__body">
+              {/* Audio retention quoted to the patient comes from the
+                  tenant setting (Admin → Data retention), bounded by the
+                  GCS bucket lifecycle. Never hardcode this number — what
+                  the patient is told MUST match what the cleanup cron
+                  actually does. */}
               {tenant.data?.consentTemplate ? (
                 <p style={{ whiteSpace: 'pre-wrap', fontSize: 15, lineHeight: 1.55 }}>
                   {tenant.data.consentTemplate
                     .replaceAll('{provider}',        v.providerName)
-                    .replaceAll('{retention_days}', '30')}
+                    .replaceAll('{retention_days}', String(tenant.data.audioRetentionDays))}
                 </p>
               ) : (
                 <>
                   <ConsentLine head="What it does" body="An audio recording helps your provider write your medical note without typing during the visit. They can focus on you." />
-                  <ConsentLine head="What it doesn't do" body="Audio only — never video. The recording is used to draft your note, then deleted within 30 days." />
+                  <ConsentLine head="What it doesn't do" body={`Audio only — never video. The recording is used to draft your note, then deleted within ${tenant.data?.audioRetentionDays ?? 30} days.`} />
                   <ConsentLine head="Who sees it" body={`Only ${v.providerName} and the care team at your clinic. Your provider reviews and signs every note before it enters your chart.`} />
-                  <ConsentLine head="Annual consent" body="Sign once — this consent is valid for one year. You can revoke it any time and you won't be asked again at every visit." />
                   <ConsentLine head="You can stop anytime" body="Say so during the visit, or tap the End button. The recording is deleted immediately." />
                 </>
               )}
+
+              {/* Annual-consent banner shown for BOTH the default copy AND
+                  any tenant-custom template. Tier 3.13 changed this from
+                  per-visit signing to once-per-365-days, and the patient
+                  needs to see that regardless of which template the clinic
+                  uses. */}
+              <ConsentLine
+                head="Annual consent"
+                body="Sign once — this consent is valid for one year. You can revoke it any time and you won't be asked again at every visit until then."
+              />
             </div>
 
             <label className="consent__check">
