@@ -76,6 +76,10 @@ const Env = z.object({
     z.string().url().optional(),
   ),
 
+  // Daily.co REST API key — required for POST /api/telemed/room.
+  // If unset, the endpoint returns 503 "not-configured".
+  DAILY_API_KEY: z.string().optional(),
+
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
   MAX_AUDIO_MB:  z.coerce.number().int().positive().default(200),
 });

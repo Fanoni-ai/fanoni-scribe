@@ -37,7 +37,8 @@ gcloud run deploy "$SVC_API" \
   --set-secrets="\
 POSTGRES_PASSWORD=${APP_NAME}-db-password:latest,\
 JWT_ACCESS_SECRET=${APP_NAME}-jwt-access:latest,\
-JWT_REFRESH_SECRET=${APP_NAME}-jwt-refresh:latest" \
+JWT_REFRESH_SECRET=${APP_NAME}-jwt-refresh:latest,\
+DAILY_API_KEY=${APP_NAME}-daily-api-key:latest" \
   --labels="app=$APP_NAME,role=api" \
   --quiet
 

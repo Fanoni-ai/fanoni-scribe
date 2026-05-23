@@ -16,6 +16,7 @@ import { tenantRouter } from './routes/tenant.js';
 import { auditRouter } from './routes/audit.js';
 import { clinicalRouter } from './routes/clinical.js';
 import { consentsRouter } from './routes/consents.js';
+import { telemedRouter } from './routes/telemed.js';
 import { log } from './log.js';
 
 export function createApp() {
@@ -144,6 +145,8 @@ export function createApp() {
   app.use('/api',          clinicalRouter);
   // Tier 3.13 — /api/visits/:id/consents + /api/patients/:id/consents
   app.use('/api',          consentsRouter);
+  // Telehealth — Daily.co room creation
+  app.use('/api/telemed',  telemedRouter);
 
   app.use(errorHandler);
   return app;

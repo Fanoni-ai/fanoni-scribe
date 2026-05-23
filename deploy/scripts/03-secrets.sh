@@ -54,6 +54,12 @@ fi
 if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
   upsert_secret "${APP_NAME}-anthropic-key" "$ANTHROPIC_API_KEY"
 fi
+# Daily.co REST API key — required for POST /api/telemed/room (video room creation).
+# Set DAILY_API_KEY in environment before running, or add it manually after:
+#   echo -n "your-key" | gcloud secrets versions add fanoni-scribe-daily-api-key --data-file=-
+if [ -n "${DAILY_API_KEY:-}" ]; then
+  upsert_secret "${APP_NAME}-daily-api-key" "$DAILY_API_KEY"
+fi
 
 ok "Secrets created/verified in Secret Manager."
 
