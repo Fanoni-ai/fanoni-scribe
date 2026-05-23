@@ -10,9 +10,12 @@ import { defineConfig, devices } from '@playwright/test';
  * party setup, transcript view. They do NOT exercise Gemini/Vertex AI; long
  * pipeline runs belong in a staging environment, not on every PR.
  */
+const EHR_AUTH_FILE = './e2e/.auth/ehr-session.json';
+
 export default defineConfig({
   testDir: './e2e/tests',
   outputDir: './e2e/.artifacts',
+  globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: true,
@@ -29,7 +32,15 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   projects: [
-    { name: 'desktop-chrome', use: { ...devices['Desktop Chrome'] } },
-    { name: 'mobile-safari',  use: { ...devices['iPhone 13'] } },
+    {
+      name: 'desktop-chrome',
+      use: {
+        ...devices['Desktop Chrome'],
+        // Reuse the EHR session captured in global setup so tests never
+        // hit the Medplum /auth/login rate-limit during a test run.
+        storageState: EHR_AUTH_FILE,
+      },
+    },
+    { name: 'mobile-safari', use: { ...devices['iPhone 13'] } },
   ],
 });

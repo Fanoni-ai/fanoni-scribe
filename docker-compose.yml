@@ -71,7 +71,7 @@ services:
       BCRYPT_ROUNDS:      ${BCRYPT_ROUNDS:-12}
       MAX_AUDIO_MB:       ${MAX_AUDIO_MB:-200}
       ALLOW_DEV_SIGNUP:   ${ALLOW_DEV_SIGNUP:-0}
-      MEDPLUM_BASE_URL:   ${MEDPLUM_BASE_URL:-}
+      EHR_FHIR_BASE_URL:   ${EHR_FHIR_BASE_URL:-}
     volumes:
       - audio_data:/data/audio
       # Mount the host's gcloud ADC into the container at the well-known path so

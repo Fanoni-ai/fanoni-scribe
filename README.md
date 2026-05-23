@@ -63,6 +63,72 @@ docker compose exec api node dist/db/seed.js   # prints initial owner password
 
 Visit http://localhost:8088, log in with the printed owner credentials.
 
+## Running Scribe + Fanoni EHR together (full integration)
+
+To develop or test the complete recording workflow — pre-visit FHIR sync, SSO, post-visit note import — run both apps at the same time.
+
+### 1. Boot Fanoni Scribe
+
+```bash
+cd /path/to/fanoni-scribe
+cp .env.example .env   # then fill in the values below
+docker compose up -d
+docker compose exec api node dist/db/migrate.js
+docker compose exec api node dist/db/seed.js   # prints owner credentials
+```
+
+Key values in Scribe's `.env` for EHR integration:
+
+```env
+EHR_FHIR_BASE_URL=http://host.docker.internal:8103   # EHR FHIR server (inside docker)
+FRONTEND_ORIGIN=http://localhost:5174                 # allow EHR origin through CORS
+```
+
+### 2. Boot Fanoni EHR
+
+```bash
+cd /path/to/fanoni-ehr/docker
+docker compose up -d       # FHIR backend: postgres + redis + medplum-server
+
+cd ..
+VITE_SCRIBE_BASE_URL=http://localhost:8088 npm run dev   # http://localhost:5174
+```
+
+Or add `VITE_SCRIBE_BASE_URL=http://localhost:8088` to the EHR's `.env` file so you don't have to prefix every `npm run dev`.
+
+### 3. Create a matching provider account
+
+Each doctor needs an account in **both systems with the same email address**.
+
+**In the EHR:** create a Practitioner with email `dr@example.com` (or use one from the Synthea import).
+
+**In Scribe:** go to `http://localhost:8088/web/team` → Invite member → enter the same email. Or via SQL:
+
+```bash
+docker compose exec postgres psql -U fanoni -d fanoni_scribe -c "
+INSERT INTO users (id, tenant_id, email, name, role)
+VALUES ('usr_dev1', 'org-default', 'dr@example.com', 'Dr. Dev', 'Provider')
+ON CONFLICT (tenant_id, email) DO NOTHING;"
+```
+
+### 4. Verify end-to-end
+
+1. Open EHR at `http://localhost:5174`, sign in as the provider.
+2. Go to `/scribe` → should show **"Connected"** automatically (SSO, no second password).
+3. Open any encounter chart → click **Record** → Scribe opens in a new tab with the patient's problems, meds, and allergies already loaded.
+4. Record the visit → Gemini generates SOAP (~40 s) → sign the note in Scribe.
+5. Back in the EHR encounter chart → click **"Scribe ▾"** → select the visit → SOAP sections pre-fill → sign in EHR → FHIR Composition created.
+
+### Environment variable summary (integration)
+
+| Variable | Set in | Value |
+|---|---|---|
+| `EHR_FHIR_BASE_URL` | Scribe `.env` | `http://host.docker.internal:8103` (local) |
+| `FRONTEND_ORIGIN` | Scribe `.env` | `http://localhost:5174` (EHR origin) |
+| `VITE_SCRIBE_BASE_URL` | EHR `.env` | `http://localhost:8088` (Scribe base URL) |
+
+---
+
 ## Test
 
 ```sh
@@ -70,13 +136,97 @@ Visit http://localhost:8088, log in with the printed owner credentials.
 npm test                       # frontend  (4 tests: format, api wire contract)
 cd apps/api && npm test        # api       (8 tests: ids, error handler, multi-party contract)
 
-# E2E (Playwright, smoke — auth, dashboard, multi-party setup)
+# E2E (Playwright, smoke — auth, dashboard, multi-party setup, SSO)
 docker compose up -d --wait    # boots api + worker + scribe + postgres + redis
 npm run e2e:install            # one-time: pull chromium
 npm run e2e                    # ~30 s on a warm cache
+
+# SSO + EHR integration tests (requires Fanoni EHR also running)
+# Start EHR dev server first: cd fanoni-ehr && npm run dev
+EHR_URL=http://localhost:5174 \
+EHR_ADMIN_EMAIL=admin@example.com \
+EHR_ADMIN_PASSWORD=medplum_admin \
+npx playwright test e2e/tests/sso-ehr.spec.ts --reporter=list
 ```
 
-CI mirrors this exactly — see `.github/workflows/ci.yml`. **Path-gated** so a README-only PR runs only the `gate` job; an `apps/api/` change skips the frontend bundle; an `src/` change skips the api typecheck. The full pipeline (frontend + api + docker + Playwright) only runs when something in every layer changes.
+CI mirrors this exactly — see `.github/workflows/ci.yml`. The SSO integration tests run only when `EHR_URL` is set (not in the standard CI path, which only boots the scribe stack). **Path-gated** so a README-only PR runs only the `gate` job; an `apps/api/` change skips the frontend bundle; an `src/` change skips the api typecheck. The full pipeline (frontend + api + docker + Playwright) only runs when something in every layer changes.
+
+## EHR Integration (Fanoni EHR SSO)
+
+Fanoni Scribe integrates with [Fanoni EHR](https://github.com/fanoni/fanoni-ehr) so doctors sign in once and are automatically authenticated into Scribe — no second password.
+
+### How SSO works
+
+```
+EHR (doctor already signed in)
+  │
+  │  ehr.getAccessToken() → EHR session token
+  │
+  ▼
+POST /api/auth/sso/ehr   { ehrToken }
+  │
+  ├─► GET ${EHR_FHIR_BASE_URL}/oauth2/userinfo          validates token → { sub: PractitionerID }
+  ├─► GET ${EHR_FHIR_BASE_URL}/fhir/R4/Practitioner/{sub}  reads email from telecom
+  ├─► SELECT * FROM users WHERE email = $1               looks up scribe account
+  └─► signAccess() + signRefresh() + httpOnly cookie     issues session (same as /login)
+  │
+  ▼
+{ accessToken, user }   ←  EHR stores in sessionStorage, shows "Connected" card
+```
+
+The doctor's EHR session token is only used to validate their identity — it is **never stored**. No PHI crosses the boundary during SSO.
+
+### Setup
+
+1. **Create a scribe account** for each doctor with the **same email address** as their EHR Practitioner resource:
+   ```sql
+   INSERT INTO users (id, tenant_id, email, name, role)
+   VALUES ('usr_...', 'org-default', 'dr.smith@clinic.com', 'Dr. Smith', 'Provider');
+   ```
+   Or use the admin UI at `/web/team` → Invite member.
+
+2. **Set `EHR_FHIR_BASE_URL`** in the scribe API's environment:
+   - Local dev (docker compose): `EHR_FHIR_BASE_URL=http://host.docker.internal:8103`
+   - Production: `EHR_FHIR_BASE_URL=https://fhir.yourehr.example.com`
+
+3. **Add the EHR origin** to `FRONTEND_ORIGIN` so the SSO fetch isn't blocked by CORS:
+   - Example: `FRONTEND_ORIGIN=https://scribe.fanoni.ai,https://ehr.fanoni.ai`
+
+4. **Set `VITE_SCRIBE_BASE_URL`** in the EHR's environment:
+   - Local dev: `VITE_SCRIBE_BASE_URL=http://localhost:8088`
+   - Production: `VITE_SCRIBE_BASE_URL=https://scribe.fanoni.ai`
+
+### Privacy & security considerations
+
+- **No shared secret**: SSO uses the EHR's standard OIDC `/oauth2/userinfo` endpoint — the scribe server never holds the EHR's signing key.
+- **Email matching only**: No patient data (PHI) is involved in the SSO flow.
+- **Practitioner must be pre-provisioned**: An admin must explicitly create the scribe account with the matching email. Automatic account creation on first SSO login is intentionally not supported — it would allow any EHR user to gain scribe access without admin approval.
+- **Short-lived tokens**: Scribe access tokens expire in 15 minutes; refresh tokens rotate on every use and expire in 14 days.
+- **HIPAA posture**: The SSO handshake travels over TLS (required in production). No ePHI is exchanged — only the practitioner's identity (email/name/role).
+
+### Full visit workflow
+
+#### Before the visit — start recording from the EHR
+
+From any encounter chart, click **"Record"** in the header. The EHR reads the patient's live FHIR chart (active Conditions, MedicationRequests, AllergyIntolerances) and pushes it to Scribe:
+
+```
+POST /api/visits/from-ehr  { ehrPatientId, mrn, patientName, chiefComplaint,
+                              problems, meds, allergies }
+```
+
+Scribe upserts the patient (linking `fhir_patient_id` and refreshing the chart snapshot), creates a new visit, and opens the Scribe briefing page in a new tab pre-loaded with the patient's real EHR data. The Gemini pipeline receives problems, meds, and allergies as context — so the AI has accurate background before transcription starts.
+
+#### After the visit — import the note into the EHR
+
+1. Open the patient's encounter chart in the EHR.
+2. Click **"Scribe ▾"** in the Visit note card header.
+3. Select the matching visit → all four SOAP sections (Subjective/Objective/Assessment/Plan) pre-fill.
+4. Review, edit, and sign → note saved as a FHIR Composition.
+
+The import uses `GET /api/visits?limit=10` with the stored scribe access token — no additional auth step.
+
+---
 
 ## Deploy to GCP
 
