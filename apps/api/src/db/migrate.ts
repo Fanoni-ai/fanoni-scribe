@@ -60,10 +60,12 @@ async function run() {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      // Migrations need to see + touch every row, including tenant-scoped
-      // tables that have RLS policies (set by 003_rls.sql). Disable RLS
-      // for the duration of this tx.
-      await client.query('SET LOCAL row_security = off');
+      // NOTE: do NOT set row_security = off here. The `scribe` user is not
+      // BYPASSRLS, so PostgreSQL raises "query would be affected by row-level
+      // security policy" instead of bypassing — the opposite of intended.
+      // Migrations that need cross-tenant DML must structure it to avoid
+      // touching FORCE RLS tables directly (or grant BYPASSRLS to the
+      // migration user via ALTER ROLE scribe BYPASSRLS in Cloud SQL).
       await client.query(m.sql);
       await client.query('INSERT INTO schema_migrations (version, name) VALUES ($1, $2)', [m.version, m.name]);
       await client.query('COMMIT');

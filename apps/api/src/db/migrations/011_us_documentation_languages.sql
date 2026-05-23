@@ -19,8 +19,6 @@
 -- those values is migrated to 'en' (no production tenants were on those
 -- yet — this is a pre-launch correction).
 
-SET LOCAL row_security = off;
-
 -- Drop the old CHECK constraint by name (set in migration 006).
 ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_documentation_language_check;
 
