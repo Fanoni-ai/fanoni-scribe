@@ -234,7 +234,7 @@ jobs:
     if: always() && needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     env:
-      URL: ${{ vars.FRONTEND_ORIGIN || 'https://scribe.fanoni.ai' }}
+      URL: ${{ vars.SCRIBE_URL || 'https://scribe.fanoni.ai' }}
     steps:
       - name: Hit /api/health
         run: |
