@@ -209,9 +209,18 @@ jobs:
           # "Executable doesn't exist". v2 = chromium + webkit.
           key: pw-v2-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
+      # Always install system deps (libnss3, libatk, etc. for webkit/chromium).
+      # The cache key only covers ~/.cache/ms-playwright (browser binaries);
+      # /var/lib/apt isn't cached, so when the binary cache hits we still
+      # need to apt-install the system libs each runner. Without this, webkit
+      # launches with `exitCode=127` (missing shared libraries).
+      - name: Install Playwright system dependencies
+        run: npx playwright install-deps chromium webkit
+
+      # Browser binaries — only fetched on cache miss.
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npm run e2e:install
+        run: npx playwright install chromium webkit
 
       # Seed .env with synthetic JWT secrets so docker-compose can boot.
       # Vertex AI / Healthcare API stay disabled — the suite never exercises
