@@ -1,82 +1,170 @@
-# Fanoni Scribe (codename: Larchat)
+# Fanoni Scribe
 
-> Clinical AI notes — design implementation. 10 screens, pixel-faithful to the Claude-Design source.
+> Ambient AI scribe for clinics — record a doctor↔patient visit, get a draft SOAP note in 40 s, sign it, and have it land as FHIR R4 in a patient chart. Production-grade, HIPAA-shaped, multi-language.
 
-## What this is
+**Live on Cloud Run:** https://fanoni-scribe-7tcanprtja-uc.a.run.app
+**Default owner:** `admin@fanoni.local` (password printed by `deploy/scripts/03-secrets.sh` on first provisioning; or retrieve from Secret Manager `fanoni-scribe-owner-password`).
 
-A runnable React + TypeScript implementation of the **Larchat** product design — a clinical AI scribe with 10 screens covering the full visit workflow. **Design only — no backend wired.** All data is mock.
+---
 
-## Run it
+## What's shipped
+
+### Pipeline
+- 3-step Vertex AI Gemini pipeline (Pro multimodal transcribe → Pro structured extract → Flash ICD-10 + E/M)
+- ~40 s end-to-end for a typical visit on Cloud Run
+- BullMQ + Memorystore Redis queue (api enqueues, separate worker drains)
+- All audio in Google Cloud Storage with 30-day lifecycle
+- Postgres source of truth + dual-write to Google Healthcare API FHIR R4 store
+
+### Clinical safety
+- **Transcript-anchored citations** — every claim in the SOAP note (HPI, A&P, plan items, ICD-10, meds, allergies, PMH, vitals) carries the utterance indices that ground it. Click `[N]` → transcript scrolls + flashes the spoken statement. Claims with no source render `[unverified]` in red.
+- Audit log on every mutation (HIPAA-compliant, 7-year retention, CSV export)
+- Patient consent flow with signature pad → stored as DocumentReference + audit event
+- Row-level security in Postgres — `app` role is NOBYPASSRLS; every tenant-scoped query runs inside `withTenant()`
+
+### Multi-tenant + multi-language
+- Owner/Admin/Provider/Reviewer roles, bcrypt-12 passwords, rotating refresh tokens
+- Per-tenant **documentation language** — English / French / Yoruba / Hausa / Igbo / "match patient's language". Same English audio → Yoruba SOAP if tenant prefers. ICD-10 codes stay international.
+- Per-tenant **consent template** with `{provider}` + `{retention_days}` interpolation
+- Per-tenant org name, address, timezone, state/region of practice
+
+### UI
+- Responsive web shell — same routes, adapts at <1024 px (sidebar collapses to hamburger)
+- Web dashboard (KPIs, today's schedule, activity)
+- Visits / Patients / Team / Analytics / Audit log / Settings
+- Visit detail with audio waveform player + two-pane transcript ↔ SOAP + structured-data cards
+- Recording flow: Briefing → Consent → Record (live preview via Web Speech API) → Review → Sign
+
+### Infrastructure (live on GCP, us-central1)
+- Cloud Run · scribe (frontend + nginx reverse proxy, public)
+- Cloud Run · api (internal-only, JWT auth, min=1)
+- Cloud Run · worker (BullMQ poller, min=1, no CPU throttling)
+- Cloud SQL Postgres 16 (private IP, daily backups + 7-day PITR)
+- Memorystore Redis (BASIC, 1 GB, BAA-eligible)
+- Serverless VPC Access connector
+- Secret Manager (JWT × 2, DB password, owner password)
+- Artifact Registry for container images
+- All BAA-eligible Google services
+
+---
+
+## Run it locally
 
 ```bash
-npm install
-npm run dev
+# One-time
+cp .env.example .env   # fill in JWT secrets + GOOGLE_AI_API_KEY for dev mode
+docker compose up -d
+
+# Then:
+docker compose exec api node dist/db/migrate.js
+docker compose exec api node dist/db/seed.js   # prints initial owner password
 ```
 
-Opens at `http://localhost:5173`. Click through all 10 screens via the left sidebar.
+Visit http://localhost:8088, log in with the printed owner credentials.
 
-## Build it
+## Deploy to GCP
 
-```bash
-npm run build
+See [`deploy/README.md`](deploy/README.md). One-shot:
+
+```sh
+./deploy/scripts/run-all.sh
 ```
 
-Outputs to `dist/`.
+~20 minutes for a clean stand-up (Cloud SQL is the long pole at ~10 min). All scripts are idempotent.
 
-## What's here
+## Architecture
+
+```
+                       Internet (HTTPS · Cloud Run-managed cert)
+                                  │
+                                  ▼
+                  ┌──────────────────────────────┐
+                  │  Cloud Run · scribe          │  public, scale 0→N
+                  │  (nginx + static React PWA)  │  reverse-proxies /api/*
+                  │  ┌───────────────────────┐   │
+                  │  │ VPC connector egress  │───┼──► Cloud Run · api  (internal-only)
+                  │  └───────────────────────┘   │
+                  └──────────────────────────────┘
+                                                          │
+                                                          ├──► Cloud SQL · Postgres (private IP, RLS, PITR)
+                                                          ├──► Memorystore · Redis (BullMQ broker)
+                                                          ├──► Cloud Storage · audio bucket (30-day lifecycle)
+                                                          ├──► Vertex AI · Gemini Pro + Flash (BAA-eligible)
+                                                          └──► Healthcare API · FHIR R4 store (fanoni-ehr/synthea-r4)
+
+                  ┌──────────────────────────────┐
+                  │  Cloud Run · worker          │  internal, always-on
+                  │  (BullMQ poller, min=1)      │  3-step pipeline runs here
+                  └──────────────────────────────┘
+```
+
+Mobile devices use the same `/web/*` routes — the shell adapts.
+
+## Repo layout
 
 ```
 fanoni-scribe/
-├── index.html              ← Google Fonts (Inter Tight, Source Serif Pro, JetBrains Mono)
-├── src/
-│   ├── main.tsx            ← entry; merges all 10 screens, mounts <App>
-│   ├── tokens.tsx          ← design tokens (colors, fonts, Icon set, Wordmark, Avatar, Tag)
-│   ├── AppShell.tsx        ← sidebar nav + screen switcher
-│   ├── Screens15.tsx       ← Worklist, Briefing, Recording, Draft, Visit DX
-│   └── Screens610.tsx      ← Code Review, Send, States, Settings (9 tabs), Admin
-├── package.json
-├── tsconfig.json
-└── vite.config.ts
+├── README.md                   ← this file
+├── Dockerfile                  ← scribe (nginx + static PWA) production image
+├── docker-compose.yml          ← local stack (api + worker + scribe + postgres + redis)
+├── index.html · vite.config.ts ← Vite + PWA bundling
+├── public/                     ← PWA icons, manifest, splash
+├── src/                        ← React + TypeScript frontend
+│   ├── App.tsx                 ← single responsive router (no more dual mobile/web shells)
+│   ├── components/             ← AppShell, CitationBadge, SignaturePad, Topbar, …
+│   ├── pages/web/              ← Dashboard, Visits, VisitDetail (rich), Patients, Team, …
+│   ├── pages/mobile/           ← Worklist / Briefing / Consent / Record / Review / History
+│   │                              (mobile-shaped; redirect to /web equivalents on desktop)
+│   ├── lib/                    ← api client, auth context, recorder, live preview (Web Speech)
+│   └── styles/                 ← tokens.css, mobile.css, web.css (responsive)
+├── apps/api/                   ← Express + TypeScript backend
+│   ├── Dockerfile              ← api / worker production image
+│   ├── src/
+│   │   ├── server.ts           ← express app, CORS, rate limit, router mount
+│   │   ├── index.ts            ← api entry (`node dist/index.js`)
+│   │   ├── worker.ts           ← BullMQ worker entry (`node dist/worker.js`)
+│   │   ├── db.ts               ← runtime pool (SET ROLE app) + admin pool; withTenant()/withRlsOff()
+│   │   ├── db/migrations/      ← 001…007 SQL migrations
+│   │   ├── routes/             ← auth, patients, visits, audio, clinical, team, tenant, audit
+│   │   ├── services/
+│   │   │   ├── gemini.ts       ← 3-step Vertex AI pipeline (transcribe → extract → suggestIcd10)
+│   │   │   ├── pipeline.ts     ← orchestrates the 3 steps + persists + mirrors to FHIR
+│   │   │   ├── clinical-writer.ts  ← FHIR-shaped DB writes
+│   │   │   ├── fhir-store.ts   ← GCP Healthcare API REST adapter
+│   │   │   ├── storage.ts      ← local + GCS drivers
+│   │   │   └── anthropic.ts    ← optional Claude ICD-10 fallback (env-gated)
+│   │   └── …
+│   └── package.json
+├── docker/                     ← nginx config template + scribe entrypoint + security snippet
+├── deploy/                     ← gcloud bash scripts (01…12) + PLAN.md + README.md
+├── docs/
+│   ├── PRODUCTION_PLAN.md      ← tier-by-tier roadmap with status
+│   ├── FANONI_SCRIBE_PLAN.md   ← original implementation plan (historical)
+│   └── TEST_PLAN.md
+├── legacy/                     ← original design-pack prototype (kept for reference)
+└── .github/workflows/
+    └── ci.yml                  ← typecheck + production image build on PRs
 ```
 
-## The 10 screens
+## What's pending (from PRODUCTION_PLAN.md)
 
-| # | Screen | What it shows |
-|---|---|---|
-| 1 | **Worklist** | Day view with status tags, AI brief stats, click rows to drill in |
-| 2 | **Pre-visit briefing** | 30-sec serif AI brief, open HCC opportunities, recent labs, meds, last visit, care gaps |
-| 3 | **Live recording** | Split view: live transcript + right rail with AI surfacing diagnoses (pending / confirmed / listening / queued states) |
-| 4 | **Draft review** | Note with citations linking back to transcript timestamps, AI suggestions panel with confidence scores |
-| 5 | **Visit DX audit** | RAF impact strip, MEAT criteria grid per code, flagged codes called out |
-| 6 | **Code review modal** | Deep-dive on a flagged HCC, MEAT criteria current state, three resolution paths |
-| 7 | **Sign & send** | Pre-flight checklist, EHR destination, signing method |
-| 8 | **Empty / error / offline states** | 9 edge cases (no visits, mic denied, offline, EHR lost, low confidence, new patient, regenerating, code rejected, all-done) |
-| 9 | **Settings** | 9 tabs: Profile, Templates, Specialty, Voice, AI behavior, EHR, Team, Security, Billing |
-| 10 | **Compliance dashboard** | KPIs, charting time saved chart, top RAF contributors, flagged-codes queue |
+| Tier | Status |
+|---|---|
+| 1 Pilot blockers (FHIR Store, consent, GCS audio, BullMQ, RLS, BAA) | ✅ all done |
+| 2.1/2.2 Cloud Run + Cloud SQL deployment | ✅ live |
+| 2.3 Cloud LB + custom domain + TLS | 🔴 pending — currently on *.run.app |
+| 2.6 Cloud Monitoring alerts | 🔴 pending |
+| 2.7 GitHub Actions CI/CD with Workload Identity Federation | 🔴 partial — CI workflow shipped, deploy workflow pending |
+| 3.1 Hallucination eval harness | 🔴 |
+| 3.2 Red-flag detection (chest pain / SI / focal weakness) | 🔴 |
+| 3.3 Allergy ↔ prescription conflict (RxNav) | 🔴 |
+| 3.4 Drug interaction check (OpenFDA / DrugBank) | 🔴 |
+| 3.5 Note revision history (versioned PATCH) | 🔴 |
+| 3.6 Co-signing for residents | 🔴 |
+| 3.7 Right-to-be-forgotten | 🔴 |
+| 3.x **Citations (transcript-anchored claims)** | ✅ shipped early — unlocks eval harness scoring |
 
-## Design system (from `tokens.tsx`)
-
-- **Colors:** warm-cream palette · accent `#C8442C` · semantic ok/warn/err/info
-- **Fonts:** Inter Tight (UI), Source Serif Pro (headlines), JetBrains Mono (data)
-- **Components:** `Icon`, `Wordmark`, `Avatar`, `Tag`, plus per-screen primitives
-- **Frame:** 1440 × 900 fixed canvas, design-prototype style
-
-## What's NOT here yet
-
-This is **design-only**. Everything is hardcoded mock data. The next steps to make it functional:
-
-1. **Replace mock data with real API calls** — point the data sources at:
-   - Audio transcription → Scriberr engine (or Whisper)
-   - Clinical intelligence (ICD-10 coding, drug checks, HCC suggestions) → Fanoni MCP
-   - FHIR data (patient, encounter, claim) → Azure FHIR Service / Medplum
-2. **Wire authentication** — SMART-on-FHIR / OIDC
-3. **Add real EHR push** — FHIR `Composition` + `DocumentReference` writes
-4. **Migrate to design system** (later) — replace inline styles with Tailwind + shadcn if desired
-5. **Responsive layout** — current design is desktop-only at 1440×900
-
-## Origin
-
-Ported from a Claude Design (`claude.ai/design`) bundle. Original prototype was HTML + Babel-standalone JSX with `window` globals; this implementation converts it to ES modules + TypeScript while preserving every visual detail.
+See [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) for the full plan.
 
 ## License
 

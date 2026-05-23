@@ -1,0 +1,95 @@
+/* Tenant settings — read + update the authenticated user's tenant.
+ *
+ * Tenants is NOT under RLS (it's global metadata + the auth lookup needs
+ * cross-tenant access). We restrict writes to Owner/Admin via requireRole.
+ */
+import { Router } from 'express';
+import { z } from 'zod';
+import { query } from '../db.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import { HttpError } from '../middleware/error.js';
+
+export const tenantRouter = Router();
+tenantRouter.use(requireAuth);
+
+interface TenantRow {
+  id: string;
+  name: string;
+  region: string;
+  tz: string;
+  documentation_language: 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+  address: string | null;
+  state_of_practice: string | null;
+  consent_template: string | null;
+  created_at: string;
+}
+
+const TENANT_COLS = 'id, name, region, tz, documentation_language, address, state_of_practice, consent_template, created_at';
+
+function row2json(r: TenantRow) {
+  return {
+    id: r.id,
+    name: r.name,
+    region: r.region,
+    timezone: r.tz,
+    documentationLanguage: r.documentation_language,
+    address: r.address,
+    stateOfPractice: r.state_of_practice,
+    consentTemplate: r.consent_template,
+    createdAt: r.created_at,
+  };
+}
+
+tenantRouter.get('/', async (req, res, next) => {
+  try {
+    const { rows } = await query<TenantRow>(
+      `SELECT ${TENANT_COLS} FROM tenants WHERE id = $1`,
+      [req.user!.tid],
+    );
+    const t = rows[0];
+    if (!t) throw new HttpError(404, 'not-found', 'Tenant not found');
+    res.json(row2json(t));
+  } catch (err) { next(err); }
+});
+
+const UpdateInput = z.object({
+  name:                  z.string().min(1).max(120).optional(),
+  region:                z.string().min(1).max(40).optional(),
+  timezone:              z.string().min(1).max(40).optional(),
+  documentationLanguage: z.enum(['en','fr','yo','ha','ig','patient']).optional(),
+  address:               z.string().max(500).nullable().optional(),
+  stateOfPractice:       z.string().max(80).nullable().optional(),
+  consentTemplate:       z.string().max(4000).nullable().optional(),
+});
+
+tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => {
+  try {
+    const body = UpdateInput.parse(req.body);
+    const fields: string[] = [];
+    const params: unknown[] = [req.user!.tid];
+    const push = (col: string, val: unknown) => { params.push(val); fields.push(`${col} = $${params.length}`); };
+    if (body.name !== undefined)                  push('name', body.name);
+    if (body.region !== undefined)                push('region', body.region);
+    if (body.timezone !== undefined)              push('tz', body.timezone);
+    if (body.documentationLanguage !== undefined) push('documentation_language', body.documentationLanguage);
+    if (body.address !== undefined)               push('address', body.address);
+    if (body.stateOfPractice !== undefined)       push('state_of_practice', body.stateOfPractice);
+    if (body.consentTemplate !== undefined)       push('consent_template', body.consentTemplate);
+
+    if (fields.length === 0) {
+      // No-op update — just return current row.
+      const { rows } = await query<TenantRow>(
+        `SELECT ${TENANT_COLS} FROM tenants WHERE id = $1`,
+        [req.user!.tid],
+      );
+      res.json(row2json(rows[0]));
+      return;
+    }
+    const { rows } = await query<TenantRow>(
+      `UPDATE tenants SET ${fields.join(', ')} WHERE id = $1
+       RETURNING ${TENANT_COLS}`,
+      params,
+    );
+    res.json(row2json(rows[0]));
+  } catch (err) { next(err); }
+});

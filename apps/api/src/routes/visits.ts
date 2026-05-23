@@ -1,0 +1,322 @@
+/* Visits: list, detail, create, edit SOAP, sign, cancel, consent.
+ * Every query runs inside withTenant() so RLS enforces tenant isolation. */
+import { Router } from 'express';
+import { z } from 'zod';
+import { withTenant } from '../db.js';
+import { writeAudit } from '../audit.js';
+import { newId } from '../lib/id.js';
+import { requireAuth } from '../middleware/auth.js';
+import { HttpError } from '../middleware/error.js';
+
+export const visitsRouter = Router();
+visitsRouter.use(requireAuth);
+
+interface VisitRow {
+  id: string;
+  tenant_id: string;
+  patient_id: string;
+  provider_id: string;
+  patient_name: string;
+  patient_dob: string | null;
+  patient_sex: string | null;
+  patient_mrn: string | null;
+  patient_problems: string[] | null;
+  patient_allergies: string[] | null;
+  chief_complaint: string | null;
+  status: 'in-progress' | 'processing' | 'draft' | 'signed' | 'error' | 'cancelled';
+  started_at: string;
+  ended_at: string | null;
+  duration_sec: number | null;
+  audio_path: string | null;
+  audio_mime: string | null;
+  audio_bytes: number | null;
+  transcript: unknown;
+  soap: unknown;
+  signed_by: string | null;
+  signed_by_name: string | null;
+  signed_at: string | null;
+  provider_name: string;
+}
+
+function row2json(r: VisitRow) {
+  return {
+    id: r.id,
+    patientId: r.patient_id,
+    patientName: r.patient_name,
+    patientDob: r.patient_dob,
+    patientSex: r.patient_sex,
+    patientMrn: r.patient_mrn,
+    patientProblems: r.patient_problems ?? [],
+    patientAllergies: r.patient_allergies ?? [],
+    chiefComplaint: r.chief_complaint,
+    status: r.status,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    durationSec: r.duration_sec,
+    hasAudio: !!r.audio_path,
+    audioMime: r.audio_mime,
+    audioBytes: r.audio_bytes,
+    transcript: r.transcript,
+    soap: r.soap,
+    providerName: r.provider_name,
+    signedByName: r.signed_by_name,
+    signedAt: r.signed_at,
+  };
+}
+
+const LIST_COLUMNS = `
+  v.*,
+  p.name      AS patient_name,
+  p.dob       AS patient_dob,
+  p.sex       AS patient_sex,
+  p.mrn       AS patient_mrn,
+  p.problems  AS patient_problems,
+  p.allergies AS patient_allergies,
+  pr.name AS provider_name,
+  s.name  AS signed_by_name
+`;
+// Note: the JOIN to users (pr, s) crosses tenant boundary intentionally —
+// users isn't under RLS. The visit row IS under RLS, which gates everything.
+const LIST_JOINS = `
+  FROM visits v
+  JOIN patients p ON p.id = v.patient_id
+  JOIN users    pr ON pr.id = v.provider_id
+  LEFT JOIN users s  ON s.id  = v.signed_by
+`;
+
+visitsRouter.get('/', async (req, res, next) => {
+  try {
+    const q = z.object({
+      status: z.enum(['in-progress','processing','draft','signed','error','cancelled']).optional(),
+      patientId: z.string().optional(),
+      limit:  z.coerce.number().int().min(1).max(200).default(50),
+      offset: z.coerce.number().int().min(0).default(0),
+    }).parse(req.query);
+
+    const list = await withTenant(req.user!.tid, async (client) => {
+      const params: unknown[] = [q.limit, q.offset];
+      const filters: string[] = [];
+      if (q.status)    { params.push(q.status);    filters.push(`v.status = $${params.length}`); }
+      if (q.patientId) { params.push(q.patientId); filters.push(`v.patient_id = $${params.length}`); }
+      const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+      const { rows } = await client.query<VisitRow>(
+        `SELECT ${LIST_COLUMNS} ${LIST_JOINS} ${where}
+          ORDER BY v.started_at DESC
+          LIMIT $1 OFFSET $2`,
+        params,
+      );
+      return rows;
+    });
+    res.json({ visits: list.map(row2json) });
+  } catch (err) { next(err); }
+});
+
+visitsRouter.get('/:id', async (req, res, next) => {
+  try {
+    const visit = await withTenant(req.user!.tid, async (client) => {
+      const { rows } = await client.query<VisitRow>(
+        `SELECT ${LIST_COLUMNS} ${LIST_JOINS} WHERE v.id = $1`,
+        [req.params.id],
+      );
+      return rows[0] ?? null;
+    });
+    if (!visit) throw new HttpError(404, 'not-found', 'Visit not found');
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.viewed', targetKind: 'visit', targetId: visit.id, targetLabel: visit.patient_name,
+      outcome: 'success', req,
+    });
+    res.json(row2json(visit));
+  } catch (err) { next(err); }
+});
+
+const CreateVisitInput = z.object({
+  patientId: z.string(),
+  chiefComplaint: z.string().optional(),
+});
+
+visitsRouter.post('/', async (req, res, next) => {
+  try {
+    const input = CreateVisitInput.parse(req.body);
+    const id = newId('vst');
+
+    const result = await withTenant(req.user!.tid, async (client) => {
+      // verify the patient belongs to this tenant (RLS will return zero rows otherwise)
+      const { rows: prows } = await client.query<{ id: string; name: string }>(
+        'SELECT id, name FROM patients WHERE id = $1',
+        [input.patientId],
+      );
+      if (prows.length === 0) throw new HttpError(404, 'not-found', 'Patient not found in tenant');
+
+      await client.query(
+        `INSERT INTO visits (id, tenant_id, patient_id, provider_id, chief_complaint, status)
+         VALUES ($1,$2,$3,$4,$5,'in-progress')`,
+        [id, req.user!.tid, input.patientId, req.user!.sub, input.chiefComplaint ?? null],
+      );
+
+      const { rows } = await client.query<VisitRow>(
+        `SELECT ${LIST_COLUMNS} ${LIST_JOINS} WHERE v.id = $1`,
+        [id],
+      );
+      return { row: rows[0], patientName: prows[0].name };
+    });
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.created', targetKind: 'visit', targetId: id, targetLabel: result.patientName,
+      outcome: 'success', req,
+    });
+
+    res.status(201).json(row2json(result.row));
+  } catch (err) { next(err); }
+});
+
+const SoapUpdateInput = z.object({
+  chiefComplaint: z.string().optional(),
+  soap: z.unknown().optional(),
+});
+
+visitsRouter.patch('/:id', async (req, res, next) => {
+  try {
+    const input = SoapUpdateInput.parse(req.body);
+
+    const visit = await withTenant(req.user!.tid, async (client) => {
+      const sets: string[] = [];
+      const params: unknown[] = [];
+      if (input.chiefComplaint !== undefined) { params.push(input.chiefComplaint); sets.push(`chief_complaint = $${params.length}`); }
+      if (input.soap !== undefined) { params.push(JSON.stringify(input.soap)); sets.push(`soap = $${params.length}::jsonb`); }
+      if (sets.length === 0) throw new HttpError(400, 'validation', 'No fields to update');
+
+      params.push(req.params.id);
+      const { rowCount } = await client.query(
+        `UPDATE visits SET ${sets.join(', ')}, updated_at = NOW()
+          WHERE id = $${params.length}
+            AND status IN ('draft','processing','error')`,
+        params,
+      );
+      if (rowCount === 0) throw new HttpError(404, 'not-found', 'Visit not found or already signed');
+
+      const { rows } = await client.query<VisitRow>(`SELECT ${LIST_COLUMNS} ${LIST_JOINS} WHERE v.id = $1`, [req.params.id]);
+      return rows[0];
+    });
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.edited', targetKind: 'visit', targetId: req.params.id,
+      outcome: 'success', req,
+    });
+
+    res.json(row2json(visit));
+  } catch (err) { next(err); }
+});
+
+visitsRouter.post('/:id/sign', async (req, res, next) => {
+  try {
+    const visit = await withTenant(req.user!.tid, async (client) => {
+      const cur = await client.query<{ status: string }>(
+        'SELECT status FROM visits WHERE id = $1 FOR UPDATE',
+        [req.params.id],
+      );
+      const v = cur.rows[0];
+      if (!v) throw new HttpError(404, 'not-found', 'Visit not found');
+      if (v.status === 'signed') throw new HttpError(409, 'conflict', 'Visit already signed');
+      if (v.status !== 'draft') throw new HttpError(409, 'conflict', `Cannot sign a visit in status "${v.status}"`);
+
+      await client.query(
+        `UPDATE visits
+            SET status = 'signed', signed_by = $1, signed_at = NOW(), updated_at = NOW()
+          WHERE id = $2`,
+        [req.user!.sub, req.params.id],
+      );
+
+      const { rows } = await client.query<VisitRow>(`SELECT ${LIST_COLUMNS} ${LIST_JOINS} WHERE v.id = $1`, [req.params.id]);
+      return rows[0];
+    });
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.signed', targetKind: 'visit', targetId: req.params.id,
+      outcome: 'success', req,
+    });
+    res.json(row2json(visit));
+  } catch (err) { next(err); }
+});
+
+/* Patient consent — base64 PNG of the signature. */
+visitsRouter.post('/:id/consent', async (req, res, next) => {
+  try {
+    const input = z.object({
+      signaturePng: z.string().regex(/^data:image\/png;base64,/),
+    }).parse(req.body);
+
+    const base64 = input.signaturePng.replace(/^data:image\/png;base64,/, '');
+    const bytes = Buffer.from(base64, 'base64');
+    if (bytes.byteLength < 200) throw new HttpError(400, 'validation', 'Signature appears empty');
+
+    const result = await withTenant(req.user!.tid, async (client) => {
+      const { rows } = await client.query<{ status: string; patient_id: string }>(
+        'SELECT status, patient_id FROM visits WHERE id = $1',
+        [req.params.id],
+      );
+      const v = rows[0];
+      if (!v) throw new HttpError(404, 'not-found', 'Visit not found');
+      if (v.status !== 'in-progress') {
+        throw new HttpError(409, 'conflict', `Cannot record consent on a visit in status "${v.status}"`);
+      }
+      await client.query(
+        `INSERT INTO document_references
+           (id, tenant_id, patient_id, visit_id, kind, title, content, mime, bytes, source)
+         VALUES ($1, $2, $3, $4, 'consent', 'Patient consent signature', $5, 'image/png', $6, 'manual')`,
+        [newId('doc'), req.user!.tid, v.patient_id, req.params.id, base64, bytes.byteLength],
+      );
+      return { bytes: bytes.byteLength };
+    });
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.consent-signed', targetKind: 'visit', targetId: req.params.id,
+      outcome: 'success', req, meta: { signatureBytes: bytes.byteLength },
+    });
+
+    res.json({ ok: true, bytes: result.bytes });
+  } catch (err) { next(err); }
+});
+
+visitsRouter.get('/:id/consent', async (req, res, next) => {
+  try {
+    const consent = await withTenant(req.user!.tid, async (client) => {
+      const { rows } = await client.query<{ created_at: string; bytes: number }>(
+        `SELECT created_at, bytes
+           FROM document_references
+          WHERE visit_id = $1 AND kind = 'consent'
+          ORDER BY created_at DESC LIMIT 1`,
+        [req.params.id],
+      );
+      return rows[0] ?? null;
+    });
+    if (!consent) { res.json({ signed: false }); return; }
+    res.json({ signed: true, at: consent.created_at, bytes: consent.bytes });
+  } catch (err) { next(err); }
+});
+
+visitsRouter.post('/:id/cancel', async (req, res, next) => {
+  try {
+    const cancelled = await withTenant(req.user!.tid, async (client) => {
+      const { rowCount } = await client.query(
+        `UPDATE visits SET status = 'cancelled', updated_at = NOW()
+          WHERE id = $1 AND status NOT IN ('signed','cancelled')`,
+        [req.params.id],
+      );
+      return rowCount;
+    });
+    if (cancelled === 0) throw new HttpError(404, 'not-found', 'Visit not found or terminal');
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.cancelled', targetKind: 'visit', targetId: req.params.id,
+      outcome: 'success', req,
+    });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});

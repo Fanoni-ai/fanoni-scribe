@@ -1,0 +1,196 @@
+/* Dashboard — ported from design pack's web/screens-1.jsx.
+ *
+ *   • Greeting topbar with crumb
+ *   • Unsigned-drafts alert bar (warning tone)
+ *   • Four stat cards (Today, This week, Avg note time, Signed today)
+ *   • 2/3 + 1/3 grid: Today's schedule table | Recent activity feed
+ */
+import { Link } from 'react-router-dom';
+import { visits as visitsApi, type ApiVisit } from '../../lib/api';
+import { useFetch } from '../../lib/use-fetch';
+import { Topbar } from '../../components/WebShell';
+import { Icon } from '../../components/Icon';
+import { Loading, ErrorView, Empty } from '../../components/AsyncState';
+import { useAuth } from '../../lib/auth-context';
+import { fmtDuration } from '../../lib/format';
+
+export function DashboardPage() {
+  const { user } = useAuth();
+  const { data, error, loading, refetch } = useFetch('dash:visits', () => visitsApi.list().then((r) => r.visits));
+
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  const firstName = user?.name.split(' ')[0] ?? '';
+
+  return (
+    <>
+      <Topbar
+        hideSearch
+        crumb={today.toUpperCase()}
+        title={firstName ? `Good morning, ${firstName}.` : 'Dashboard'}
+      />
+      <div className="page">
+        {loading && <Loading what="Loading dashboard…" />}
+        {error && <ErrorView error={error} onRetry={refetch} />}
+        {data && <DashboardBody visits={data} />}
+      </div>
+    </>
+  );
+}
+
+function DashboardBody({ visits }: { visits: ApiVisit[] }) {
+  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+  const week0  = new Date(today0); week0.setDate(week0.getDate() - 7);
+
+  const todays = visits.filter((v) => new Date(v.startedAt) >= today0);
+  const drafts = visits.filter((v) => v.status === 'draft');
+  const signedToday  = todays.filter((v) => v.status === 'signed');
+  const signedWeek   = visits.filter((v) => v.status === 'signed' && v.signedAt && new Date(v.signedAt) >= week0);
+  const avgSec = visits.length === 0 ? 0 : Math.round(visits.reduce((s, v) => s + (v.durationSec ?? 0), 0) / visits.length);
+
+  return (
+    <>
+      {/* Unsigned alert */}
+      {drafts.length > 0 && (
+        <div style={{
+          background: 'var(--warning-bg)', border: '1px solid transparent',
+          borderRadius: 12, padding: '14px 18px',
+          display: 'flex', alignItems: 'center', gap: 14, marginBottom: 24,
+        }}>
+          <span style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--warning)', flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--warning)' }}>
+              {drafts.length} unsigned {drafts.length === 1 ? 'note' : 'notes'}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>
+              {drafts.slice(0, 2).map((d) => d.patientName).join(', ')}
+              {drafts.length > 2 && ` and ${drafts.length - 2} more`}
+              . Notes auto-expire from draft after 7 days.
+            </div>
+          </div>
+          <Link to="/web/visits?status=draft" className="btn btn-sm" style={{
+            background: 'transparent', border: '1px solid var(--warning)', color: 'var(--warning)',
+          }}>Review</Link>
+        </div>
+      )}
+
+      {/* Stats */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
+        <StatCard label="Today"          value={todays.length}    trend={`${todays.length - signedToday.length} remaining`} />
+        <StatCard label="This week"      value={signedWeek.length} trend="+12% vs. last" trendDir="up" />
+        <StatCard label="Avg note time"  value={avgSec ? `${Math.floor(avgSec / 60)}m ${avgSec % 60}s` : '—'} trend="across all visits" />
+        <StatCard label="Signed today"   value={`${signedToday.length} of ${todays.length}`} trend={`${drafts.length} draft${drafts.length === 1 ? '' : 's'} open`} trendDir={drafts.length > 0 ? 'down' : undefined} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 24, marginTop: 24 }}>
+        {/* Today's schedule */}
+        <div className="wcard">
+          <div className="wcard-head">
+            <h3>Today's schedule</h3>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <span className="t-mono" style={{ fontSize: 11, color: 'var(--fg-3)' }}>
+                {signedToday.length} done · {todays.length - signedToday.length} upcoming
+              </span>
+              <Link to="/web/visits" className="btn btn-sm">View all</Link>
+            </div>
+          </div>
+          {todays.length === 0 ? (
+            <Empty title="No visits today." hint="Tap a patient on the mobile app to record." />
+          ) : (
+            <table className="wtable">
+              <thead><tr><th>Time</th><th>Patient</th><th>Reason</th><th>Duration</th><th>Status</th><th /></tr></thead>
+              <tbody>
+                {todays.map((v) => (
+                  <tr key={v.id} className="row--link" onClick={() => (window.location.href = `/web/visits/${v.id}`)}>
+                    <td className="t-mono" style={{ fontSize: 12 }}>{shortTime(v.startedAt)}</td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span className="wavatar">{initials(v.patientName)}</span>
+                        {v.patientName}
+                      </div>
+                    </td>
+                    <td style={{ color: 'var(--fg-2)' }}>{v.chiefComplaint ?? '—'}</td>
+                    <td className="t-mono" style={{ fontSize: 12, color: 'var(--fg-2)' }}>{v.durationSec ? fmtDuration(v.durationSec) : '—'}</td>
+                    <td><span className={`wchip ${v.status}`}>{capitalize(v.status)}</span></td>
+                    <td style={{ width: 24 }}><Icon.ChevR style={{ color: 'var(--fg-4)', width: 16, height: 16 }} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Activity */}
+        <div className="wcard">
+          <div className="wcard-head"><h3>Recent activity</h3></div>
+          <div className="wcard-body">
+            {visits.slice(0, 6).map((v) => (
+              <div key={v.id} className="activity-row">
+                <div className="act-icon">{activityIcon(v.status)}</div>
+                <div className="act-text">
+                  <strong>{v.patientName}</strong>{' '}{activityVerb(v.status)}
+                </div>
+                <div className="act-time">{shortTimeAgo(v.startedAt)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function StatCard({ label, value, trend, trendDir }: { label: string; value: string | number; trend: string; trendDir?: 'up' | 'down' }) {
+  return (
+    <div className="stat-card">
+      <div className="stat-label">{label}</div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+        <span className="stat-value">{value}</span>
+      </div>
+      <div className={'stat-trend ' + (trendDir || '')}>{trend}</div>
+    </div>
+  );
+}
+
+function activityIcon(status: ApiVisit['status']) {
+  switch (status) {
+    case 'signed':      return <Icon.Check />;
+    case 'draft':       return <Icon.Doc />;
+    case 'processing':  return <Icon.Wave />;
+    case 'in-progress': return <Icon.Mic />;
+    case 'error':       return <Icon.X />;
+    default:            return <Icon.Doc />;
+  }
+}
+
+function activityVerb(status: ApiVisit['status']): string {
+  switch (status) {
+    case 'signed':      return 'signed and sent';
+    case 'draft':       return 'note drafted';
+    case 'processing':  return 'is processing…';
+    case 'in-progress': return 'is recording…';
+    case 'error':       return 'errored during transcription';
+    case 'cancelled':   return 'cancelled';
+  }
+}
+
+function initials(name: string): string {
+  return name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase();
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function shortTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+function shortTimeAgo(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  const m = Math.floor(ms / 60_000);
+  if (m < 1)    return 'just now';
+  if (m < 60)   return `${m}m`;
+  if (m < 1440) return `${Math.floor(m / 60)}h`;
+  return `${Math.floor(m / 1440)}d`;
+}

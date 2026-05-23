@@ -9,3 +9,21 @@ dist-ssr
 !.vscode/extensions.json
 .idea
 *.log
+
+# Build artifacts
+tsconfig.tsbuildinfo
+
+# Claude Code session state — local only, don't share across machines
+.claude/
+
+# Playwright MCP captures from interactive runs
+.playwright-mcp/
+playwright-mcp-output/
+
+# Local test scratch
+sweep-*.png
+e2e-*.png
+citations-*.png
+cloudrun-*.png
+lang-*.png
+prod-*.png

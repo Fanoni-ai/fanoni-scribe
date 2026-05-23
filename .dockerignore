@@ -1,0 +1,20 @@
+node_modules
+dist
+.git
+.gitignore
+.github
+.vscode
+.idea
+.DS_Store
+*.log
+*.local
+.env
+.env.*
+
+# Out of scope for the Docker image (kept in repo for reference only).
+legacy
+apps
+docs
+PRODUCT.md
+README.md
+tsconfig.tsbuildinfo
