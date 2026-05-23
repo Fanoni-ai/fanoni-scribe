@@ -13,12 +13,12 @@
 - 3-step Vertex AI Gemini pipeline (Pro multimodal transcribe → Pro structured extract → Flash ICD-10 + E/M)
 - ~40 s end-to-end for a typical visit on Cloud Run
 - BullMQ + Memorystore Redis queue (api enqueues, separate worker drains)
-- All audio in Google Cloud Storage with 30-day lifecycle
+- All audio in Google Cloud Storage with **30-day delete lifecycle** (provisioned by `deploy/scripts/04b-gcs-bucket.sh`)
 - Postgres source of truth + dual-write to Google Healthcare API FHIR R4 store
 
 ### Clinical safety
 - **Transcript-anchored citations** — every claim in the SOAP note (HPI, A&P, plan items, ICD-10, meds, allergies, PMH, vitals) carries the utterance indices that ground it. Click `[N]` → transcript scrolls + flashes the spoken statement. Claims with no source render `[unverified]` in red.
-- Audit log on every mutation (HIPAA-compliant, 7-year retention, CSV export)
+- Audit log on every mutation (CSV export, intended 7-year retention policy — enforcement Cron is **still pending**, see PRODUCTION_PLAN Tier 2.5)
 - Patient consent flow with signature pad → stored as DocumentReference + audit event
 - Row-level security in Postgres — `app` role is NOBYPASSRLS; every tenant-scoped query runs inside `withTenant()`
 
@@ -37,7 +37,7 @@
 
 ### Infrastructure (live on GCP, us-central1)
 - Cloud Run · scribe (frontend + nginx reverse proxy, public)
-- Cloud Run · api (internal-only, JWT auth, min=1)
+- Cloud Run · api (`--ingress=internal-and-cloud-load-balancing` — reachable only from inside the VPC or a Cloud LB; JWT auth at the app layer; min=1)
 - Cloud Run · worker (BullMQ poller, min=1, no CPU throttling)
 - Cloud SQL Postgres 16 (private IP, daily backups + 7-day PITR)
 - Memorystore Redis (BASIC, 1 GB, BAA-eligible)
@@ -150,7 +150,8 @@ fanoni-scribe/
 
 | Tier | Status |
 |---|---|
-| 1 Pilot blockers (FHIR Store, consent, GCS audio, BullMQ, RLS, BAA) | ✅ all done |
+| 1.1–1.5 Pilot blockers (FHIR Store, consent, GCS audio, BullMQ, RLS) | ✅ all done |
+| 1.6 Signed BAA with Google Cloud | 🟡 paperwork — your action |
 | 2.1/2.2 Cloud Run + Cloud SQL deployment | ✅ live |
 | 2.3 Cloud LB + custom domain + TLS | 🔴 pending — currently on *.run.app |
 | 2.6 Cloud Monitoring alerts | 🔴 pending |

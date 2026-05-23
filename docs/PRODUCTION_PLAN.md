@@ -35,7 +35,7 @@ Everything below is sequenced so each tier is shippable on its own — we can ru
 - ✅ JWT auth (rotating refresh cookie, bcrypt-12 passwords, rate limiting)
 - ✅ Owner / Admin / Provider / Reviewer roles
 - ✅ Per-tenant settings: org name, address, timezone, state of practice, documentation language, consent template
-- ✅ Audit log on every mutation, 7-year retention, CSV export
+- ✅ Audit log on every mutation, CSV export. *(Intended 7-year retention policy; nightly enforcement Cron is Tier 2.5 pending work.)*
 
 ### UI
 - ✅ Responsive web shell — sidebar collapses to hamburger at <1024 px
@@ -159,23 +159,41 @@ Goes alongside Week 5+ once the first clinic is live.
 
 ## Production deployment architecture
 
+### Current (live, Tier 2.1)
+
 ```
-                         Cloud Load Balancer (TLS)
-                                   │
-                  ┌────────────────┼─────────────────┐
-                  ▼                                  ▼
-        Cloud Run · scribe              Cloud Run · api
-        (static React + nginx)          (Node 22 + Express)
-                  │                                  │
-                  │  /api/*  ──────────────────────► │
-                                                     │
-                       ┌─────────────────────────────┼─────────────────────────────────┐
-                       ▼                             ▼                                 ▼
-              Cloud SQL · Postgres        Cloud Storage · audio        Healthcare API · FHIR Store
-              (encrypted, PITR,           (SSE-KMS, 30d lifecycle)     (fanoni-ehr / synthea-r4)
-              read replicas)
-                                                                       Vertex AI · Gemini
-                                                                       (BAA-eligible, fanoni project)
+                  Public Internet (HTTPS · Cloud Run-managed cert)
+                                 │
+                                 ▼
+                  Cloud Run · scribe  (public, ingress=all)
+                  (nginx + static React PWA)
+                  ┌────────────────────────────────────┐
+                  │  VPC connector (all-traffic egress)│──► Cloud Run · api
+                  └────────────────────────────────────┘    (ingress=internal-and-LB,
+                                                             allow-unauth at L7;
+                                                             JWT at app layer; min=1)
+                                                                    │
+                                ┌───────────────────────────────────┼────────────────────────────┐
+                                ▼                                   ▼                            ▼
+                       Cloud SQL · Postgres 16        Cloud Storage · audio         Healthcare API · FHIR
+                       (private IP, RLS, PITR,        (uniform IAM, 30d delete       (fanoni-ehr/synthea-r4)
+                        daily backups, 7-day)         lifecycle)
+                                ▲                            ▲                            ▲
+                                │                            │                            │
+                                └────── Memorystore ─── Cloud Run · worker ───── Vertex AI · Gemini Pro + Flash
+                                        Redis 7         (always-on, no CPU      (BAA-eligible)
+                                        (BullMQ broker) throttling, min=1)
+```
+
+### Target (Tier 2.3 — adds Cloud LB + custom domain)
+
+```
+                       app.fanoni.health  (custom domain)
+                                 │
+                                 ▼
+                  Google Cloud Load Balancer  (TLS, Cloud Armor, single origin)
+                  ├─────  /api/*  ─────────────────► Cloud Run · api
+                  └─────  /*      ─────────────────► Cloud Run · scribe
 ```
 
 All persistent storage stays in BAA-eligible Google services. Cloud Run pods are stateless. ADC auth means no service-account keys to manage.

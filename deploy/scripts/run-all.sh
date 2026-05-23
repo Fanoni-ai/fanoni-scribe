@@ -18,6 +18,7 @@ cd "$(dirname "$0")"
 ./03-secrets.sh
 ./06-vpc-connector.sh           # provision-first (~3 min)
 ./04-cloudsql.sh                # then Cloud SQL  (~10 min)
+./04b-gcs-bucket.sh             # audio bucket + 30-day lifecycle (~5 s)
 ./05-memorystore.sh             # Redis (~5 min, can run in parallel with SQL)
 ./07-build-push.sh              # build + push images via Cloud Build
 ./08-migrate-job.sh migrate
