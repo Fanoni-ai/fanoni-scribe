@@ -66,6 +66,16 @@ const Env = z.object({
   REDIS_URL:           z.string().optional(),
   WORKER_CONCURRENCY:  z.coerce.number().int().min(1).max(32).default(2),
 
+  // Medplum FHIR base URL — used by the SSO endpoint to validate Medplum
+  // tokens via the OIDC /auth/userinfo call. Optional; if unset, /sso/medplum
+  // returns 503. Empty string is treated as "not set" — docker-compose
+  // passes `${MEDPLUM_BASE_URL:-}` which becomes "" when the host env var
+  // is unset, and z.string().url() would otherwise reject that.
+  MEDPLUM_BASE_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().url().optional(),
+  ),
+
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
   MAX_AUDIO_MB:  z.coerce.number().int().positive().default(200),
 });
