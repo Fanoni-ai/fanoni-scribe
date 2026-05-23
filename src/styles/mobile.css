@@ -825,3 +825,69 @@
   color: var(--text-3);
   font-style: italic;
 }
+
+/* — Login: visible SSO button + audit-log footer (Tier 4 gap #01) — */
+.login__sso {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%;
+  padding: 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--brand-900);
+  border-radius: var(--r-3);
+  text-decoration: none;
+  color: var(--fg);
+  margin-top: var(--s-4);
+  transition: background var(--dur-fast) ease;
+}
+.login__sso:hover { background: var(--surface-2); }
+[data-theme="dark"] .login__sso { border-color: var(--blue-500); }
+.login__sso-logo {
+  width: 38px; height: 38px; border-radius: 9px;
+  background: linear-gradient(135deg, #1F4FD8, #3a64e0);
+  color: white;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-serif); font-style: italic; font-size: 17px;
+  flex-shrink: 0;
+}
+.login__sso-text {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.login__sso-title { font-size: 14px; font-weight: 600; }
+.login__sso-host {
+  font-size: 11px; color: var(--fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-mono);
+}
+.login__sso-chev {
+  color: var(--fg-3); font-size: 20px; line-height: 1;
+}
+.login__sso-rec {
+  margin-top: 8px;
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--blue-600);
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+.login__divider {
+  display: flex; align-items: center; gap: 12px;
+  margin: 20px 0;
+  color: var(--fg-4);
+}
+.login__divider-line {
+  flex: 1; height: 1px; background: var(--border);
+}
+.login__divider-text {
+  font-family: var(--font-mono); font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.login__audit-note {
+  display: flex; gap: 8px; align-items: flex-start;
+  margin-top: var(--s-4);
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border-radius: var(--r-2);
+  font-size: 11.5px;
+  color: var(--fg-3);
+  line-height: 1.45;
+}

@@ -20,6 +20,8 @@ export type AuditAction =
   | 'patient.updated'
   | 'team.invited'
   | 'team.role-changed'
+  | 'team.deactivated'
+  | 'team.reactivated'
   | 'login.success'
   | 'login.failure'
   | 'logout.success'

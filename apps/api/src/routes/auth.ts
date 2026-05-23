@@ -64,8 +64,10 @@ authRouter.post('/login', async (req, res, next) => {
     const { email, password } = LoginInput.parse(req.body);
 
     // users is NOT under RLS — safe to look up by email across tenants.
-    const { rows } = await query<UserRow>(
-      'SELECT id, tenant_id, email, password_hash, name, role FROM users WHERE email = $1 LIMIT 1',
+    const { rows } = await query<UserRow & { status: string }>(
+      `SELECT id, tenant_id, email, password_hash, name, role,
+              COALESCE(status, 'active') AS status
+         FROM users WHERE email = $1 LIMIT 1`,
       [email],
     );
     const user = rows[0];
@@ -78,6 +80,20 @@ authRouter.post('/login', async (req, res, next) => {
           outcome: 'failure', req,
         });
       }
+      throw new HttpError(401, 'unauthenticated', 'Invalid email or password');
+    }
+
+    // Deactivated accounts can't log in (Tier 4 gap screen #06). We still
+    // accepted the correct password to avoid revealing whether the
+    // account exists vs. is deactivated; same 401 either way at the
+    // top-level — but we log this distinct outcome to the audit trail
+    // so an admin can spot deactivation-bypass attempts.
+    if (user.status === 'deactivated') {
+      await writeAudit({
+        tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
+        action: 'login.failure', targetKind: 'user', targetId: user.id, targetLabel: user.email,
+        outcome: 'failure', req, meta: { reason: 'deactivated' },
+      });
       throw new HttpError(401, 'unauthenticated', 'Invalid email or password');
     }
 

@@ -16,6 +16,7 @@ import { tenantRouter } from './routes/tenant.js';
 import { auditRouter } from './routes/audit.js';
 import { clinicalRouter } from './routes/clinical.js';
 import { consentsRouter } from './routes/consents.js';
+import { analyticsRouter } from './routes/analytics.js';
 import { log } from './log.js';
 
 export function createApp() {
@@ -137,6 +138,8 @@ export function createApp() {
   app.use('/api',          clinicalRouter);
   // Tier 3.13 — /api/visits/:id/consents + /api/patients/:id/consents
   app.use('/api',          consentsRouter);
+  // Tier 4 gap #05 — /api/analytics/dashboard
+  app.use('/api/analytics', analyticsRouter);
 
   app.use(errorHandler);
   return app;

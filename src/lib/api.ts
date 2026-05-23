@@ -195,13 +195,25 @@ export interface ApiSoap {
   };
 }
 
+export type TeamRole = 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
+export type TeamStatus = 'active' | 'deactivated';
+
 export interface ApiTeamMember {
   id: string;
   email: string;
   name: string;
-  role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
+  role: TeamRole;
+  status: TeamStatus;
   createdAt: string;
   lastLoginAt: string | null;
+}
+
+export interface ApiTeamInviteResult {
+  user: ApiTeamMember;
+  /** One-time temporary password — must be delivered to the invitee
+   *  out-of-band (1Password share, in-person, etc.). NEVER logged. */
+  tempPassword: string;
+  mustRotateOnFirstLogin: boolean;
 }
 
 export interface ApiAuditEvent {
@@ -260,6 +272,12 @@ export const visits = {
   edit:   (id: string, body: { chiefComplaint?: string; soap?: ApiSoap }) => api<ApiVisit>(`/visits/${id}`, { method: 'PATCH', body }),
   sign:   (id: string) => api<ApiVisit>(`/visits/${id}/sign`, { method: 'POST' }),
   cancel: (id: string) => api<{ ok: true }>(`/visits/${id}/cancel`, { method: 'POST' }),
+  bulkCancel: (visitIds: string[]) =>
+    api<{
+      cancelled: string[];
+      skipped: { id: string; reason: string }[];
+      notFound: string[];
+    }>('/visits/bulk/cancel', { method: 'POST', body: { visitIds } }),
   /** Legacy single-signer consent — kept for backwards compatibility.
    *  Hits the patient slot. New code should use `consents.signForVisit()`
    *  which lets a guardian/family signer sign their own slot. */
@@ -299,6 +317,14 @@ export const visits = {
 
 export const team = {
   list: () => api<{ team: ApiTeamMember[] }>('/team'),
+  invite: (body: { email: string; name: string; role: TeamRole }) =>
+    api<ApiTeamInviteResult>('/team/invite', { method: 'POST', body }),
+  update: (id: string, body: { role?: TeamRole; name?: string }) =>
+    api<ApiTeamMember>(`/team/${id}`, { method: 'PATCH', body }),
+  deactivate: (id: string) =>
+    api<{ ok: true; alreadyDeactivated?: boolean }>(`/team/${id}`, { method: 'DELETE' }),
+  reactivate: (id: string) =>
+    api<{ ok: true }>(`/team/${id}/reactivate`, { method: 'POST' }),
 };
 
 /* Multi-party visit roles. The two-person default (DOCTOR + PATIENT) is
@@ -449,6 +475,28 @@ export const tenant = {
   get: () => api<ApiTenant>('/tenant'),
   update: (patch: TenantPatch) =>
     api<ApiTenant>('/tenant', { method: 'PATCH', body: patch }),
+};
+
+/* Tier 4 gap #05 — analytics dashboard KPIs. Pure counts + averages
+ * scoped to the current tenant via RLS; no PHI in the response. */
+export interface ApiAnalyticsDashboard {
+  todayCount: number;
+  todaySigned: number;
+  todayInProgress: number;
+  weekCount: number;
+  weekSigned: number;
+  weekDrafts: number;
+  weekErrors: number;
+  avgDurationSecMonth: number | null;
+  avgNoteTimeSecMonth: number | null;
+  uniquePatientsMonth: number;
+  newPatientsMonth: number;
+  topReasons:  { reason: string; count: number }[];
+  byDayOfWeek: { dow: number; count: number }[];
+}
+
+export const analytics = {
+  dashboard: () => api<ApiAnalyticsDashboard>('/analytics/dashboard'),
 };
 
 export const audit = {

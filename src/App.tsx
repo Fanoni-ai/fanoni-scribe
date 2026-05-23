@@ -15,6 +15,7 @@ import { HistoryPage } from './pages/mobile/HistoryPage';
 import { DashboardPage } from './pages/web/DashboardPage';
 import { VisitsPage } from './pages/web/VisitsPage';
 import { VisitDetailPage } from './pages/web/VisitDetailPage';
+import { CompareVisitsPage } from './pages/web/CompareVisitsPage';
 import { VisitSetupPage } from './pages/web/VisitSetupPage';
 import { PatientsPage } from './pages/web/PatientsPage';
 import { PatientDetailPage } from './pages/web/PatientDetailPage';
@@ -66,6 +67,7 @@ export function App() {
           <Route index                          element={<DashboardPage />} />
           <Route path="visits"                  element={<VisitsPage />} />
           <Route path="visits/:id"              element={<VisitDetailPage />} />
+          <Route path="visits/:id/compare"      element={<CompareVisitsPage />} />
           <Route path="visits/:id/setup"        element={<VisitSetupPage />} />
           <Route path="visits/:id/consent"      element={<ConsentPage />} />
           <Route path="visits/:id/record"       element={<RecordingPage />} />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
 import { ApiError } from '../../lib/api';
+import { Icon } from '../../components/Icon';
 
 /* Everyone goes to /web — the responsive shell adapts to viewport width. */
 function destAfterLogin(): string {
@@ -40,6 +41,15 @@ export function LoginPage() {
     }
   }
 
+  // Tier 4 gap #01 — visible SSO entry point. The backend SSO flow
+  // (POST /api/auth/sso/ehr) is initiated FROM the EHR; this button
+  // is a no-op redirect for clinicians who landed on /login directly
+  // and want to go open the EHR first. The URL is build-time config
+  // via VITE_EHR_LOGIN_URL — clinics on Fanoni EHR set it; everyone
+  // else gets a plain email/password page (button is hidden).
+  const ehrLoginUrl = (import.meta as unknown as { env?: { VITE_EHR_LOGIN_URL?: string } }).env?.VITE_EHR_LOGIN_URL ?? '';
+  const ehrHost = ehrLoginUrl ? (() => { try { return new URL(ehrLoginUrl).host; } catch { return ''; } })() : '';
+
   return (
     <div className="mobile-shell">
       <div className="login">
@@ -50,6 +60,29 @@ export function LoginPage() {
           </h1>
           <p className="login__subtitle">Sign in to start a visit.</p>
         </div>
+
+        {ehrLoginUrl && (
+          <>
+            <a
+              className="login__sso"
+              href={ehrLoginUrl}
+              aria-label="Continue with Fanoni EHR"
+            >
+              <span className="login__sso-logo">F</span>
+              <span className="login__sso-text">
+                <span className="login__sso-title">Continue with Fanoni EHR</span>
+                {ehrHost && <span className="login__sso-host">{ehrHost}</span>}
+              </span>
+              <span className="login__sso-chev" aria-hidden>›</span>
+            </a>
+            <div className="login__sso-rec">● RECOMMENDED · USES YOUR EHR SESSION</div>
+            <div className="login__divider">
+              <span className="login__divider-line" />
+              <span className="login__divider-text">OR USE EMAIL</span>
+              <span className="login__divider-line" />
+            </div>
+          </>
+        )}
 
         <form className="login__form" onSubmit={onSubmit} noValidate>
           <div className="field">
@@ -100,12 +133,17 @@ export function LoginPage() {
 
           <a
             href="#"
-            onClick={(e) => { e.preventDefault(); }}
+            onClick={(e) => { e.preventDefault(); alert('Password reset via SMTP lands later. Ask your admin to reset it from Settings → Team for now.'); }}
             style={{ alignSelf: 'center', marginTop: 'var(--s-3)', fontSize: 'var(--t-small)' }}
           >
             Forgot password
           </a>
         </form>
+
+        <div className="login__audit-note">
+          <Icon.Lock style={{ width: 13, height: 13, color: 'var(--fg-3)', flexShrink: 0, marginTop: 2 }} />
+          <span>Sign-in events are written to your organization's audit log. By continuing you accept the BAA.</span>
+        </div>
       </div>
     </div>
   );

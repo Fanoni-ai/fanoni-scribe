@@ -366,11 +366,13 @@ The table at section 3 lists everything missing. The five highest-value gaps:
 
 | Screen | Priority | Effort | Why |
 |---|---|---|---|
-| **Patient — Edit inline** (name, MRN, DOB, allergies) | P0 | 1 day | Today only the API can update a patient — clinic admins can't fix typos |
-| **Team — Invite by email** + role change + deactivate | P0 | 2 days | Today new clinicians require a SQL INSERT |
-| **Patients — CSV import** | P0 | 2 days | First-day onboarding of an existing clinic needs bulk import |
-| **Login — visible SSO button** for Fanoni EHR (the backend exists, the button doesn't) | P1 | 0.5 day | Currently triggered only via query param |
-| **Analytics — real data** | P2 | 1 week | Page exists but every number is hardcoded |
+| **Patient — Edit inline** (name, MRN, DOB, allergies) | P0 | ✅ shipped — `PatientEditSheet` bottom sheet, opens from PatientDetailPage "Edit" CTA, only sends dirty fields, writes-to-audit-log footer |
+| **Team — Invite by email** + role change + deactivate | P0 | ✅ shipped — `TeamInviteSheet` (bottom sheet, generates temp password), inline `RoleSelector`, per-row deactivate / reactivate menu, last-Owner protection, deactivated-account login block |
+| **Patients — CSV import** | P0 | 🔴 still missing — Tier 4 follow-up |
+| **Login — visible SSO button** for Fanoni EHR | P1 | ✅ shipped — visible "Continue with Fanoni EHR" button on LoginPage when `VITE_EHR_LOGIN_URL` is set, plus audit-log footer note + OR divider for the email fallback |
+| **Visits — multi-select bulk actions** | P2 | ✅ shipped — "Select" toggles a checkbox column; bulk cancel via `POST /api/visits/bulk/cancel`; CSV export of selected rows |
+| **Visit — compare to previous** | P2 | ✅ shipped — `/web/visits/:id/compare` side-by-side diff (chief complaint, HPI, assessment, plan, ICD-10) opened from VisitDetailPage. Stat-tile design + per-section accordions deferred until we have a text-diff engine |
+| **Analytics — real data** | P2 | ✅ shipped — new `GET /api/analytics/dashboard` with today / week / 30-day aggregates; AnalyticsPage shows real KPIs + day-of-week bar chart + top chief complaints |
 
 ---
 

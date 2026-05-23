@@ -418,3 +418,64 @@ visitsRouter.post('/:id/cancel', async (req, res, next) => {
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
+
+/* Bulk cancel — Tier 4 gap #07 (visits multi-select).
+ *
+ * Accepts an array of visit IDs and tries to cancel each one inside a
+ * single tenant tx. Returns per-id outcome so the UI can show "3 cancelled,
+ * 1 already signed" instead of failing the whole request on the first
+ * conflict. Signed + already-cancelled visits are reported as "skipped",
+ * not "failed" — terminal states are a normal outcome, not an error. */
+const BulkCancelInput = z.object({
+  visitIds: z.array(z.string().min(1)).min(1).max(100),
+});
+
+visitsRouter.post('/bulk/cancel', async (req, res, next) => {
+  try {
+    const { visitIds } = BulkCancelInput.parse(req.body);
+
+    const result = await withTenant(req.user!.tid, async (client) => {
+      // ANY() lets us cancel in a single round-trip + return the affected
+      // rows so we can report per-id outcomes. The WHERE status NOT IN
+      // (...) skips terminal rows; the LEFT JOIN below distinguishes
+      // "not found in tenant" from "exists but terminal".
+      const { rows: updated } = await client.query<{ id: string }>(
+        `UPDATE visits SET status = 'cancelled', updated_at = NOW()
+          WHERE id = ANY($1::text[])
+            AND status NOT IN ('signed','cancelled')
+          RETURNING id`,
+        [visitIds],
+      );
+      const cancelledSet = new Set(updated.map((r) => r.id));
+
+      // Find skipped (existed but in terminal state) vs. missing (not in tenant).
+      const { rows: status } = await client.query<{ id: string; status: string }>(
+        `SELECT id, status FROM visits WHERE id = ANY($1::text[])`,
+        [visitIds],
+      );
+      const knownIds = new Set(status.map((r) => r.id));
+      const terminalById: Record<string, string> = {};
+      for (const r of status) terminalById[r.id] = r.status;
+
+      return {
+        cancelled: [...cancelledSet],
+        skipped: visitIds.filter((id) => knownIds.has(id) && !cancelledSet.has(id))
+          .map((id) => ({ id, reason: terminalById[id] })),
+        notFound: visitIds.filter((id) => !knownIds.has(id)),
+      };
+    });
+
+    // One audit event per actually-cancelled visit so each shows up
+    // attributable in the audit log. Aggregating into one row would
+    // make per-visit accountability harder to scan.
+    for (const id of result.cancelled) {
+      await writeAudit({
+        tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+        action: 'visit.cancelled', targetKind: 'visit', targetId: id,
+        outcome: 'success', req, meta: { via: 'bulk' },
+      });
+    }
+
+    res.json(result);
+  } catch (err) { next(err); }
+});

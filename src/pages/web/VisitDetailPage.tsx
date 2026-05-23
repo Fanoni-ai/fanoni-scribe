@@ -57,6 +57,9 @@ function VisitDetail({ id }: { id: string }) {
   const action = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <span className={`wchip ${visit.status}`}>{capitalize(visit.status)}</span>
+      <button className="btn btn-sm" onClick={() => navigate(`/web/visits/${visit.id}/compare`)}>
+        <Icon.Doc style={{ width: 13, height: 13 }} /> Compare ↔
+      </button>
       {isDraft && (
         <>
           <button className="btn btn-sm" onClick={() => navigate(`/web/visits/${visit.id}/review`)}>
