@@ -24,10 +24,17 @@ export function createApp() {
   app.set('trust proxy', 1); // behind nginx
 
   const allowedOrigins = new Set(env.FRONTEND_ORIGIN);
+  // Wildcard suffixes — entries starting with "*." match any subdomain.
+  // Supports e.g. "*.ehr.fanoni.ai" so all EHR tenant subdomains are allowed.
+  const wildcardSuffixes = env.FRONTEND_ORIGIN
+    .filter((o) => o.startsWith('*.'))
+    .map((o) => o.slice(1)); // strip leading '*', keep '.ehr.fanoni.ai'
+
   app.use(cors({
     origin: (origin, cb) => {
-      // Allow same-origin / curl (no Origin header) + any whitelisted origin.
-      if (!origin || allowedOrigins.has(origin)) return cb(null, true);
+      if (!origin) return cb(null, true); // same-origin / curl
+      if (allowedOrigins.has(origin)) return cb(null, true);
+      if (wildcardSuffixes.some((suffix) => origin.endsWith(suffix))) return cb(null, true);
       cb(new Error(`Origin ${origin} not allowed`));
     },
     credentials: true,

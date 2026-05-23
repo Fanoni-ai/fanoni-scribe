@@ -44,6 +44,11 @@ set -euo pipefail
 : "${FHIR_DATASET:=fanoni-ehr}"
 : "${FHIR_STORE:=synthea-r4}"
 
+# ─── EHR integration ───────────────────────────────────────────────────────
+# Fanoni EHR FHIR server base URL — used by the SSO endpoint to validate
+# doctor tokens via OIDC /oauth2/userinfo.
+: "${EHR_FHIR_BASE_URL:=https://fhir.fanoni.ai}"
+
 # ─── Image tag (overridden by build script) ────────────────────────────────
 : "${IMAGE_TAG:=$(date -u +%Y%m%d-%H%M%S)}"
 
