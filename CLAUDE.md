@@ -111,8 +111,14 @@ The e2e helper `getAccessToken` does `/api/auth/refresh` using the page's existi
 ### 10. Tests own their own data
 The seed script creates the tenant + owner. Nothing else. Specs that need patients must create them via the API. Use `createTestPatient(request, token)` from `e2e/helpers.ts`. **Never** rely on "the first patient in the list" — there isn't one on a fresh CI run.
 
-### 11. Node 24 opt-in is in `env:` at workflow level
-Both `ci.yml` and `deploy.yml` set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'` at top-level `env:`. Don't remove it — Node 20 is deprecated and the default flips June 2026. If a custom action breaks under Node 24, pin the action version (don't disable Node 24 globally).
+### 11. Action versions must declare `using: node24`
+Don't use action versions that still declare `using: node20` in their `action.yml` — GitHub emits a deprecation warning today and the Node 20 runtime is removed Sept 16, 2026. Avoid the `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` env-var escape hatch; it papers over the warning rather than fixing it. Before bumping an action, verify the target tag declares `using: node24` via:
+
+```sh
+gh api 'repos/<owner>/<repo>/contents/action.yml?ref=<tag>' --jq '.content' | base64 -d | grep using
+```
+
+Current pins (Node 24 native): `actions/checkout@v6`, `actions/setup-node@v6`, `actions/upload-artifact@v7`, `actions/cache@v5`, `dorny/paths-filter@v4`, `docker/setup-buildx-action@v4`, `docker/build-push-action@v7`, `docker/login-action@v4`, `google-github-actions/auth@v3`, `google-github-actions/setup-gcloud@v3`. When bumping in the future, run the `gh api` check above first.
 
 ### 12. nginx upstream resolution gets stale after api restarts
 After rebuilding the api image + `docker compose up -d api`, scribe's nginx may keep resolving the OLD api container IP and return 404 on `/api/*`. Fix: `docker compose restart scribe`. Symptom: api responds 200 to direct `wget http://api:3001/api/health` from inside scribe container, but `curl http://localhost:8088/api/health` from host returns 404.
