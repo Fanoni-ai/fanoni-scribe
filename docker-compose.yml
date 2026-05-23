@@ -72,6 +72,7 @@ services:
       MAX_AUDIO_MB:       ${MAX_AUDIO_MB:-200}
       ALLOW_DEV_SIGNUP:   ${ALLOW_DEV_SIGNUP:-0}
       EHR_FHIR_BASE_URL:   ${EHR_FHIR_BASE_URL:-}
+      DAILY_API_KEY:       ${DAILY_API_KEY:-}
     volumes:
       - audio_data:/data/audio
       # Mount the host's gcloud ADC into the container at the well-known path so
