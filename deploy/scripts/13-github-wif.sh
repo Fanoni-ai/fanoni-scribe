@@ -80,6 +80,7 @@ roles=(
   roles/iam.serviceAccountUser           # to use the runtime SA on Cloud Run services
   roles/secretmanager.secretAccessor     # to reference --set-secrets at deploy time
   roles/cloudsql.client                  # for the migrate job's Cloud SQL probes
+  roles/redis.viewer                     # to read Memorystore host+port for Cloud Run env
   roles/storage.objectViewer             # cloud build needs to read source tarballs
   roles/logging.viewer                   # to inspect failed deploys in workflow logs
 )
