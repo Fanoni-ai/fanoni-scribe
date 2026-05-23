@@ -234,9 +234,14 @@ jobs:
         id: seed
         run: |
           OUT=$(docker compose exec -T api node dist/db/seed.js 2>&1 || true)
+          # Mask the password in the GitHub Actions log BEFORE printing —
+          # ::add-mask:: hides it from the run log so it doesn't end up
+          # archived in plaintext.
+          PW=$(printf '%s\n' "$OUT" | awk '/^[[:space:]]*Password:/ {print $NF; exit}')
+          if [ -n "$PW" ]; then
+            echo "::add-mask::$PW"
+          fi
           echo "$OUT"
-          # Seed script prints "OWNER_PASSWORD=..." on first run.
-          PW=$(echo "$OUT" | grep -oE 'OWNER_PASSWORD=[^ ]+' | head -1 | cut -d= -f2 || true)
           echo "owner_password=${PW:-change-me-in-prod}" >> "$GITHUB_OUTPUT"
 
       - name: Run Playwright
