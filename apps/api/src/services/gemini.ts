@@ -201,7 +201,7 @@ Rules:
  - When an INTERPRETER is present: keep their literal translation as the
    utterance text, BUT label them INTERPRETER. The semantic content is
    attributed by the downstream extract step.
- - Preserve language: if a patient speaks Yoruba and the interpreter speaks
+ - Preserve language: if a patient speaks Spanish and the interpreter speaks
    English, both lines stay in their original spoken languages.
  - Use "[inaudible]" inside text when you cannot make out a word.
  - Do not editorialize. Do not paraphrase. Do not omit hesitations like "um".
@@ -490,7 +490,7 @@ export interface PatientContext {
   reasonForVisit?: string | null;
   /** Tenant's preferred documentation language. SOAP narrative fields render
    *  in this language; transcript always stays in the spoken language. */
-  documentationLanguage?: 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+  documentationLanguage?: 'en' | 'es' | 'zh' | 'vi' | 'tl' | 'ar' | 'fr' | 'patient';
   /** Multi-party visit participants. When the visit has roles beyond
    *  DOCTOR/PATIENT (a guardian, interpreter, nurse, family member), the
    *  extract step uses this to attribute statements correctly. Pass an
@@ -500,10 +500,12 @@ export interface PatientContext {
 
 const LANGUAGE_NAMES: Record<string, string> = {
   en: 'English',
+  es: 'Spanish',
+  zh: 'Chinese',
+  vi: 'Vietnamese',
+  tl: 'Tagalog',
+  ar: 'Arabic',
   fr: 'French',
-  yo: 'Yoruba',
-  ha: 'Hausa',
-  ig: 'Igbo',
 };
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -14,6 +14,54 @@ import {
 } from '../../lib/api';
 import { useFetch } from '../../lib/use-fetch';
 
+/* 50 US states + DC + Puerto Rico, alphabetized. Used in Settings →
+ * Tenant → State of practice. Driving clinical-licensure UI off this
+ * list also forces us to add new states deliberately (vs. accepting
+ * free text that gets misspelled). */
+const US_STATES: { code: string; name: string }[] = [
+  { code: 'AL', name: 'Alabama' }, { code: 'AK', name: 'Alaska' },
+  { code: 'AZ', name: 'Arizona' }, { code: 'AR', name: 'Arkansas' },
+  { code: 'CA', name: 'California' }, { code: 'CO', name: 'Colorado' },
+  { code: 'CT', name: 'Connecticut' }, { code: 'DE', name: 'Delaware' },
+  { code: 'DC', name: 'District of Columbia' }, { code: 'FL', name: 'Florida' },
+  { code: 'GA', name: 'Georgia' }, { code: 'HI', name: 'Hawaii' },
+  { code: 'ID', name: 'Idaho' }, { code: 'IL', name: 'Illinois' },
+  { code: 'IN', name: 'Indiana' }, { code: 'IA', name: 'Iowa' },
+  { code: 'KS', name: 'Kansas' }, { code: 'KY', name: 'Kentucky' },
+  { code: 'LA', name: 'Louisiana' }, { code: 'ME', name: 'Maine' },
+  { code: 'MD', name: 'Maryland' }, { code: 'MA', name: 'Massachusetts' },
+  { code: 'MI', name: 'Michigan' }, { code: 'MN', name: 'Minnesota' },
+  { code: 'MS', name: 'Mississippi' }, { code: 'MO', name: 'Missouri' },
+  { code: 'MT', name: 'Montana' }, { code: 'NE', name: 'Nebraska' },
+  { code: 'NV', name: 'Nevada' }, { code: 'NH', name: 'New Hampshire' },
+  { code: 'NJ', name: 'New Jersey' }, { code: 'NM', name: 'New Mexico' },
+  { code: 'NY', name: 'New York' }, { code: 'NC', name: 'North Carolina' },
+  { code: 'ND', name: 'North Dakota' }, { code: 'OH', name: 'Ohio' },
+  { code: 'OK', name: 'Oklahoma' }, { code: 'OR', name: 'Oregon' },
+  { code: 'PA', name: 'Pennsylvania' }, { code: 'PR', name: 'Puerto Rico' },
+  { code: 'RI', name: 'Rhode Island' }, { code: 'SC', name: 'South Carolina' },
+  { code: 'SD', name: 'South Dakota' }, { code: 'TN', name: 'Tennessee' },
+  { code: 'TX', name: 'Texas' }, { code: 'UT', name: 'Utah' },
+  { code: 'VT', name: 'Vermont' }, { code: 'VA', name: 'Virginia' },
+  { code: 'WA', name: 'Washington' }, { code: 'WV', name: 'West Virginia' },
+  { code: 'WI', name: 'Wisconsin' }, { code: 'WY', name: 'Wyoming' },
+];
+
+/* Human-readable labels for the DocumentationLanguage values exposed in
+ * Settings → Tenant. Kept in one place so the language pill in the
+ * Consent tab + any other display surface stay in sync with the
+ * dropdown. */
+const LANGUAGE_DISPLAY: Record<DocumentationLanguage, string> = {
+  en: 'English',
+  es: 'Spanish',
+  zh: 'Chinese',
+  vi: 'Vietnamese',
+  tl: 'Tagalog',
+  ar: 'Arabic',
+  fr: 'French',
+  patient: 'Match patient',
+};
+
 type Tab = 'tenant' | 'ehr' | 'templates' | 'consent' | 'retention' | 'security';
 
 export function AdminPage() {
@@ -165,47 +213,54 @@ function TenantTab() {
           onChange={(e) => void save({ documentationLanguage: e.target.value as DocumentationLanguage })}
           disabled={!tenant}
         >
+          {/* USA-first language set — US Census top non-English languages.
+              Listed roughly in order of speaker count. ICD-10 codes stay
+              identical across all languages — only the human-readable
+              descriptor differs. */}
           <option value="en">English</option>
+          <option value="es">Spanish / Español</option>
+          <option value="zh">Chinese / 中文</option>
+          <option value="vi">Vietnamese / Tiếng Việt</option>
+          <option value="tl">Tagalog / Filipino</option>
+          <option value="ar">Arabic / العربية</option>
           <option value="fr">French / Français</option>
-          <option value="yo">Yoruba / Yorùbá</option>
-          <option value="ha">Hausa</option>
-          <option value="ig">Igbo / Ásụ̀sụ̀ Ìgbò</option>
           <option value="patient">Match patient's language</option>
         </select>
       </Row>
-      <Row label="Address" sub="Used on patient-facing communications.">
+      <Row label="Address" sub="Used on patient-facing communications + signed notes.">
         <DebouncedField
           multiline rows={3}
           value={tenant?.address ?? ''}
           onSave={(v) => save({ address: v || null })}
-          placeholder="123 Main St…"
+          placeholder="123 Main St, Suite 400&#10;San Francisco, CA 94105"
         />
       </Row>
       <Row label="Primary timezone">
         <select
-          value={tenant?.timezone ?? 'UTC'}
+          value={tenant?.timezone ?? 'America/New_York'}
           onChange={(e) => void save({ timezone: e.target.value })}
           disabled={!tenant}
         >
+          <option value="America/New_York">Eastern (ET)</option>
+          <option value="America/Chicago">Central (CT)</option>
+          <option value="America/Denver">Mountain (MT)</option>
+          <option value="America/Phoenix">Arizona (no DST)</option>
+          <option value="America/Los_Angeles">Pacific (PT)</option>
+          <option value="America/Anchorage">Alaska (AKT)</option>
+          <option value="Pacific/Honolulu">Hawaii (HST)</option>
           <option value="UTC">UTC</option>
-          <option value="America/New_York">Eastern (US &amp; Canada)</option>
-          <option value="America/Chicago">Central</option>
-          <option value="America/Los_Angeles">Pacific</option>
-          <option value="Africa/Lagos">Africa/Lagos</option>
         </select>
       </Row>
-      <Row label="State / region of practice" sub="Determines consent language and applicable law.">
+      <Row label="State of practice" sub="Drives state-specific consent language + applicable medical-board rules.">
         <select
           value={tenant?.stateOfPractice ?? ''}
           onChange={(e) => void save({ stateOfPractice: e.target.value || null })}
           disabled={!tenant}
         >
-          <option value="">— select —</option>
-          <option value="Maryland">Maryland</option>
-          <option value="California">California</option>
-          <option value="New York">New York</option>
-          <option value="Nigeria (NDPR)">Nigeria (NDPR)</option>
-          <option value="United Kingdom">United Kingdom (UK GDPR)</option>
+          <option value="">— select state —</option>
+          {US_STATES.map((s) => (
+            <option key={s.code} value={s.name}>{s.name}</option>
+          ))}
         </select>
       </Row>
     </>
@@ -428,12 +483,7 @@ function ConsentTab() {
 
       <Row label="Default language" sub="The consent flow itself uses the tenant Documentation language.">
         <span className="wchip draft no-dot">
-          {tenant?.documentationLanguage === 'en' ? 'English'
-           : tenant?.documentationLanguage === 'fr' ? 'French'
-           : tenant?.documentationLanguage === 'yo' ? 'Yoruba'
-           : tenant?.documentationLanguage === 'ha' ? 'Hausa'
-           : tenant?.documentationLanguage === 'ig' ? 'Igbo'
-           : 'Match patient'}
+          {LANGUAGE_DISPLAY[tenant?.documentationLanguage ?? 'en']}
         </span>
       </Row>
       <Row label="Require signature" sub="Recording cannot start until the patient signs. Once signed, the consent is valid for 1 year (Tier 3.13).">
@@ -484,11 +534,14 @@ function RetentionTab() {
           <option value="365">365 days</option>
         </select>
       </Row>
-      <Row label="Data residency" sub="Where your patient data is stored at rest.">
-        <select defaultValue="us-east">
-          <option value="us-east">US East (Virginia) — Default</option>
+      <Row label="Data residency" sub="Where your patient data is stored at rest. All US options are BAA-eligible Google Cloud regions.">
+        <select defaultValue="us-central">
+          {/* Mirror to actual GCP region in deploy/scripts/_env.sh:REGION
+              when this becomes editable end-to-end. Today it's display-only
+              and the stack actually runs in us-central1. */}
+          <option value="us-central">US Central (Iowa) — Default</option>
+          <option value="us-east">US East (Virginia)</option>
           <option value="us-west">US West (Oregon)</option>
-          <option value="ng">Africa (Lagos)</option>
         </select>
       </Row>
     </>

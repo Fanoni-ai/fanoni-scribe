@@ -418,7 +418,7 @@ export const visitParticipants = {
     api<{ ok: true }>(`/visits/${visitId}/participants/${id}`, { method: 'DELETE' }),
 };
 
-export type DocumentationLanguage = 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+export type DocumentationLanguage = 'en' | 'es' | 'zh' | 'vi' | 'tl' | 'ar' | 'fr' | 'patient';
 
 export interface ApiTenant {
   id: string;

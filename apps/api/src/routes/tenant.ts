@@ -17,7 +17,7 @@ interface TenantRow {
   name: string;
   region: string;
   tz: string;
-  documentation_language: 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+  documentation_language: 'en' | 'es' | 'zh' | 'vi' | 'tl' | 'ar' | 'fr' | 'patient';
   address: string | null;
   state_of_practice: string | null;
   consent_template: string | null;
@@ -60,7 +60,7 @@ const UpdateInput = z.object({
   name:                    z.string().min(1).max(120).optional(),
   region:                  z.string().min(1).max(40).optional(),
   timezone:                z.string().min(1).max(40).optional(),
-  documentationLanguage:   z.enum(['en','fr','yo','ha','ig','patient']).optional(),
+  documentationLanguage:   z.enum(['en','es','zh','vi','tl','ar','fr','patient']).optional(),
   address:                 z.string().max(500).nullable().optional(),
   stateOfPractice:         z.string().max(80).nullable().optional(),
   consentTemplate:         z.string().max(4000).nullable().optional(),

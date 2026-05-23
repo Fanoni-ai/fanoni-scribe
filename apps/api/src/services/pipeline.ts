@@ -68,7 +68,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     'SELECT documentation_language FROM tenants WHERE id = $1',
     [ctx.tenantId],
   );
-  const docLang = (tenantRows[0]?.documentation_language ?? 'en') as 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+  const docLang = (tenantRows[0]?.documentation_language ?? 'en') as 'en' | 'es' | 'zh' | 'vi' | 'tl' | 'ar' | 'fr' | 'patient';
 
   // Load the visit + patient context up front (RLS-scoped)
   const v = await withTenant(ctx.tenantId, async (client) => {

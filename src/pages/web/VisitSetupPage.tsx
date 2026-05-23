@@ -49,17 +49,22 @@ const ADD_ROLES: SpeakerRole[] = [
 ];
 
 // BCP-47 tags + display names for the interpreter language picker.
-// Covers the same set as tenant.documentation_language plus a few common
-// regional languages. The model accepts any tag — this is just UX.
+// USA-first — US Census top non-English languages, in roughly that order
+// of speaker count. The Gemini model accepts any BCP-47 tag — this list
+// is just for the UI dropdown. Extend it for niche cases if a clinic
+// asks. (Tenant documentation language is configured separately in
+// Settings → Tenant.)
 const LANG_OPTIONS: { code: string; label: string }[] = [
   { code: 'en', label: 'English' },
-  { code: 'fr', label: 'French' },
-  { code: 'yo', label: 'Yoruba' },
-  { code: 'ha', label: 'Hausa' },
-  { code: 'ig', label: 'Igbo' },
   { code: 'es', label: 'Spanish' },
+  { code: 'zh', label: 'Chinese (Mandarin/Cantonese)' },
+  { code: 'vi', label: 'Vietnamese' },
+  { code: 'tl', label: 'Tagalog (Filipino)' },
   { code: 'ar', label: 'Arabic' },
-  { code: 'zh', label: 'Mandarin' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'ru', label: 'Russian' },
+  { code: 'fr', label: 'French / Haitian Creole' },
+  { code: 'pt', label: 'Portuguese' },
 ];
 
 function Setup({ visitId }: { visitId: string }) {
@@ -230,7 +235,7 @@ function Setup({ visitId }: { visitId: string }) {
             <input
               id="vp-name"
               className="input"
-              placeholder="e.g. Adaeze Smith"
+              placeholder="e.g. Jane Smith"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoCorrect="off"
