@@ -7,6 +7,7 @@ import { writeAudit } from '../audit.js';
 import { newId } from '../lib/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
+import { recordConsent, requiredSignersForVisit } from '../services/consent-store.js';
 
 export const visitsRouter = Router();
 visitsRouter.use(requireAuth);
@@ -243,7 +244,15 @@ visitsRouter.post('/:id/sign', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-/* Patient consent — base64 PNG of the signature. */
+/* Patient consent — base64 PNG of the signature.
+ *
+ * BACKWARDS-COMPAT shim for Tier 3.13. The legacy endpoint accepted just
+ * a signaturePng and recorded a per-visit DocumentReference. We now route
+ * through the annual consent store (services/consent-store.ts): if the
+ * patient already has an active annual consent on file, this returns
+ * { signed: true, fromExisting: true } without burning a fresh signature.
+ * Otherwise it writes a person_consents row (valid 365 days) + mirrors
+ * to document_references so the FHIR audit trail keeps working. */
 visitsRouter.post('/:id/consent', async (req, res, next) => {
   try {
     const input = z.object({
@@ -255,8 +264,10 @@ visitsRouter.post('/:id/consent', async (req, res, next) => {
     if (bytes.byteLength < 200) throw new HttpError(400, 'validation', 'Signature appears empty');
 
     const result = await withTenant(req.user!.tid, async (client) => {
-      const { rows } = await client.query<{ status: string; patient_id: string }>(
-        'SELECT status, patient_id FROM visits WHERE id = $1',
+      const { rows } = await client.query<{ status: string; patient_id: string; patient_name: string }>(
+        `SELECT v.status, v.patient_id, p.name AS patient_name
+           FROM visits v JOIN patients p ON p.id = v.patient_id
+          WHERE v.id = $1`,
         [req.params.id],
       );
       const v = rows[0];
@@ -264,39 +275,65 @@ visitsRouter.post('/:id/consent', async (req, res, next) => {
       if (v.status !== 'in-progress') {
         throw new HttpError(409, 'conflict', `Cannot record consent on a visit in status "${v.status}"`);
       }
-      await client.query(
-        `INSERT INTO document_references
-           (id, tenant_id, patient_id, visit_id, kind, title, content, mime, bytes, source)
-         VALUES ($1, $2, $3, $4, 'consent', 'Patient consent signature', $5, 'image/png', $6, 'manual')`,
-        [newId('doc'), req.user!.tid, v.patient_id, req.params.id, base64, bytes.byteLength],
-      );
-      return { bytes: bytes.byteLength };
+
+      const rec = await recordConsent(client, req.user!.tid, {
+        visitId:         req.params.id,
+        patientId:       v.patient_id,
+        signerRole:      'PATIENT',
+        signerName:      v.patient_name,
+        signaturePngB64: base64,
+        signatureBytes:  bytes.byteLength,
+        templateText:    null,
+      });
+
+      if (!rec.fromExisting) {
+        // Mirror only on fresh signature so document_references doesn't
+        // grow duplicate rows for the same annual consent.
+        await client.query(
+          `INSERT INTO document_references
+             (id, tenant_id, patient_id, visit_id, kind, title, content, mime, bytes, source)
+           VALUES ($1, $2, $3, $4, 'consent', 'Patient consent signature', $5, 'image/png', $6, 'manual')`,
+          [newId('doc'), req.user!.tid, v.patient_id, req.params.id, base64, bytes.byteLength],
+        );
+      }
+      return { rec, bytes: bytes.byteLength };
     });
 
     await writeAudit({
       tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
-      action: 'visit.consent-signed', targetKind: 'visit', targetId: req.params.id,
-      outcome: 'success', req, meta: { signatureBytes: bytes.byteLength },
+      action: result.rec.fromExisting ? 'consent.reused-active' : 'visit.consent-signed',
+      targetKind: 'visit', targetId: req.params.id,
+      outcome: 'success', req,
+      meta: { signatureBytes: result.bytes, consentId: result.rec.consentId, validUntil: result.rec.validUntil },
     });
 
-    res.json({ ok: true, bytes: result.bytes });
+    res.json({
+      ok: true,
+      bytes: result.bytes,
+      fromExisting: result.rec.fromExisting,
+      validUntil:   result.rec.validUntil,
+    });
   } catch (err) { next(err); }
 });
 
 visitsRouter.get('/:id/consent', async (req, res, next) => {
   try {
-    const consent = await withTenant(req.user!.tid, async (client) => {
-      const { rows } = await client.query<{ created_at: string; bytes: number }>(
-        `SELECT created_at, bytes
-           FROM document_references
-          WHERE visit_id = $1 AND kind = 'consent'
-          ORDER BY created_at DESC LIMIT 1`,
-        [req.params.id],
-      );
-      return rows[0] ?? null;
+    // Use the new annual-consent view of the world: a visit is "consented"
+    // when every required signer (patient + non-staff participants) has
+    // an active consent on file. Backwards-compat shape preserved for
+    // existing callers — `signed` is true when allSigned is true.
+    const signers = await withTenant(req.user!.tid, async (client) => {
+      return requiredSignersForVisit(client, req.params.id);
     });
-    if (!consent) { res.json({ signed: false }); return; }
-    res.json({ signed: true, at: consent.created_at, bytes: consent.bytes });
+    const allSigned = signers.every((s) => s.status === 'active');
+    const patient = signers.find((s) => s.signerKey === 'patient');
+    res.json({
+      signed: allSigned,
+      at:         patient?.activeConsent?.signedAt   ?? null,
+      validUntil: patient?.activeConsent?.validUntil ?? null,
+      bytes:      patient?.activeConsent?.bytes      ?? null,
+      signers,
+    });
   } catch (err) { next(err); }
 });
 

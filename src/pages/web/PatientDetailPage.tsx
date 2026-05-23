@@ -11,6 +11,7 @@ import {
   patients as patientsApi,
   visits as visitsApi,
   clinical as clinicalApi,
+  consents as consentsApi,
   type ApiPatient,
   type ApiCondition,
   type ApiAllergy,
@@ -18,6 +19,7 @@ import {
   type ApiFamilyHistory,
   type ApiDocumentRef,
   type ApiVisit,
+  type ApiPersonConsent,
 } from '../../lib/api';
 import { useFetch } from '../../lib/use-fetch';
 import { Topbar } from '../../components/WebShell';
@@ -25,7 +27,7 @@ import { Icon } from '../../components/Icon';
 import { Loading, ErrorView, Empty } from '../../components/AsyncState';
 import { fmtDate, fmtDateTime, fmtDuration } from '../../lib/format';
 
-type Tab = 'overview' | 'visits' | 'medications' | 'family' | 'documents';
+type Tab = 'overview' | 'visits' | 'medications' | 'family' | 'documents' | 'consent';
 
 export function PatientDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +47,7 @@ function PatientDetail({ id }: { id: string }) {
   const meds       = useFetch(`pat:${id}:med`,        () => clinicalApi.medications(id).then((r) => r.medications),  [id]);
   const family     = useFetch(`pat:${id}:fh`,         () => clinicalApi.familyHistory(id).then((r) => r.familyHistory), [id]);
   const docs       = useFetch(`pat:${id}:docs`,       () => clinicalApi.documents(id).then((r) => r.documents),      [id]);
+  const consentRows = useFetch(`pat:${id}:consents`,  () => consentsApi.forPatient(id).then((r) => r.consents),       [id]);
 
   if (patient.loading) return <><Topbar crumb="PATIENTS" title="Loading…" /><div className="page"><Loading /></div></>;
   if (patient.error)   return <><Topbar crumb="PATIENTS" title="Error"   /><div className="page"><ErrorView error={patient.error} onRetry={patient.refetch} /></div></>;
@@ -104,6 +107,7 @@ function PatientDetail({ id }: { id: string }) {
             ['medications',  `Medications · ${(meds.data ?? []).length}`],
             ['family',       `Family hx · ${(family.data ?? []).length}`],
             ['documents',    `Documents · ${(docs.data ?? []).length}`],
+            ['consent',      `Consent · ${(consentRows.data ?? []).filter((c) => c.status === 'active').length} active`],
           ] as const).map(([k, l]) => (
             <button
               key={k}
@@ -131,6 +135,12 @@ function PatientDetail({ id }: { id: string }) {
         {tab === 'medications' && <MedsTab medications={meds.data ?? []} loading={meds.loading} />}
         {tab === 'family'      && <FamilyTab family={family.data ?? []} loading={family.loading} />}
         {tab === 'documents'   && <DocumentsTab docs={docs.data ?? []} loading={docs.loading} />}
+        {tab === 'consent'     && <ConsentTab
+          patientId={id}
+          consents={consentRows.data ?? []}
+          loading={consentRows.loading}
+          onRefresh={consentRows.refetch}
+        />}
       </div>
     </>
   );
@@ -367,4 +377,114 @@ function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/* Tier 3.13 — annual consent history per patient.
+ *
+ * Lists every consent ever signed on this chart (PATIENT + any
+ * non-staff participant who signed for visits with this patient).
+ * Active rows are highlighted; expired/revoked rows stay for the
+ * audit trail. Owner/Admin/Provider can revoke an active consent. */
+function ConsentTab({
+  patientId,
+  consents,
+  loading,
+  onRefresh,
+}: {
+  patientId: string;
+  consents: ApiPersonConsent[];
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (loading) return <Loading />;
+  if (consents.length === 0) {
+    return (
+      <Empty
+        title="No consent on file."
+        hint="The patient signs the consent screen on their first recorded visit. The signature is then valid for 1 year — they won't be re-prompted on subsequent visits unless revoked."
+      />
+    );
+  }
+
+  async function revoke(c: ApiPersonConsent) {
+    const reason = prompt(`Revoke consent from ${c.signerName ?? c.signerRole}? (optional reason)`);
+    if (reason === null) return; // cancelled
+    setBusyId(c.id);
+    setError(null);
+    try {
+      await consentsApi.revoke(patientId, c.id, reason || undefined);
+      onRefresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p className="text-3 t-small" style={{ margin: 0 }}>
+        Each consent is valid for 1 year from signing. Revoking forces a fresh signature on the next visit. Past consents stay on the chart as an audit record.
+      </p>
+      {error && (
+        <div role="alert" style={{ padding: 'var(--s-3)', borderRadius: 'var(--r-2)', background: 'var(--err-soft)', color: 'var(--err)' }}>
+          {error}
+        </div>
+      )}
+      <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {consents.map((c) => {
+          const isActive = c.status === 'active';
+          return (
+            <li
+              key={c.id}
+              style={{
+                display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 12, alignItems: 'center',
+                padding: '12px 14px', borderRadius: 10, border: '1px solid var(--hairline)',
+                background: isActive ? 'var(--ok-soft, #e7f7ec)' : 'var(--surface-1)',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 500 }}>
+                  {c.signerName ?? '(unnamed)'}
+                  <span className="text-3 t-small" style={{ marginLeft: 8 }}>
+                    · {c.signerRole.toLowerCase().replace('_', ' ')}
+                  </span>
+                </div>
+                <div className="text-3 t-small">
+                  Signed {fmtDate(c.signedAt)} · {' '}
+                  {c.status === 'active'  && <>Active · valid until {fmtDate(c.validUntil)}</>}
+                  {c.status === 'expired' && <>Expired {fmtDate(c.validUntil)}</>}
+                  {c.status === 'revoked' && <>Revoked {c.revokedAt ? fmtDate(c.revokedAt) : ''}{c.revokedReason ? ` · ${c.revokedReason}` : ''}</>}
+                  {c.status === 'missing' && <>—</>}
+                </div>
+              </div>
+              <span
+                className="wchip"
+                style={{
+                  background: isActive ? 'var(--ok, #16a34a)' : 'var(--fg-4)',
+                  color: 'white', borderColor: 'transparent',
+                }}
+              >
+                {c.status}
+              </span>
+              {isActive ? (
+                <button
+                  className="btn btn-sm"
+                  disabled={busyId === c.id}
+                  onClick={() => revoke(c)}
+                >
+                  {busyId === c.id ? 'Revoking…' : 'Revoke'}
+                </button>
+              ) : (
+                <span style={{ width: 80 }} />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }

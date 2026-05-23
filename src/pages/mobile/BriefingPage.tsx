@@ -34,8 +34,11 @@ function Briefing({ patientId }: { patientId: string }) {
     setError(null);
     try {
       const visit = await visitsApi.create(patientId, reason || undefined);
-      // Consent before mic — full-screen signature step.
-      navigate(`/web/visits/${visit.id}/consent`, { replace: true });
+      // Pre-visit setup: declare additional voices (guardian, interpreter,
+      // nurse, family member). Doctor + Patient are implicit — the setup
+      // page lets the provider skip straight to consent if it's a standard
+      // 2-person visit.
+      navigate(`/web/visits/${visit.id}/setup`, { replace: true });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not start visit.');
       setStarting(false);

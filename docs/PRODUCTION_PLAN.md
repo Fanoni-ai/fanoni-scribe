@@ -45,6 +45,7 @@ Everything below is sequenced so each tier is shippable on its own — we can ru
 - ✅ Recording flow: Briefing → Consent (signature pad) → Record → Review → Sign — runs inside the desktop shell
 - ✅ Mobile worklist + history for phone users (auto-redirect to desktop equivalents on wide screens)
 - ✅ Patient-facing consent screen uses tenant-defined template (interpolates `{provider}` + `{retention_days}`)
+- ✅ Consent is **annual evergreen** (Tier 3.13 shipped): sign once → valid 365 days, recurring patients are NOT re-prompted on their next visit. Backed by `person_consents` (source of truth) + `visit_consents` (per-visit audit snapshot). Per-visit `DocumentReference(kind='consent')` mirror still written on fresh signatures for FHIR compatibility.
 
 ### Infrastructure
 - ✅ Cloud Run (api + worker + scribe) live in `us-central1`
@@ -82,11 +83,11 @@ Once a clinic is using it daily.
 |---|---|---|
 | 2.1 | **Deploy to Cloud Run** (api + worker + scribe). Internal-only api ingress; scribe routes /api/* via VPC connector. Min=1 on api & worker. | ✅ done |
 | 2.2 | **Cloud SQL for Postgres** — `fanoni-pg`, db-custom-1-3840, PITR, daily backups, private IP. | ✅ done |
-| 2.3 | **TLS via Cloud Load Balancer** — `app.fanoni.health` DNS + managed cert | 🔴 |
+| 2.3 | **TLS via Cloud Load Balancer** — `scribe.fanoni.ai` DNS A record + Google-managed cert | ✅ live — static IP 8.232.63.235, global HTTPS LB → serverless NEG → Cloud Run scribe, managed cert ACTIVE (issuer Google Trust Services WR3, valid through Aug 2026) |
 | 2.4 | **Cloud Logging** ship — structured logs from api container → log-based metrics + alerts (Cloud Run auto-ships stdout; log-based metrics still pending) | 🟡 partial |
 | 2.5 | **Postgres backups** — Cloud SQL daily snapshots + 7-day PITR (built in). Off-account GCS dump still pending. | 🟡 partial |
 | 2.6 | **Healthchecks + alerting** — Cloud Monitoring on api 500-rate, p95 latency, queue depth | 🔴 |
-| 2.7 | **CI/CD pipeline** — GitHub Actions → Cloud Build → Cloud Run (with manual approval gate for prod) | 🔴 |
+| 2.7 | **CI/CD pipeline** — GitHub Actions, Workload Identity Federation, path-gated build + deploy | ✅ shipped — `.github/workflows/ci.yml` (paths-filter splits frontend/api/docker/playwright; doc-only PR → only the `gate` job runs), `.github/workflows/deploy.yml` (push to main; WIF auth; rebuilds + redeploys ONLY the Cloud Run services whose source actually changed; runs migrations only if `apps/api/src/db/migrations/**` changed; concurrency-locked so two deploys can't race; smoke-tests `/api/health` after rollout). Unit tests via Vitest (12 tests, ~2 s total). E2E via Playwright (3 specs: auth, dashboard, multi-party setup) booted against `docker compose up -d --wait`. Bootstrap: `deploy/scripts/13-github-wif.sh` (one-shot) prints the four repo Variables to set. |
 
 **Live URLs (Tier 2.1):**
 - Frontend: https://fanoni-scribe-7tcanprtja-uc.a.run.app (public)
@@ -115,6 +116,28 @@ This is what stops the product from causing patient harm.
 | 3.7 | **Right-to-be-forgotten flow** — deletes patient + every linked resource + audio file; audit log retained per HIPAA | 🔴 |
 
 **Exit criteria:** an MD reviewer cannot find a safety-critical false positive in 100 consecutive auto-generated notes from synthetic audio.
+
+### Multi-party + virtual visits
+
+Today's pipeline supports a 2-person in-office visit (`DOCTOR` ↔ `PATIENT`).
+Real visits often have more: a parent attending a paediatric visit, a legal
+guardian for a cognitively-impaired patient, an interpreter, a nurse, family
+members. And many visits are virtual (Zoom, Google Meet, Microsoft Teams) —
+where the mic captures only the doctor's voice unless we tap into the
+meeting's audio.
+
+Three orthogonal problems, broken into shippable phases:
+
+| # | Item | Effort | Status |
+|---|---|---|---|
+| 3.8 | **Multi-role diarization** — pre-visit setup screen where the doctor adds participants (role + name). Gemini gets the roster as context and diarizes among declared roles: DOCTOR, PATIENT, LEGAL_GUARDIAN, INTERPRETER, NURSE, FAMILY_MEMBER, OTHER_PROVIDER. Transcript shows colored role chips per speaker. Citations carry speaker role. SOAP attribution: "Per guardian…", "Per nurse, BP 138/82…" | 5 days | ✅ Phase 3a shipped — migration 008 + `visit_participants` table (RLS-enabled, EXCLUDE-constrained for one-doctor-one-patient), `/api/visits/:id/participants` CRUD, Gemini transcribe + extract take the roster as context, dynamic enum on the response schema scopes speaker labels to declared roles, pipeline loads participants and threads them through both steps, frontend `VisitSetupPage` between Briefing → Consent, colored role chips on the transcript pane |
+| 3.9 | **System-audio capture for any meeting app** — recording screen gets a "I'm on a virtual call" toggle that switches mic capture to `getDisplayMedia({ audio: true })`. Works on Zoom, Meet, Teams, WhatsApp, anything that plays through the system mixer. Provider clicks "Share system audio" once at start. | 2 days | 🔴 |
+| 3.10 | **Zoom Meeting SDK bot** — provider pastes a Zoom meeting URL; our backend bot joins as a participant; receives per-participant audio streams + speaker names from Zoom's SDK. No reliance on the doctor's mic. Cleanest data: Gemini sees the speakers already separated. | 7 days | 🔴 |
+| 3.11 | **Google Meet + MS Teams bots** — same shape as 3.10, different SDKs | ~5 days each | 🔴 |
+| 3.12 | **Voice enrollment** — at visit start, each participant says one sentence for ID. Speaker embedding used as a tiebreaker when diarization confidence drops below threshold. Only worth it if 3.8 alone misses voices in practice. | 3 days | 🔴 |
+| 3.13 | **Per-participant annual consent** — each adult participant (patient + guardian + family + other) signs the recording-consent screen **once per 365 days**, NOT per visit. | 3 days | ✅ shipped — migration 009 (`person_consents` + `visit_consents` junction + automatic backfill of existing per-visit consents into the annual table). New service `services/consent-store.ts` with pure `classifyConsent()` policy (active/expired/revoked/missing). New routes `GET/POST /api/visits/:id/consents` (multi-signer status + per-slot signing), `GET/POST/DELETE /api/patients/:id/consents` (chart history + front-desk sign-out-of-visit + revoke). Legacy `POST /api/visits/:id/consent` rewired through the store as backwards-compat shim — returns `fromExisting: true` when an active annual consent already covers the patient (skips fresh signature, returns existing `validUntil`). Frontend ConsentPage rewritten as a multi-signer carousel: per-signer status strip with green/active or pending dots; signers with `status === 'active'` show "Active · valid until {date}" instead of the pad; signers with `expired`/`revoked`/`missing` are walked through one signature pad at a time; clinic staff (INTERPRETER/NURSE/OTHER_PROVIDER) never appear in the signers list — they're covered by the tenant BAA. PatientDetailPage gained a `Consent · N active` tab with full history + revoke (prompts reason → next visit re-prompts). 9 new unit tests pin the policy (boundary >, ISO string, revoked-trumps-valid, exemption set). |
+
+**Recommended sequencing for multi-party:** 3.8 first (unlocks in-office multi-role TODAY; foundation for everything else). Then 3.9 (any-meeting-app virtual visits, ships in days). Then 3.10 (proper Zoom integration) only if a clinic prioritises Zoom workflow. 3.11–3.13 deferred until a clinic asks.
 
 ---
 

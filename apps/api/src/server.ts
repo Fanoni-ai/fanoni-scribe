@@ -9,11 +9,13 @@ import { errorHandler } from './middleware/error.js';
 import { authRouter } from './routes/auth.js';
 import { patientsRouter } from './routes/patients.js';
 import { visitsRouter } from './routes/visits.js';
+import { visitParticipantsRouter } from './routes/visit-participants.js';
 import { audioRouter } from './routes/audio.js';
 import { teamRouter } from './routes/team.js';
 import { tenantRouter } from './routes/tenant.js';
 import { auditRouter } from './routes/audit.js';
 import { clinicalRouter } from './routes/clinical.js';
+import { consentsRouter } from './routes/consents.js';
 import { log } from './log.js';
 
 export function createApp() {
@@ -126,12 +128,15 @@ export function createApp() {
   app.use('/api/auth',     authRouter);
   app.use('/api/patients', patientsRouter);
   app.use('/api/visits',   visitsRouter);
+  app.use('/api/visits',   visitParticipantsRouter); // /api/visits/:visitId/participants
   app.use('/api/visits',   audioRouter);    // /api/visits/:id/audio + /transcribe
   app.use('/api/team',     teamRouter);
   app.use('/api/tenant',   tenantRouter);
   app.use('/api/audit',    auditRouter);
   // Clinical resource endpoints — /api/patients/:id/* and /api/visits/:id/clinical
   app.use('/api',          clinicalRouter);
+  // Tier 3.13 — /api/visits/:id/consents + /api/patients/:id/consents
+  app.use('/api',          consentsRouter);
 
   app.use(errorHandler);
   return app;

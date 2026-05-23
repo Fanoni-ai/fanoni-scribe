@@ -440,7 +440,52 @@
 .wtx-line.patient .wtx-who .dot { background: var(--sage-700); }
 [data-theme="dark"] .wtx-line.patient .wtx-who { color: var(--sage-500); }
 [data-theme="dark"] .wtx-line.patient .wtx-who .dot { background: var(--sage-500); }
+/* Multi-party diarization colors — Tier 3.8. Each non-doctor/patient role
+ * gets its own hue so providers can scan the transcript and immediately
+ * see who said what. */
+.wtx-line.guardian       .wtx-who { color: #8a5a00; }
+.wtx-line.guardian       .wtx-who .dot { background: #d99800; }
+.wtx-line.interpreter    .wtx-who { color: #6f3aa6; }
+.wtx-line.interpreter    .wtx-who .dot { background: #8b5cf6; }
+.wtx-line.nurse          .wtx-who { color: #b1364c; }
+.wtx-line.nurse          .wtx-who .dot { background: #e85a78; }
+.wtx-line.family         .wtx-who { color: #146a55; }
+.wtx-line.family         .wtx-who .dot { background: #1ea88a; }
+.wtx-line.other-provider .wtx-who { color: #1d4ed8; }
+.wtx-line.other-provider .wtx-who .dot { background: #3b82f6; }
+.wtx-line.other          .wtx-who { color: var(--fg-3); }
+.wtx-line.other          .wtx-who .dot { background: var(--fg-4); }
+[data-theme="dark"] .wtx-line.guardian    .wtx-who { color: #f0c14a; }
+[data-theme="dark"] .wtx-line.interpreter .wtx-who { color: #b08cf0; }
+[data-theme="dark"] .wtx-line.nurse       .wtx-who { color: #ff9bb1; }
+[data-theme="dark"] .wtx-line.family      .wtx-who { color: #5ad9b5; }
 .wtx-line p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--fg); }
+
+/* — Visit Setup page (participants list + field grid) — */
+.participant-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.participant-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 8px;
+  background: var(--surface-1);
+}
+.participant-row__role { white-space: nowrap; }
+.participant-row__name { flex: 1; min-width: 0; }
+.field-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) 1fr;
+  gap: var(--s-3);
+  align-items: end;
+}
+@media (max-width: 720px) {
+  .field-grid { grid-template-columns: 1fr; }
+}
+.page.page--narrow { max-width: 880px; margin: 0 auto; padding: var(--s-5); }
+.page .page__head h1 { margin: 0; }
+.page .card { background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; padding: var(--s-4); }
+.page .card h2 { margin: 0 0 var(--s-2) 0; }
 
 /* — SOAP section in web — */
 .wsoap { margin-bottom: 22px; }

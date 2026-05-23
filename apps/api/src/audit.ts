@@ -25,7 +25,12 @@ export type AuditAction =
   | 'logout.success'
   | 'token.refreshed'
   | 'export.audit-log'
-  | 'visit.consent-signed';
+  | 'visit.consent-signed'
+  | 'visit.participant-added'
+  | 'visit.participant-removed'
+  | 'consent.signed-out-of-visit'
+  | 'consent.reused-active'
+  | 'consent.revoked';
 
 export interface AuditInput {
   tenantId: string;

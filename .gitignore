@@ -20,6 +20,13 @@ tsconfig.tsbuildinfo
 .playwright-mcp/
 playwright-mcp-output/
 
+# Our Playwright suite output + Vitest coverage
+/e2e/.artifacts/
+/e2e/.report/
+/playwright-report/
+/test-results/
+/coverage/
+
 # Local test scratch
 sweep-*.png
 e2e-*.png

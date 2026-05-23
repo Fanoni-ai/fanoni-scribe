@@ -31,6 +31,8 @@ import {
   suggestIcd10 as suggestIcd10Gemini,
   NotConfiguredError as GeminiNotConfigured,
   type Icd10ReasoningOutput,
+  type Participant,
+  type SpeakerRole,
 } from './gemini.js';
 import {
   suggestIcd10 as suggestIcd10Claude,
@@ -105,6 +107,31 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
   if (!v) throw new Error(`Visit ${ctx.visitId} not found in tenant ${ctx.tenantId}`);
   if (!v.audio_path) throw new Error(`No audio uploaded for ${ctx.visitId}`);
 
+  // Multi-party participants (Tier 3.8). Empty roster = 2-person default —
+  // the transcribe + extract prompts fall back to DOCTOR + PATIENT so every
+  // existing visit keeps working without a migration backfill.
+  const participants = await withTenant(ctx.tenantId, async (client) => {
+    const { rows } = await client.query<{
+      role: string; name: string | null; relationship: string | null; lang: string | null;
+    }>(
+      `SELECT role, name, relationship, lang
+         FROM visit_participants
+        WHERE visit_id = $1`,
+      [ctx.visitId],
+    );
+    return rows.map((r): Participant => ({
+      role:         r.role as SpeakerRole,
+      name:         r.name ?? undefined,
+      relationship: r.relationship ?? undefined,
+      lang:         r.lang ?? undefined,
+    }));
+  });
+  if (participants.length > 0) {
+    log.info('pipeline: multi-party visit', {
+      visitId: ctx.visitId, roles: participants.map((p) => p.role),
+    });
+  }
+
   // Mark processing + questionnaire in-progress (idempotent on retries)
   await withTenant(ctx.tenantId, async (client) => {
     await client.query(
@@ -124,7 +151,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Step 1
     const audioBuf = await storage.read(v.audio_path);
     const t1 = Date.now();
-    const transcript = await transcribe(audioBuf, v.audio_mime ?? 'audio/webm');
+    const transcript = await transcribe(audioBuf, v.audio_mime ?? 'audio/webm', participants);
     stepTimes.transcribeMs = Date.now() - t1;
     log.info('pipeline: step 1 transcribe ok', { visitId: ctx.visitId, utterances: transcript.length, ms: stepTimes.transcribeMs });
 
@@ -138,6 +165,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       knownAllergies: v.patient_allergies ?? [],
       reasonForVisit: v.chief_complaint,
       documentationLanguage: docLang,
+      participants,
     });
     stepTimes.extractMs = Date.now() - t2;
     log.info('pipeline: step 2 extract ok', {

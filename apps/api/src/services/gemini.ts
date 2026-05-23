@@ -22,8 +22,35 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { env } from '../env.js';
 import { log } from '../log.js';
 
+/* Speaker roles a visit can have. DOCTOR/PATIENT are the historical defaults
+ * (set whenever no participants list is provided). The rest unlock when the
+ * pre-visit setup screen records additional participants. */
+export type SpeakerRole =
+  | 'DOCTOR'
+  | 'PATIENT'
+  | 'LEGAL_GUARDIAN'
+  | 'INTERPRETER'
+  | 'NURSE'
+  | 'FAMILY_MEMBER'
+  | 'OTHER_PROVIDER'
+  | 'OTHER';
+
+export const ALL_SPEAKER_ROLES: SpeakerRole[] = [
+  'DOCTOR','PATIENT','LEGAL_GUARDIAN','INTERPRETER',
+  'NURSE','FAMILY_MEMBER','OTHER_PROVIDER','OTHER',
+];
+
+export interface Participant {
+  role: SpeakerRole;
+  name?: string;          // for display + Gemini prompt context
+  relationship?: string;  // for guardian/family ("father", "spouse")
+  lang?: string;          // BCP-47 code (helpful for INTERPRETER)
+}
+
 export interface TranscriptUtterance {
-  speaker: 'DOCTOR' | 'PATIENT' | string;
+  /** Speaker role/name. Free-form string so the model can return any of the
+   *  roles in ALL_SPEAKER_ROLES or a fallback. */
+  speaker: SpeakerRole | string;
   text: string;
   startMs?: number;
   endMs?: number;
@@ -144,45 +171,91 @@ function getClient(): GoogleGenAI {
 // ────────────────────────────────────────────────────────────────────────────
 
 const TRANSCRIBE_SYSTEM = `You are a medical transcriptionist. You receive an audio recording of a
-doctor–patient encounter.
+clinical encounter that may have ANY of these speaker roles present:
+
+  DOCTOR           — the provider running the visit
+  PATIENT          — the subject of the visit
+  LEGAL_GUARDIAN   — parent/spouse with power of attorney; speaks on the
+                     patient's behalf
+  INTERPRETER      — language interpreter; their utterances are translations
+  NURSE            — clinic staff present
+  FAMILY_MEMBER    — family in the room who isn't the legal guardian
+  OTHER_PROVIDER   — second physician, resident, specialist
+  OTHER            — anyone else
+
+The user message tells you which roles are present in THIS visit. If only
+DOCTOR + PATIENT are listed, use only those two labels. If a guardian /
+interpreter / nurse is declared, attribute their utterances to that role.
 
 Produce a JSON object with a single field: transcript[].
 Each utterance has:
-  speaker:  "DOCTOR" or "PATIENT"
+  speaker:  one of the roles declared in the user message (uppercase, exact)
   text:     verbatim speech, lightly punctuated for readability
   startMs:  start time in ms (integer)
   endMs:    end time in ms (integer)
 
 Rules:
  - Transcribe ONLY what was said. Do not summarize.
- - Diarize accurately. The first voice greeting the patient is the DOCTOR.
- - If a non-medical person speaks (e.g. family), still label them PATIENT.
+ - Diarize accurately. The first voice greeting the patient is the DOCTOR
+   unless the participant list says otherwise.
+ - When an INTERPRETER is present: keep their literal translation as the
+   utterance text, BUT label them INTERPRETER. The semantic content is
+   attributed by the downstream extract step.
+ - Preserve language: if a patient speaks Yoruba and the interpreter speaks
+   English, both lines stay in their original spoken languages.
  - Use "[inaudible]" inside text when you cannot make out a word.
  - Do not editorialize. Do not paraphrase. Do not omit hesitations like "um".
 
 Output JSON only.`;
 
-const transcribeSchema = {
-  type: Type.OBJECT,
-  required: ['transcript'],
-  properties: {
-    transcript: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        required: ['speaker', 'text', 'startMs', 'endMs'],
-        properties: {
-          speaker: { type: Type.STRING, enum: ['DOCTOR', 'PATIENT'] },
-          text:    { type: Type.STRING },
-          startMs: { type: Type.INTEGER },
-          endMs:   { type: Type.INTEGER },
+/* Build a transcribe response schema scoped to the participants in THIS
+ * visit. If no participants are declared, fall back to the DOCTOR + PATIENT
+ * default (preserves backward compatibility with every existing visit). */
+function buildTranscribeSchema(participants: Participant[]) {
+  const roles = participants.length > 0
+    ? Array.from(new Set(participants.map((p) => p.role)))
+    : (['DOCTOR', 'PATIENT'] as SpeakerRole[]);
+  return {
+    type: Type.OBJECT,
+    required: ['transcript'],
+    properties: {
+      transcript: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          required: ['speaker', 'text', 'startMs', 'endMs'],
+          properties: {
+            speaker: { type: Type.STRING, enum: roles },
+            text:    { type: Type.STRING },
+            startMs: { type: Type.INTEGER },
+            endMs:   { type: Type.INTEGER },
+          },
         },
       },
     },
-  },
-};
+  };
+}
 
-export async function transcribe(audio: Buffer, mime: string): Promise<TranscriptUtterance[]> {
+/** Render the participant list as a single-line context Gemini reads. */
+function participantsLine(participants: Participant[]): string {
+  if (participants.length === 0) {
+    return 'Participants for this visit: DOCTOR, PATIENT (default — no roster supplied).';
+  }
+  const items = participants.map((p) => {
+    const bits: string[] = [p.role];
+    if (p.name)         bits.push(p.name);
+    if (p.relationship) bits.push(`(${p.relationship})`);
+    if (p.lang)         bits.push(`[${p.lang}]`);
+    return bits.join(' ');
+  });
+  return `Participants in this visit (use ONLY these speaker roles): ${items.join(' · ')}`;
+}
+
+export async function transcribe(
+  audio: Buffer,
+  mime: string,
+  participants: Participant[] = [],
+): Promise<TranscriptUtterance[]> {
   const c = getClient();
   const res = await c.models.generateContent({
     model: env.GEMINI_PRO_MODEL,
@@ -190,13 +263,13 @@ export async function transcribe(audio: Buffer, mime: string): Promise<Transcrip
       role: 'user',
       parts: [
         { inlineData: { mimeType: mime, data: audio.toString('base64') } },
-        { text: 'Transcribe the recording. Output JSON only.' },
+        { text: `${participantsLine(participants)}\n\nTranscribe the recording. Output JSON only.` },
       ],
     }],
     config: {
       systemInstruction: TRANSCRIBE_SYSTEM,
       responseMimeType: 'application/json',
-      responseSchema: transcribeSchema,
+      responseSchema: buildTranscribeSchema(participants),
       temperature: 0.1,
       maxOutputTokens: 8192,
     },
@@ -245,6 +318,29 @@ Hard rules:
    stated as established history.
  • The chief complaint is what the patient says they came in for, in plain
    patient language. The HPI is the structured clinical narrative.
+
+MULTI-PARTY ATTRIBUTION:
+The transcript may include speakers beyond DOCTOR + PATIENT. When the
+participant roster declares a LEGAL_GUARDIAN, INTERPRETER, NURSE,
+FAMILY_MEMBER, or OTHER_PROVIDER, attribute statements correctly in the
+SOAP narrative:
+
+  • Information the GUARDIAN gives on behalf of the patient is still
+    clinically valid — phrase it as "Per guardian, the patient has had…".
+  • INTERPRETER lines are translations. Treat their content as the
+    patient's own statement (or the guardian's, depending on who they
+    were translating for) — DO NOT cite the interpreter as a clinical
+    source. The interpreter is a conduit, not a witness.
+  • NURSE statements about vitals, exam findings, or current meds CAN
+    enter the clinical record — attribute as "Per nurse, BP 138/82".
+  • FAMILY_MEMBER statements are background — include only if clinically
+    relevant; attribute as "Per family member".
+  • OTHER_PROVIDER statements are clinical observations — treat as
+    co-clinician input.
+
+When you include something an attendee said on the patient's behalf,
+add the attribution phrase inline in the narrative ("Per guardian, …")
+AND still anchor sources[] to the speaker's utterance index.
 
 CITATIONS — REQUIRED:
 Every structured item you emit MUST carry a "sources" field: a list of
@@ -395,6 +491,11 @@ export interface PatientContext {
   /** Tenant's preferred documentation language. SOAP narrative fields render
    *  in this language; transcript always stays in the spoken language. */
   documentationLanguage?: 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+  /** Multi-party visit participants. When the visit has roles beyond
+   *  DOCTOR/PATIENT (a guardian, interpreter, nurse, family member), the
+   *  extract step uses this to attribute statements correctly. Pass an
+   *  empty array (or omit) for the 2-person default. */
+  participants?: Participant[];
 }
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -548,12 +649,14 @@ export async function extractClinical(transcript: TranscriptUtterance[], ctx: Pa
       ? 'Write the SOAP narrative fields (chiefComplaint, hpi, assessment, plan, pmh.display, medications.name, allergies.substance, etc.) in the dominant language of the transcript. Keep clinical terms in standard medical form for that language.'
       : `Write all SOAP narrative fields (chiefComplaint, hpi, assessment, plan, pmh.display, medications.name, allergies.substance, etc.) in ${LANGUAGE_NAMES[lang] ?? 'English'} regardless of the spoken language of the transcript. The patient may have spoken in a different language — translate the medical content into ${LANGUAGE_NAMES[lang] ?? 'English'} for the documentation.`;
 
+  const partLine = participantsLine(ctx.participants ?? []);
+
   const res = await c.models.generateContent({
     model: env.GEMINI_PRO_MODEL,
     contents: [{
       role: 'user',
       parts: [
-        { text: `Patient context: ${ctxLine || '(not provided)'}\n\nDOCUMENTATION LANGUAGE: ${languageInstruction}\n\n--- TRANSCRIPT (each line prefixed with [index]) ---\n${transcriptText}\n\nExtract the structured clinical data now. Every claim must cite its source utterance indices in a "sources" field. Output JSON only.` },
+        { text: `Patient context: ${ctxLine || '(not provided)'}\n\n${partLine}\n\nDOCUMENTATION LANGUAGE: ${languageInstruction}\n\n--- TRANSCRIPT (each line prefixed with [index]) ---\n${transcriptText}\n\nExtract the structured clinical data now. Every claim must cite its source utterance indices in a "sources" field. Output JSON only.` },
       ],
     }],
     config: {

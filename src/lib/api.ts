@@ -260,10 +260,21 @@ export const visits = {
   edit:   (id: string, body: { chiefComplaint?: string; soap?: ApiSoap }) => api<ApiVisit>(`/visits/${id}`, { method: 'PATCH', body }),
   sign:   (id: string) => api<ApiVisit>(`/visits/${id}/sign`, { method: 'POST' }),
   cancel: (id: string) => api<{ ok: true }>(`/visits/${id}/cancel`, { method: 'POST' }),
+  /** Legacy single-signer consent — kept for backwards compatibility.
+   *  Hits the patient slot. New code should use `consents.signForVisit()`
+   *  which lets a guardian/family signer sign their own slot. */
   consent: (id: string, signaturePng: string) =>
-    api<{ ok: true; bytes: number }>(`/visits/${id}/consent`, { method: 'POST', body: { signaturePng } }),
+    api<{ ok: true; bytes: number; fromExisting: boolean; validUntil: string }>(
+      `/visits/${id}/consent`, { method: 'POST', body: { signaturePng } },
+    ),
   consentStatus: (id: string) =>
-    api<{ signed: boolean; at?: string; bytes?: number }>(`/visits/${id}/consent`),
+    api<{
+      signed: boolean;
+      at?: string | null;
+      validUntil?: string | null;
+      bytes?: number | null;
+      signers: ApiSignerSlot[];
+    }>(`/visits/${id}/consent`),
 
   async uploadAudio(id: string, blob: Blob, mime: string): Promise<{ bytes: number; sha256: string }> {
     const fd = new FormData();
@@ -288,6 +299,123 @@ export const visits = {
 
 export const team = {
   list: () => api<{ team: ApiTeamMember[] }>('/team'),
+};
+
+/* Multi-party visit roles. The two-person default (DOCTOR + PATIENT) is
+ * implicit — the pipeline falls back to those when no participants are
+ * declared. The pre-visit setup screen adds anyone else (guardian,
+ * interpreter, nurse, family, other provider). */
+export type SpeakerRole =
+  | 'DOCTOR'
+  | 'PATIENT'
+  | 'LEGAL_GUARDIAN'
+  | 'INTERPRETER'
+  | 'NURSE'
+  | 'FAMILY_MEMBER'
+  | 'OTHER_PROVIDER'
+  | 'OTHER';
+
+export const SPEAKER_ROLE_LABEL: Record<SpeakerRole, string> = {
+  DOCTOR:         'Doctor',
+  PATIENT:        'Patient',
+  LEGAL_GUARDIAN: 'Legal guardian',
+  INTERPRETER:    'Interpreter',
+  NURSE:          'Nurse',
+  FAMILY_MEMBER:  'Family member',
+  OTHER_PROVIDER: 'Other provider',
+  OTHER:          'Other',
+};
+
+export interface ApiVisitParticipant {
+  id: string;
+  visitId: string;
+  role: SpeakerRole;
+  name: string | null;
+  relationship: string | null;
+  lang: string | null;
+  voiceSamplePath: string | null;
+  createdAt: string;
+}
+
+/* Tier 3.13 — annual evergreen consent. Patient (and any non-staff
+ * participant) signs once, valid for 365 days, revocable any time. */
+export type ConsentSignerRole = 'PATIENT' | 'LEGAL_GUARDIAN' | 'FAMILY_MEMBER' | 'OTHER';
+export type ConsentStatus = 'active' | 'expired' | 'revoked' | 'missing';
+
+export interface ApiSignerSlot {
+  signerKey:  string;          // 'patient' or visit_participants.id
+  signerRole: ConsentSignerRole;
+  signerName: string;
+  status:     ConsentStatus;
+  activeConsent?: {
+    id:         string;
+    signedAt:   string;
+    validUntil: string;
+    bytes:      number;
+  };
+}
+
+export interface ApiVisitConsents {
+  signers:   ApiSignerSlot[];
+  allSigned: boolean;
+}
+
+export interface ApiPersonConsent {
+  id:              string;
+  patientId:       string;
+  signerRole:      ConsentSignerRole;
+  signerName:      string | null;
+  signedAt:        string;
+  validUntil:      string;
+  revokedAt:       string | null;
+  revokedReason:   string | null;
+  signedInVisitId: string | null;
+  status:          ConsentStatus;
+}
+
+export const consents = {
+  forVisit: (visitId: string) =>
+    api<ApiVisitConsents>(`/visits/${visitId}/consents`),
+  signForVisit: (visitId: string, body: {
+    signerKey: string;
+    signaturePng: string;
+    templateText?: string;
+  }) =>
+    api<{
+      consent: { consentId: string; signedAt: string; validUntil: string; fromExisting: boolean };
+      signers: ApiSignerSlot[];
+      allSigned: boolean;
+    }>(`/visits/${visitId}/consents`, { method: 'POST', body }),
+  forPatient: (patientId: string) =>
+    api<{ consents: ApiPersonConsent[] }>(`/patients/${patientId}/consents`),
+  signForPatient: (patientId: string, body: {
+    signerRole: ConsentSignerRole;
+    signerName: string;
+    signaturePng: string;
+    templateText?: string;
+  }) =>
+    api<{ consentId: string; signedAt: string; validUntil: string; fromExisting: boolean }>(
+      `/patients/${patientId}/consents`, { method: 'POST', body },
+    ),
+  revoke: (patientId: string, consentId: string, reason?: string) =>
+    api<{ ok: true; revokedAt: string }>(
+      `/patients/${patientId}/consents/${consentId}`,
+      { method: 'DELETE', body: { reason } },
+    ),
+};
+
+export const visitParticipants = {
+  list: (visitId: string) =>
+    api<{ participants: ApiVisitParticipant[] }>(`/visits/${visitId}/participants`),
+  add: (visitId: string, body: {
+    role: SpeakerRole;
+    name?: string | null;
+    relationship?: string | null;
+    lang?: string | null;
+  }) =>
+    api<ApiVisitParticipant>(`/visits/${visitId}/participants`, { method: 'POST', body }),
+  remove: (visitId: string, id: string) =>
+    api<{ ok: true }>(`/visits/${visitId}/participants/${id}`, { method: 'DELETE' }),
 };
 
 export type DocumentationLanguage = 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';

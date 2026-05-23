@@ -655,23 +655,26 @@ function TranscriptAndSoap({ visit }: { visit: ApiVisit }) {
           </div>
         </div>
         <div className="pane-body">
-          {transcript.map((line, i) => (
-            <div
-              key={i}
-              id={`utt-${i}`}
-              data-utt={i}
-              className={'wtx-line utterance-row ' + (isDoctor(line.speaker) ? 'doctor' : 'patient')}
-            >
-              <div className="wtx-meta">
-                <span className="wtx-who">
-                  <span className="dot" />
-                  {isDoctor(line.speaker) ? speakerLabel(visit, 'doctor') : speakerLabel(visit, 'patient')}
-                </span>
-                <span className="wtx-time">[{i}] · {fmtClock(line.startMs ?? 0)}</span>
+          {transcript.map((line, i) => {
+            const kind = classifySpeaker(line.speaker);
+            return (
+              <div
+                key={i}
+                id={`utt-${i}`}
+                data-utt={i}
+                className={`wtx-line utterance-row ${kind}`}
+              >
+                <div className="wtx-meta">
+                  <span className="wtx-who">
+                    <span className="dot" />
+                    {multiPartyLabel(visit, kind)}
+                  </span>
+                  <span className="wtx-time">[{i}] · {fmtClock(line.startMs ?? 0)}</span>
+                </div>
+                <p>{line.text}</p>
               </div>
-              <p>{line.text}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -856,14 +859,39 @@ function patientLine(v: ApiVisit): string {
   return `${sex}${age}${dob}MRN ${mrn}`;
 }
 
-function isDoctor(speaker: string): boolean {
-  const s = speaker.toUpperCase();
-  return s === 'DOCTOR' || s === 'CLINICIAN' || s === 'PROVIDER';
-}
-
 function speakerLabel(v: ApiVisit, role: 'doctor' | 'patient'): string {
   if (role === 'doctor')  return v.providerName.startsWith('Dr.') ? v.providerName : `Dr. ${v.providerName.split(' ').slice(-1)[0]}`;
   return v.patientName.split(' ')[0];
+}
+
+/* Multi-party diarization (Tier 3.8). Maps an upper-cased speaker role from
+ * the transcript to a human-readable label + a CSS modifier so the row
+ * gets a distinct color. DOCTOR/PATIENT keep their existing rendering. */
+type SpeakerKind = 'doctor' | 'patient' | 'guardian' | 'interpreter' | 'nurse' | 'family' | 'other-provider' | 'other';
+
+function classifySpeaker(speaker: string): SpeakerKind {
+  const s = (speaker || '').toUpperCase();
+  if (s === 'DOCTOR' || s === 'CLINICIAN' || s === 'PROVIDER') return 'doctor';
+  if (s === 'PATIENT')        return 'patient';
+  if (s === 'LEGAL_GUARDIAN') return 'guardian';
+  if (s === 'INTERPRETER')    return 'interpreter';
+  if (s === 'NURSE')          return 'nurse';
+  if (s === 'FAMILY_MEMBER')  return 'family';
+  if (s === 'OTHER_PROVIDER') return 'other-provider';
+  return 'other';
+}
+
+function multiPartyLabel(v: ApiVisit, kind: SpeakerKind): string {
+  switch (kind) {
+    case 'doctor':         return speakerLabel(v, 'doctor');
+    case 'patient':        return speakerLabel(v, 'patient');
+    case 'guardian':       return 'Legal guardian';
+    case 'interpreter':    return 'Interpreter';
+    case 'nurse':          return 'Nurse';
+    case 'family':         return 'Family member';
+    case 'other-provider': return 'Other provider';
+    case 'other':          return 'Other';
+  }
 }
 
 function capitalize(s: string): string {

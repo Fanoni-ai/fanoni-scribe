@@ -2,7 +2,7 @@
 
 > Ambient AI scribe for clinics — record a doctor↔patient visit, get a draft SOAP note in 40 s, sign it, and have it land as FHIR R4 in a patient chart. Production-grade, HIPAA-shaped, multi-language.
 
-**Live on Cloud Run:** https://fanoni-scribe-7tcanprtja-uc.a.run.app
+**Live:** https://scribe.fanoni.ai · (Cloud Run direct: https://fanoni-scribe-7tcanprtja-uc.a.run.app)
 **Default owner:** `admin@fanoni.local` (password printed by `deploy/scripts/03-secrets.sh` on first provisioning; or retrieve from Secret Manager `fanoni-scribe-owner-password`).
 
 ---
@@ -19,14 +19,15 @@
 ### Clinical safety
 - **Transcript-anchored citations** — every claim in the SOAP note (HPI, A&P, plan items, ICD-10, meds, allergies, PMH, vitals) carries the utterance indices that ground it. Click `[N]` → transcript scrolls + flashes the spoken statement. Claims with no source render `[unverified]` in red.
 - Audit log on every mutation (CSV export, intended 7-year retention policy — enforcement Cron is **still pending**, see PRODUCTION_PLAN Tier 2.5)
-- Patient consent flow with signature pad → stored as DocumentReference + audit event
+- **Annual evergreen consent (Tier 3.13)** — patient (and any declared non-staff participant) signs the recording-consent screen once; valid 365 days; revocable any time; recurring patients are not re-prompted on subsequent visits. Backed by `person_consents` + `visit_consents` snapshot for the per-visit audit trail. Clinic staff (interpreter/nurse/other-provider) are exempt under the tenant BAA.
 - Row-level security in Postgres — `app` role is NOBYPASSRLS; every tenant-scoped query runs inside `withTenant()`
 
-### Multi-tenant + multi-language
+### Multi-tenant + multi-language + multi-party
 - Owner/Admin/Provider/Reviewer roles, bcrypt-12 passwords, rotating refresh tokens
 - Per-tenant **documentation language** — English / French / Yoruba / Hausa / Igbo / "match patient's language". Same English audio → Yoruba SOAP if tenant prefers. ICD-10 codes stay international.
 - Per-tenant **consent template** with `{provider}` + `{retention_days}` interpolation
 - Per-tenant org name, address, timezone, state/region of practice
+- **Multi-party visits (Tier 3.8)** — pre-visit setup screen declares everyone present beyond the doctor + patient: legal guardian, interpreter (with BCP-47 language), nurse, family member, other provider. Gemini diarizes by declared role; transcript shows colored role chips; SOAP attributes statements correctly ("Per guardian, the patient has had…", "Per nurse, BP 138/82").
 
 ### UI
 - Responsive web shell — same routes, adapts at <1024 px (sidebar collapses to hamburger)
@@ -62,15 +63,32 @@ docker compose exec api node dist/db/seed.js   # prints initial owner password
 
 Visit http://localhost:8088, log in with the printed owner credentials.
 
+## Test
+
+```sh
+# Unit (Vitest, both packages — pure functions, milliseconds)
+npm test                       # frontend  (4 tests: format, api wire contract)
+cd apps/api && npm test        # api       (8 tests: ids, error handler, multi-party contract)
+
+# E2E (Playwright, smoke — auth, dashboard, multi-party setup)
+docker compose up -d --wait    # boots api + worker + scribe + postgres + redis
+npm run e2e:install            # one-time: pull chromium
+npm run e2e                    # ~30 s on a warm cache
+```
+
+CI mirrors this exactly — see `.github/workflows/ci.yml`. **Path-gated** so a README-only PR runs only the `gate` job; an `apps/api/` change skips the frontend bundle; an `src/` change skips the api typecheck. The full pipeline (frontend + api + docker + Playwright) only runs when something in every layer changes.
+
 ## Deploy to GCP
 
-See [`deploy/README.md`](deploy/README.md). One-shot:
+See [`deploy/README.md`](deploy/README.md). One-shot for a fresh project:
 
 ```sh
 ./deploy/scripts/run-all.sh
 ```
 
 ~20 minutes for a clean stand-up (Cloud SQL is the long pole at ~10 min). All scripts are idempotent.
+
+Day-2 deploys are automatic on push to `main` via `.github/workflows/deploy.yml`. Bootstrap once with `./deploy/scripts/13-github-wif.sh` — it provisions the Workload Identity pool + deployer service account + IAM bindings, then prints the four repo Variables you paste into GitHub. After that, every PR that lands on main only rebuilds + redeploys the services whose source actually changed; migrations only run if `apps/api/src/db/migrations/**` changed.
 
 ## Architecture
 
@@ -153,9 +171,9 @@ fanoni-scribe/
 | 1.1–1.5 Pilot blockers (FHIR Store, consent, GCS audio, BullMQ, RLS) | ✅ all done |
 | 1.6 Signed BAA with Google Cloud | 🟡 paperwork — your action |
 | 2.1/2.2 Cloud Run + Cloud SQL deployment | ✅ live |
-| 2.3 Cloud LB + custom domain + TLS | 🔴 pending — currently on *.run.app |
+| 2.3 Cloud LB + custom domain + TLS | ✅ live — https://scribe.fanoni.ai (Google managed cert, valid through Aug 2026) |
 | 2.6 Cloud Monitoring alerts | 🔴 pending |
-| 2.7 GitHub Actions CI/CD with Workload Identity Federation | 🔴 partial — CI workflow shipped, deploy workflow pending |
+| 2.7 GitHub Actions CI/CD with Workload Identity Federation | ✅ shipped — path-gated CI (`ci.yml`) skips full pipeline on doc-only PRs; deploy workflow (`deploy.yml`) only rebuilds + redeploys the Cloud Run services whose source changed; Vitest unit + Playwright smoke E2E; bootstrap via `deploy/scripts/13-github-wif.sh` |
 | 3.1 Hallucination eval harness | 🔴 |
 | 3.2 Red-flag detection (chest pain / SI / focal weakness) | 🔴 |
 | 3.3 Allergy ↔ prescription conflict (RxNav) | 🔴 |
