@@ -173,6 +173,67 @@ visitsRouter.post('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Called from the EHR encounter chart when the doctor clicks "Record".
+// Upserts the patient (linking their EHR FHIR Patient ID and refreshing the
+// chart snapshot) then creates a new in-progress visit in one transaction.
+// Returns { visitId, patientId } so the EHR can open the Scribe briefing page.
+visitsRouter.post('/from-ehr', async (req, res, next) => {
+  try {
+    const input = z.object({
+      ehrPatientId:   z.string().min(1),
+      mrn:            z.string().min(1),
+      patientName:    z.string().min(1),
+      dob:            z.string().nullable().optional(),
+      sex:            z.enum(['F', 'M', 'X', 'U']).nullable().optional(),
+      chiefComplaint: z.string().optional(),
+      problems:       z.array(z.string()).default([]),
+      meds:           z.array(z.string()).default([]),
+      allergies:      z.array(z.string()).default([]),
+    }).parse(req.body);
+
+    const { patientId, visitId } = await withTenant(req.user!.tid, async (client) => {
+      const pid = newId('pat');
+      const { rows: [pat] } = await client.query<{ id: string }>(
+        `INSERT INTO patients
+           (id, tenant_id, mrn, name, dob, sex, problems, meds, allergies, fhir_patient_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10)
+         ON CONFLICT (tenant_id, mrn) DO UPDATE
+           SET name            = EXCLUDED.name,
+               dob             = COALESCE(EXCLUDED.dob, patients.dob),
+               sex             = COALESCE(EXCLUDED.sex, patients.sex),
+               problems        = EXCLUDED.problems,
+               meds            = EXCLUDED.meds,
+               allergies       = EXCLUDED.allergies,
+               fhir_patient_id = EXCLUDED.fhir_patient_id,
+               updated_at      = NOW()
+         RETURNING id`,
+        [pid, req.user!.tid, input.mrn, input.patientName,
+         input.dob ?? null, input.sex ?? null,
+         JSON.stringify(input.problems), JSON.stringify(input.meds),
+         JSON.stringify(input.allergies), input.ehrPatientId],
+      );
+
+      const vid = newId('vst');
+      await client.query(
+        `INSERT INTO visits (id, tenant_id, patient_id, provider_id, chief_complaint, status)
+         VALUES ($1,$2,$3,$4,$5,'in-progress')`,
+        [vid, req.user!.tid, pat.id, req.user!.sub, input.chiefComplaint ?? null],
+      );
+
+      return { patientId: pat.id, visitId: vid };
+    });
+
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'visit.created', targetKind: 'visit', targetId: visitId,
+      targetLabel: `${input.patientName} (from EHR)`,
+      outcome: 'success', req,
+    });
+
+    res.status(201).json({ visitId, patientId });
+  } catch (err) { next(err); }
+});
+
 const SoapUpdateInput = z.object({
   chiefComplaint: z.string().optional(),
   soap: z.unknown().optional(),

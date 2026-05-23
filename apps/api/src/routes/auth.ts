@@ -125,29 +125,45 @@ authRouter.post('/login', async (req, res, next) => {
 // up a matching user in the scribe users table. If found, tokens are issued
 // identically to the /login route so the client gets the same { accessToken, user }
 // shape and an httpOnly refresh cookie.
-authRouter.post('/sso/medplum', async (req, res, next) => {
+authRouter.post('/sso/ehr', async (req, res, next) => {
   try {
-    if (!env.MEDPLUM_BASE_URL) {
-      throw new HttpError(503, 'not-configured', 'Medplum SSO is not configured on this server');
+    if (!env.EHR_FHIR_BASE_URL) {
+      throw new HttpError(503, 'not-configured', 'EHR SSO is not configured on this server');
     }
-    const { medplumToken } = z.object({ medplumToken: z.string().min(1) }).parse(req.body);
+    const { ehrToken } = z.object({ ehrToken: z.string().min(1) }).parse(req.body);
 
-    // Validate the Medplum JWT via the OIDC userinfo endpoint.
-    const uiRes = await fetch(`${env.MEDPLUM_BASE_URL}/auth/userinfo`, {
-      headers: { Authorization: `Bearer ${medplumToken}` },
+    // Validate the EHR session token via the OIDC userinfo endpoint.
+    // /oauth2/userinfo returns { sub } (Practitioner resource ID) — no email claim.
+    // We follow up with a FHIR read to get the practitioner's email from their telecom.
+    const uiRes = await fetch(`${env.EHR_FHIR_BASE_URL}/oauth2/userinfo`, {
+      headers: { Authorization: `Bearer ${ehrToken}` },
     });
     if (!uiRes.ok) {
-      throw new HttpError(401, 'unauthenticated', 'Medplum token invalid or expired');
+      throw new HttpError(401, 'unauthenticated', 'EHR token invalid or expired');
     }
-    const userInfo = await uiRes.json() as { email?: string; sub?: string };
-    if (!userInfo.email) {
-      throw new HttpError(401, 'unauthenticated', 'Medplum token has no email claim');
+    const userInfo = await uiRes.json() as { sub?: string };
+    if (!userInfo.sub) {
+      throw new HttpError(401, 'unauthenticated', 'EHR session returned no subject');
+    }
+
+    // Fetch the Practitioner resource to get their email from telecom.
+    const practRes = await fetch(`${env.EHR_FHIR_BASE_URL}/fhir/R4/Practitioner/${userInfo.sub}`, {
+      headers: { Authorization: `Bearer ${ehrToken}` },
+    });
+    if (!practRes.ok) {
+      throw new HttpError(401, 'unauthenticated', 'Could not read Practitioner resource');
+    }
+    interface Telecom { system: string; value: string }
+    const practitioner = await practRes.json() as { telecom?: Telecom[] };
+    const email = practitioner.telecom?.find((t) => t.system === 'email')?.value;
+    if (!email) {
+      throw new HttpError(401, 'unauthenticated', 'Practitioner has no email on record');
     }
 
     // Map to a scribe user by email. users is NOT under RLS.
     const { rows } = await query<Pick<UserRow, 'id' | 'tenant_id' | 'email' | 'name' | 'role'>>(
       'SELECT id, tenant_id, email, name, role FROM users WHERE email = $1 LIMIT 1',
-      [userInfo.email],
+      [email],
     );
     const user = rows[0];
     if (!user) {
