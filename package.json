@@ -3,11 +3,17 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Fanoni Scribe (Larchat) — clinical AI notes product. Design implementation.",
+  "description": "Fanoni Scribe — ambient AI scribe (mobile-first PWA). Record a visit, get a signed SOAP note in any FHIR R4 EHR.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "e2e:install": "playwright install --with-deps chromium",
+    "lint": "echo 'lint: TODO — eslint config lands in PR 2'"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -15,11 +21,14 @@
     "react-router-dom": "^7.15.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^25.9.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@types/react-router-dom": "^5.3.3",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.2",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "vite-plugin-pwa": "^0.21.1",
+    "vitest": "^2.1.8"
   }
 }

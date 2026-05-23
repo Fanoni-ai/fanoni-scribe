@@ -1,0 +1,85 @@
+/* Validated environment. Fail fast on misconfiguration so production
+ * surprises happen at boot, not under traffic.
+ */
+import { z } from 'zod';
+import 'dotenv/config';
+
+const Env = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
+  PORT: z.coerce.number().int().positive().default(3001),
+
+  DATABASE_URL: z.string().url(),
+
+  JWT_ACCESS_SECRET:  z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 chars'),
+  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 chars'),
+  JWT_ACCESS_TTL:     z.string().default('15m'),
+  JWT_REFRESH_TTL:    z.string().default('14d'),
+
+  // Comma-separated list of allowed origins (e.g. "http://localhost:8088,http://host.docker.internal:8088").
+  FRONTEND_ORIGIN: z.string().min(1).transform((s) =>
+    s.split(',').map((o) => o.trim()).filter(Boolean),
+  ),
+
+  STORAGE_DRIVER: z.enum(['local', 'gcs', 's3']).default('local'),
+  STORAGE_PATH:   z.string().default('/data/audio'),
+  // Required when STORAGE_DRIVER=gcs:
+  GCS_BUCKET:     z.string().optional(),
+
+  // Google Generative AI — runs two steps of the 3-step pipeline:
+  //   1. audio → transcript     (Gemini Pro, multimodal)
+  //   2. transcript → structured clinical JSON (Gemini Pro w/ responseSchema)
+  //
+  // Two modes:
+  //   • Dev (default):   public generativelanguage endpoint via GOOGLE_AI_API_KEY
+  //   • Production:      Vertex AI on Google Cloud (BAA-eligible)
+  //                      → set GOOGLE_GENAI_VERTEX=true + GOOGLE_CLOUD_PROJECT
+  //                        + GOOGLE_CLOUD_LOCATION + GOOGLE_APPLICATION_CREDENTIALS
+  GOOGLE_AI_API_KEY:        z.string().optional(),
+  // Literal "true" turns Vertex AI on. Anything else (incl. "false") keeps it off.
+  GOOGLE_GENAI_VERTEX:      z.string().optional().transform((v) => v === 'true' || v === '1'),
+  GOOGLE_CLOUD_PROJECT:     z.string().optional(),
+  GOOGLE_CLOUD_LOCATION:    z.string().default('us-central1'),
+  GEMINI_PRO_MODEL:         z.string().default('gemini-2.5-pro'),
+  GEMINI_FLASH_MODEL:       z.string().default('gemini-2.5-flash'),
+
+  // Step 3 (ICD-10 + E/M) provider.
+  //  • 'gemini' (default) → Gemini Flash. Cheap, fast, single provider.
+  //  • 'claude' → Anthropic Sonnet. Marginally stronger reasoning, costs more,
+  //    requires a separate BAA.
+  ICD10_PROVIDER:      z.enum(['gemini', 'claude']).default('gemini'),
+
+  // Anthropic — only needed if ICD10_PROVIDER=claude.
+  ANTHROPIC_API_KEY:   z.string().optional(),
+  ANTHROPIC_MODEL:     z.string().default('claude-sonnet-4-5'),
+
+  // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
+  // 'fhir-store' or 'both', the pipeline writes resources to:
+  //   projects/{GOOGLE_CLOUD_PROJECT}/locations/{GOOGLE_CLOUD_LOCATION}
+  //   /datasets/{GCP_FHIR_DATASET}/fhirStores/{GCP_FHIR_STORE}/fhir
+  GCP_FHIR_DATASET:    z.string().optional(),
+  GCP_FHIR_STORE:      z.string().optional(),
+  FHIR_BACKEND:        z.enum(['postgres', 'fhir-store', 'both']).default('postgres'),
+
+  // Redis for the BullMQ transcribe queue. When unset, /transcribe runs
+  // the 3-step pipeline inline (dev fallback). When set, /transcribe enqueues
+  // and a separate worker container drains.
+  REDIS_URL:           z.string().optional(),
+  WORKER_CONCURRENCY:  z.coerce.number().int().min(1).max(32).default(2),
+
+  BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
+  MAX_AUDIO_MB:  z.coerce.number().int().positive().default(200),
+});
+
+const parsed = Env.safeParse(process.env);
+if (!parsed.success) {
+  console.error('Environment validation failed:');
+  console.error(parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+export const env = parsed.data;
+
+if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+  console.error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ');
+  process.exit(1);
+}

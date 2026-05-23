@@ -1,14 +1,18 @@
-import 'dotenv/config';
-import express from 'express';
-import cors from 'cors';
-import { sessionsRouter } from './routes/sessions.js';
+/* Entry point. */
+import { env } from './env.js';
+import { createApp } from './server.js';
+import { log } from './log.js';
 
-const app = express();
-app.use(cors());
-app.use(express.json());
+const app = createApp();
+const server = app.listen(env.PORT, () => {
+  log.info('api listening', { port: env.PORT, env: env.NODE_ENV });
+});
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'fanoni-scribe-api' }));
-app.use('/api/sessions', sessionsRouter);
+function shutdown(signal: string) {
+  log.info('shutting down', { signal });
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
 
-const PORT = Number(process.env.PORT ?? 3001);
-app.listen(PORT, () => console.log(`Fanoni Scribe API  http://localhost:${PORT}`));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT',  () => shutdown('SIGINT'));

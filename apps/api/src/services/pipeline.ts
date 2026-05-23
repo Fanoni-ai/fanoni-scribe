@@ -1,0 +1,307 @@
+/* The 3-step ambient-scribe pipeline as a standalone callable.
+ *
+ *   runTranscribePipeline({ visitId, tenantId, actorId, actorName })
+ *
+ * Steps:
+ *   1. Gemini Pro multimodal: audio → transcript
+ *   2. Gemini Pro structured:  transcript → ClinicalExtract
+ *   3. Gemini Flash / Claude:  HPI + A&P → ICD-10 + E/M
+ *   4. writeClinicalResources(): persist to Postgres + (optionally) FHIR Store
+ *
+ * Called from two places now:
+ *   • routes/audio.ts  — when BullMQ isn't configured (inline mode, dev)
+ *   • worker.ts        — when a job lands on the transcribe queue (prod)
+ *
+ * On entry the visit is set to status='processing' and a QuestionnaireResponse
+ * row is created/updated to 'in-progress'. On exit the visit is 'draft'
+ * (success) or 'error' (failure). All audit events go through writeAudit
+ * with the supplied actor identity so the action remains attributed.
+ *
+ * RLS: every DB block runs inside withTenant(ctx.tenantId). We don't hold a
+ * single connection across the long-running LLM calls — that would exhaust
+ * the pool — so we open short tx blocks around reads and writes.
+ */
+import { query, withTenant } from '../db.js';
+import { storage } from './storage.js';
+import { writeAudit } from '../audit.js';
+import { writeClinicalResources } from './clinical-writer.js';
+import {
+  transcribe,
+  extractClinical,
+  suggestIcd10 as suggestIcd10Gemini,
+  NotConfiguredError as GeminiNotConfigured,
+  type Icd10ReasoningOutput,
+  type Participant,
+  type SpeakerRole,
+} from './gemini.js';
+import {
+  suggestIcd10 as suggestIcd10Claude,
+  NotConfiguredError as AnthropicNotConfigured,
+} from './anthropic.js';
+import { env } from '../env.js';
+import { log } from '../log.js';
+
+export interface PipelineActor {
+  visitId: string;
+  tenantId: string;
+  actorId: string;
+  actorName: string;
+}
+
+export interface PipelineResult {
+  ok: boolean;
+  totalMs: number;
+  stepTimes: { transcribeMs?: number; extractMs?: number; icd10Ms?: number };
+  counts: { conditions: number; allergies: number; medications: number; familyHistory: number; observations: number; documentRefs: number };
+  utterances: number;
+  icd10Count: number;
+  error?: string;
+}
+
+export async function runTranscribePipeline(ctx: PipelineActor): Promise<PipelineResult> {
+  const start = Date.now();
+  const stepTimes: PipelineResult['stepTimes'] = {};
+
+  // Tenant's preferred documentation language. Not RLS-scoped — tenants table
+  // is global metadata. Read once, before opening the tenant transaction.
+  const { rows: tenantRows } = await query<{ documentation_language: string }>(
+    'SELECT documentation_language FROM tenants WHERE id = $1',
+    [ctx.tenantId],
+  );
+  const docLang = (tenantRows[0]?.documentation_language ?? 'en') as 'en' | 'fr' | 'yo' | 'ha' | 'ig' | 'patient';
+
+  // Load the visit + patient context up front (RLS-scoped)
+  const v = await withTenant(ctx.tenantId, async (client) => {
+    const { rows } = await client.query<{
+      audio_path: string | null;
+      audio_mime: string | null;
+      audio_bytes: number | null;
+      audio_sha256: string | null;
+      chief_complaint: string | null;
+      patient_id: string;
+      patient_problems: string[];
+      patient_meds: string[];
+      patient_allergies: string[];
+      patient_dob: string | null;
+      patient_sex: string | null;
+      prior_visit_count: number;
+    }>(
+      `SELECT v.audio_path, v.audio_mime, v.audio_bytes, v.audio_sha256,
+              v.chief_complaint, v.patient_id,
+              p.problems  AS patient_problems,
+              p.meds      AS patient_meds,
+              p.allergies AS patient_allergies,
+              p.dob       AS patient_dob,
+              p.sex       AS patient_sex,
+              (SELECT COUNT(*) FROM visits v2
+                WHERE v2.patient_id = v.patient_id
+                  AND v2.id <> v.id
+                  AND v2.status = 'signed')::int AS prior_visit_count
+         FROM visits v
+         JOIN patients p ON p.id = v.patient_id
+        WHERE v.id = $1`,
+      [ctx.visitId],
+    );
+    return rows[0] ?? null;
+  });
+  if (!v) throw new Error(`Visit ${ctx.visitId} not found in tenant ${ctx.tenantId}`);
+  if (!v.audio_path) throw new Error(`No audio uploaded for ${ctx.visitId}`);
+
+  // Multi-party participants (Tier 3.8). Empty roster = 2-person default —
+  // the transcribe + extract prompts fall back to DOCTOR + PATIENT so every
+  // existing visit keeps working without a migration backfill.
+  const participants = await withTenant(ctx.tenantId, async (client) => {
+    const { rows } = await client.query<{
+      role: string; name: string | null; relationship: string | null; lang: string | null;
+    }>(
+      `SELECT role, name, relationship, lang
+         FROM visit_participants
+        WHERE visit_id = $1`,
+      [ctx.visitId],
+    );
+    return rows.map((r): Participant => ({
+      role:         r.role as SpeakerRole,
+      name:         r.name ?? undefined,
+      relationship: r.relationship ?? undefined,
+      lang:         r.lang ?? undefined,
+    }));
+  });
+  if (participants.length > 0) {
+    log.info('pipeline: multi-party visit', {
+      visitId: ctx.visitId, roles: participants.map((p) => p.role),
+    });
+  }
+
+  // Mark processing + questionnaire in-progress (idempotent on retries)
+  await withTenant(ctx.tenantId, async (client) => {
+    await client.query(
+      `UPDATE visits SET status = 'processing', error_message = NULL, updated_at = NOW()
+        WHERE id = $1`,
+      [ctx.visitId],
+    );
+    await client.query(
+      `INSERT INTO questionnaire_responses (id, tenant_id, visit_id, questionnaire, status)
+       VALUES ('qr_' || gen_random_uuid(), $1, $2, 'ambient-scribe', 'in-progress')
+       ON CONFLICT (visit_id, questionnaire) DO UPDATE SET status = 'in-progress'`,
+      [ctx.tenantId, ctx.visitId],
+    );
+  });
+
+  try {
+    // Step 1
+    const audioBuf = await storage.read(v.audio_path);
+    const t1 = Date.now();
+    const transcript = await transcribe(audioBuf, v.audio_mime ?? 'audio/webm', participants);
+    stepTimes.transcribeMs = Date.now() - t1;
+    log.info('pipeline: step 1 transcribe ok', { visitId: ctx.visitId, utterances: transcript.length, ms: stepTimes.transcribeMs });
+
+    // Step 2
+    const age = v.patient_dob ? Math.floor((Date.now() - new Date(v.patient_dob).getTime()) / (365.25 * 86_400_000)) : null;
+    const t2 = Date.now();
+    const extract = await extractClinical(transcript, {
+      age, sex: v.patient_sex,
+      knownProblems: v.patient_problems ?? [],
+      knownMeds: v.patient_meds ?? [],
+      knownAllergies: v.patient_allergies ?? [],
+      reasonForVisit: v.chief_complaint,
+      documentationLanguage: docLang,
+      participants,
+    });
+    stepTimes.extractMs = Date.now() - t2;
+    log.info('pipeline: step 2 extract ok', {
+      visitId: ctx.visitId, ms: stepTimes.extractMs,
+      pmh: extract.pmh.length, meds: extract.medications.length, allergies: extract.allergies.length,
+      familyHistory: extract.familyHistory.length, vitals: extract.vitals.length,
+    });
+
+    // Step 3 (best-effort)
+    let icd10: Icd10ReasoningOutput | null = null;
+    try {
+      const t3 = Date.now();
+      const args = {
+        hpi: extract.hpi,
+        assessment: extract.assessmentPlan.assessment,
+        plan: extract.assessmentPlan.plan,
+        patientAge: age, patientSex: v.patient_sex,
+        isEstablished: v.prior_visit_count > 0,
+      };
+      icd10 = env.ICD10_PROVIDER === 'claude'
+        ? await suggestIcd10Claude(args)
+        : await suggestIcd10Gemini(args);
+      stepTimes.icd10Ms = Date.now() - t3;
+      log.info(`pipeline: step 3 icd-10 ok (${env.ICD10_PROVIDER})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10.icd10.length });
+    } catch (err) {
+      if (err instanceof AnthropicNotConfigured) {
+        log.warn('pipeline: step 3 skipped — Claude unconfigured', { visitId: ctx.visitId });
+      } else {
+        log.error(`pipeline: step 3 failed (${env.ICD10_PROVIDER}) — continuing`, { visitId: ctx.visitId, err: (err as Error).message });
+      }
+    }
+
+    // Step 4 — persist (writeClinicalResources wraps in its own withTenant)
+    const counts = await writeClinicalResources(
+      {
+        tenantId: ctx.tenantId,
+        patientId: v.patient_id,
+        visitId: ctx.visitId,
+        audio: v.audio_path && v.audio_sha256 ? {
+          storagePath: v.audio_path,
+          mime: v.audio_mime ?? 'audio/webm',
+          bytes: v.audio_bytes ?? 0,
+          sha256: v.audio_sha256,
+        } : undefined,
+      },
+      transcript, extract, icd10,
+    );
+
+    // Denormalized SOAP snapshot on the visit row. Now includes transcript-
+    // anchored citations: every narrative + structured field carries the
+    // utterance indices that support it. The web UI renders these as clickable
+    // [N] superscripts so providers can audit every claim back to the source.
+    const denormSoap = {
+      chiefComplaint: extract.chiefComplaint,
+      hpi: extract.hpi,
+      hpiSources: extract.hpiSources ?? [],
+      ros: extract.ros,
+      exam: extract.physicalExam,
+      assessment: extract.assessmentPlan.assessment,
+      assessmentSources: extract.assessmentPlan.assessmentSources ?? [],
+      plan: extract.assessmentPlan.plan,
+      planSources: extract.assessmentPlan.planSources ?? [],
+      icd10: (icd10?.icd10 ?? []).map((c) => ({
+        code: c.code, display: c.display, confidence: c.confidence,
+      })),
+      cpt: [],
+      em: icd10?.em ?? '',
+      // Self-contained citation manifest for the UI — full structured items
+      // with their source utterance indices included.
+      citations: {
+        pmh:           extract.pmh.map((c)      => ({ display: c.display, sources: c.sources ?? [] })),
+        medications:   extract.medications.map((m) => ({ name: m.name, dose: m.dose, sources: m.sources ?? [] })),
+        allergies:     extract.allergies.map((a) => ({ substance: a.substance, sources: a.sources ?? [] })),
+        familyHistory: extract.familyHistory.map((f) => ({ relation: f.relation, condition: f.condition, sources: f.sources ?? [] })),
+        vitals:        extract.vitals.map((v)   => ({ code: v.code, display: v.display, sources: v.sources ?? [] })),
+      },
+    };
+
+    await withTenant(ctx.tenantId, async (client) => {
+      await client.query(
+        `UPDATE visits
+            SET status = 'draft',
+                transcript      = $1::jsonb,
+                soap            = $2::jsonb,
+                chief_complaint = COALESCE(NULLIF(chief_complaint, ''), $3),
+                updated_at = NOW()
+          WHERE id = $4`,
+        [JSON.stringify(transcript), JSON.stringify(denormSoap), extract.chiefComplaint || null, ctx.visitId],
+      );
+    });
+
+    const totalMs = Date.now() - start;
+    await writeAudit({
+      tenantId: ctx.tenantId, actorId: ctx.actorId, actorName: ctx.actorName,
+      action: 'visit.transcribed', targetKind: 'visit', targetId: ctx.visitId,
+      outcome: 'success', meta: { totalMs, ...stepTimes, ...counts },
+    });
+
+    return {
+      ok: true,
+      totalMs,
+      stepTimes,
+      counts,
+      utterances: transcript.length,
+      icd10Count: icd10?.icd10.length ?? 0,
+    };
+  } catch (err) {
+    const message = (err as Error).message;
+    const notConfigured = err instanceof GeminiNotConfigured;
+    log.error('pipeline failed', { visitId: ctx.visitId, err: message });
+
+    await withTenant(ctx.tenantId, async (client) => {
+      await client.query(
+        `UPDATE visits SET status = 'error', error_message = $1, updated_at = NOW()
+          WHERE id = $2`,
+        [notConfigured ? `${message} — see Admin → Backend status` : `Pipeline failed: ${message}`, ctx.visitId],
+      );
+      await client.query(
+        `UPDATE questionnaire_responses SET status = 'failed' WHERE visit_id = $1 AND questionnaire = 'ambient-scribe'`,
+        [ctx.visitId],
+      );
+    });
+    await writeAudit({
+      tenantId: ctx.tenantId, actorId: ctx.actorId, actorName: ctx.actorName,
+      action: 'visit.transcribed', targetKind: 'visit', targetId: ctx.visitId,
+      outcome: 'failure', meta: { error: message },
+    });
+
+    return {
+      ok: false,
+      totalMs: Date.now() - start,
+      stepTimes,
+      counts: { conditions: 0, allergies: 0, medications: 0, familyHistory: 0, observations: 0, documentRefs: 0 },
+      utterances: 0,
+      icd10Count: 0,
+      error: message,
+    };
+  }
+}

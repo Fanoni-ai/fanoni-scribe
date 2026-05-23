@@ -1,0 +1,112 @@
+# Fanoni Scribe — nginx config TEMPLATE.
+#
+# Two env vars get substituted at container startup by docker-entrypoint.sh:
+#
+#   API_BACKEND   — origin to forward /api/* to.
+#                   docker compose: http://api:3001
+#                   Cloud Run:      https://fanoni-api-XXXX-uc.a.run.app
+#
+#   API_HOST      — hostname-only form of API_BACKEND. Needed because Cloud
+#                   Run routes by Host header, so we have to overwrite the
+#                   inbound Host (which is the scribe service's hostname)
+#                   with the api service's hostname before proxying.
+#                   docker compose: api
+#                   Cloud Run:      fanoni-api-XXXX-uc.a.run.app
+#
+# Anything else (SPA fallback, asset caching, healthz) is identical across
+# environments.
+
+# Register the webmanifest MIME globally so nginx doesn't emit
+# Content-Type: application/octet-stream as the base type.
+types {
+  application/manifest+json  webmanifest;
+}
+
+server {
+  listen       8080;
+  server_name  _;
+  root         /usr/share/nginx/html;
+  index        index.html;
+
+  # Healthcheck (used by docker compose + Cloud Run startup probe).
+  location = /healthz {
+    default_type text/plain;
+    include /etc/nginx/snippets/security.conf;
+    return 200 "ok\n";
+  }
+
+  # API reverse-proxy. `proxy_pass` is substituted via envsubst at boot.
+  location /api/ {
+    include /etc/nginx/snippets/security.conf;
+    proxy_pass         ${API_BACKEND};
+    proxy_http_version 1.1;
+    # Cloud Run routes by Host header — must point at the api service's URL.
+    proxy_set_header   Host              ${API_HOST};
+    proxy_set_header   X-Real-IP         $remote_addr;
+    proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+    # SNI for HTTPS upstream (Cloud Run). Harmless on HTTP upstream.
+    proxy_ssl_server_name on;
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+    client_max_body_size 250M;
+    add_header Cache-Control "no-store" always;
+  }
+
+  # Service worker must never be cached.
+  location = /sw.js {
+    expires off;
+    include /etc/nginx/snippets/security.conf;
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    add_header Pragma "no-cache" always;
+    try_files $uri =404;
+  }
+  location = /registerSW.js {
+    expires off;
+    include /etc/nginx/snippets/security.conf;
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    try_files $uri =404;
+  }
+
+  # PWA manifest.
+  location = /manifest.webmanifest {
+    include /etc/nginx/snippets/security.conf;
+    add_header Cache-Control "public, max-age=3600" always;
+    try_files $uri =404;
+  }
+
+  # Hashed bundle assets — immutable, year-long cache.
+  location ^~ /assets/ {
+    include /etc/nginx/snippets/security.conf;
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    try_files $uri =404;
+  }
+
+  # Icons + favicon — shorter TTL.
+  location ~* \.(?:png|svg|ico|webp|jpg|jpeg|woff2)$ {
+    include /etc/nginx/snippets/security.conf;
+    add_header Cache-Control "public, max-age=86400" always;
+    try_files $uri =404;
+  }
+
+  # SPA fallback.
+  location / {
+    include /etc/nginx/snippets/security.conf;
+    add_header Cache-Control "no-cache" always;
+    try_files $uri $uri/ /index.html;
+  }
+
+  gzip on;
+  gzip_vary on;
+  gzip_min_length 1024;
+  gzip_types
+    application/javascript
+    application/json
+    application/manifest+json
+    application/xml
+    image/svg+xml
+    text/css
+    text/javascript
+    text/plain
+    text/xml;
+}

@@ -1,0 +1,251 @@
+# Deploy — runs on push to main only.
+#
+# Path-gated: nothing rebuilds or redeploys for a doc-only change. The flow:
+#
+#   1. detect what changed since the previous commit on main
+#   2. authenticate to GCP via Workload Identity Federation (no SA JSON in repo)
+#   3. build + push ONLY the images whose source changed (api, scribe)
+#   4. run migrations ONLY if anything under apps/api/src/db/migrations/ changed
+#   5. deploy each Cloud Run service ONLY if its image was rebuilt
+#   6. smoke-test the live deployment
+#
+# Bootstrapped by deploy/scripts/13-github-wif.sh (run once manually). That
+# script creates the WIF pool, OIDC provider, deployer SA, and the IAM
+# binding. The repo variables (Settings → Secrets and variables → Actions →
+# Variables tab) it expects:
+#
+#   GCP_PROJECT_ID                  e.g. fanoni
+#   GCP_REGION                      e.g. us-central1
+#   GCP_WORKLOAD_IDENTITY_PROVIDER  projects/N/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+#   GCP_SERVICE_ACCOUNT             github-deployer@<project>.iam.gserviceaccount.com
+#   FRONTEND_ORIGIN                 https://scribe.fanoni.ai
+#
+# Security: every `run:` block reads only `env:` values or the runner's own
+# $GITHUB_SHA. No `github.event.*` (commit messages, branch names, PR titles)
+# is interpolated into shell — workflow-injection-safe.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force rebuild + deploy of every service (ignore path filters)'
+        type: boolean
+        default: false
+
+concurrency:
+  # Only one production deploy at a time. New pushes queue, don't cancel —
+  # cancelling a deploy mid-flight can leave Cloud Run pinned to a partially-
+  # rolled-out revision.
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # required for google-github-actions/auth WIF flow
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      api_img:    ${{ steps.gate.outputs.api_img }}
+      scribe_img: ${{ steps.gate.outputs.scribe_img }}
+      migrations: ${{ steps.gate.outputs.migrations }}
+      anything:   ${{ steps.gate.outputs.anything }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Need the previous commit so paths-filter can diff against it.
+          fetch-depth: 2
+
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          base: ${{ github.event.before }}
+          filters: |
+            api:
+              - 'apps/api/**'
+            frontend:
+              - 'src/**'
+              - 'public/**'
+              - 'index.html'
+              - 'vite.config.ts'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'Dockerfile'
+              - 'docker/**'
+            migrations:
+              - 'apps/api/src/db/migrations/**'
+            workflow:
+              - '.github/workflows/deploy.yml'
+
+      - id: gate
+        env:
+          FORCE:      ${{ inputs.force }}
+          API:        ${{ steps.filter.outputs.api }}
+          FRONTEND:   ${{ steps.filter.outputs.frontend }}
+          MIGRATIONS: ${{ steps.filter.outputs.migrations }}
+          WORKFLOW:   ${{ steps.filter.outputs.workflow }}
+        run: |
+          api_img=false
+          scribe_img=false
+          migs=false
+          if [ "$FORCE" = "true" ] || [ "$WORKFLOW" = "true" ]; then
+            api_img=true; scribe_img=true; migs=true
+          fi
+          [ "$API" = "true" ]        && api_img=true
+          [ "$FRONTEND" = "true" ]   && scribe_img=true
+          [ "$MIGRATIONS" = "true" ] && migs=true
+          anything=false
+          { [ "$api_img" = "true" ] || [ "$scribe_img" = "true" ] || [ "$migs" = "true" ]; } && anything=true
+          {
+            echo "api_img=$api_img"
+            echo "scribe_img=$scribe_img"
+            echo "migrations=$migs"
+            echo "anything=$anything"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build + push affected images
+    needs: changes
+    if: needs.changes.outputs.anything == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: tag
+        run: echo "image_tag=$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure docker for Artifact Registry
+        env:
+          REGION: ${{ vars.GCP_REGION }}
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build + push api image
+        if: needs.changes.outputs.api_img == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./apps/api
+          push: true
+          tags: |
+            ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/fanoni-scribe/api:${{ steps.tag.outputs.image_tag }}
+            ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/fanoni-scribe/api:latest
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build + push scribe image
+        if: needs.changes.outputs.scribe_img == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/fanoni-scribe/scribe:${{ steps.tag.outputs.image_tag }}
+            ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/fanoni-scribe/scribe:latest
+          cache-from: type=gha,scope=scribe
+          cache-to: type=gha,scope=scribe,mode=max
+
+  migrate:
+    name: Run DB migrations
+    needs: [changes, build]
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION:     ${{ vars.GCP_REGION }}
+      IMAGE_TAG:  ${{ needs.build.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Execute migrate Cloud Run Job
+        run: |
+          chmod +x deploy/scripts/08-migrate-job.sh
+          ./deploy/scripts/08-migrate-job.sh
+
+  deploy:
+    name: Deploy Cloud Run services
+    needs: [changes, build, migrate]
+    # `migrate` may be skipped (no migration in this push) — that's fine.
+    # We just need the build to have succeeded.
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION:     ${{ vars.GCP_REGION }}
+      IMAGE_TAG:  ${{ needs.build.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy api + worker (if api image rebuilt)
+        if: needs.changes.outputs.api_img == 'true'
+        run: |
+          chmod +x deploy/scripts/09-deploy-api.sh deploy/scripts/10-deploy-worker.sh
+          ./deploy/scripts/09-deploy-api.sh
+          ./deploy/scripts/10-deploy-worker.sh
+
+      - name: Deploy scribe (if scribe image rebuilt)
+        if: needs.changes.outputs.scribe_img == 'true'
+        run: |
+          chmod +x deploy/scripts/11-deploy-scribe.sh
+          ./deploy/scripts/11-deploy-scribe.sh
+
+  smoke:
+    name: Smoke test live deployment
+    needs: deploy
+    if: always() && needs.deploy.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      URL: ${{ vars.FRONTEND_ORIGIN || 'https://scribe.fanoni.ai' }}
+    steps:
+      - name: Hit /api/health
+        run: |
+          set -e
+          for i in 1 2 3 4 5; do
+            body=$(curl -fsS "$URL/api/health" 2>&1) && break
+            echo "Health check failed (attempt $i), retrying in 10s…"
+            sleep 10
+          done
+          echo "$body"
+          ok=$(echo "$body" | grep -oE '"ok":(true|false)' | head -1 | cut -d: -f2)
+          db=$(echo "$body" | grep -oE '"db":(true|false)'  | head -1 | cut -d: -f2)
+          if [ "$ok" != "true" ] || [ "$db" != "true" ]; then
+            echo "Health check failed: ok=$ok db=$db"
+            exit 1
+          fi
+
+  no-op:
+    name: No deploy needed
+    needs: changes
+    if: needs.changes.outputs.anything != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "No buildable changes on this push — skipping deploy. (Doc-only or deploy-script-only edit.)"

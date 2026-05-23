@@ -1,0 +1,159 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: fanoni-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # No host port — services reach Redis internally at redis:6379.
+    # If you need redis-cli from the host: `docker compose exec redis redis-cli`.
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: fanoni-postgres
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB:-scribe}
+      POSTGRES_USER:     ${POSTGRES_USER:-scribe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scribe}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-scribe} -d ${POSTGRES_DB:-scribe}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    # Bind to localhost only; the api service reaches it over the docker network.
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: fanoni-scribe-api:latest
+    container_name: fanoni-api
+    environment:
+      NODE_ENV:           production
+      PORT:               3001
+      DATABASE_URL:       postgres://${POSTGRES_USER:-scribe}:${POSTGRES_PASSWORD:-scribe}@postgres:5432/${POSTGRES_DB:-scribe}
+      JWT_ACCESS_SECRET:  ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_ACCESS_TTL:     ${JWT_ACCESS_TTL:-15m}
+      JWT_REFRESH_TTL:    ${JWT_REFRESH_TTL:-14d}
+      FRONTEND_ORIGIN:    ${FRONTEND_ORIGIN:-http://localhost:8088}
+      STORAGE_DRIVER:     ${STORAGE_DRIVER:-local}
+      STORAGE_PATH:       /data/audio
+      GCS_BUCKET:         ${GCS_BUCKET:-}
+      GOOGLE_AI_API_KEY:    ${GOOGLE_AI_API_KEY:-}
+      GOOGLE_GENAI_VERTEX:  ${GOOGLE_GENAI_VERTEX:-false}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-us-central1}
+      # Google Auth Library reads this path when Vertex/Healthcare API calls happen.
+      # The host's ADC file is mounted (read-only) at this exact path below.
+      GOOGLE_APPLICATION_CREDENTIALS: /home/app/.config/gcloud/application_default_credentials.json
+      GCP_FHIR_DATASET:     ${GCP_FHIR_DATASET:-}
+      GCP_FHIR_STORE:       ${GCP_FHIR_STORE:-}
+      FHIR_BACKEND:         ${FHIR_BACKEND:-postgres}
+      GEMINI_PRO_MODEL:     ${GEMINI_PRO_MODEL:-gemini-2.5-pro}
+      GEMINI_FLASH_MODEL:   ${GEMINI_FLASH_MODEL:-gemini-2.5-flash}
+      ICD10_PROVIDER:       ${ICD10_PROVIDER:-gemini}
+      ANTHROPIC_API_KEY:    ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL:      ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
+      REDIS_URL:            ${REDIS_URL:-redis://redis:6379}
+      WORKER_CONCURRENCY:   ${WORKER_CONCURRENCY:-2}
+      BCRYPT_ROUNDS:      ${BCRYPT_ROUNDS:-12}
+      MAX_AUDIO_MB:       ${MAX_AUDIO_MB:-200}
+      ALLOW_DEV_SIGNUP:   ${ALLOW_DEV_SIGNUP:-0}
+    volumes:
+      - audio_data:/data/audio
+      # Mount the host's gcloud ADC into the container at the well-known path so
+      # the Google Auth Library picks it up automatically. Read-only.
+      - "${HOME}/.config/gcloud/application_default_credentials.json:/home/app/.config/gcloud/application_default_credentials.json:ro"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>r.ok?process.exit(0):process.exit(1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    # Same image as the api — different entry point. We deploy them in
+    # different containers so workers scale independently.
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: fanoni-scribe-api:latest
+    container_name: fanoni-worker
+    command: ["node", "dist/worker.js"]
+    environment:
+      NODE_ENV:           production
+      DATABASE_URL:       postgres://${POSTGRES_USER:-scribe}:${POSTGRES_PASSWORD:-scribe}@postgres:5432/${POSTGRES_DB:-scribe}
+      REDIS_URL:          ${REDIS_URL:-redis://redis:6379}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      # JWT secrets unused in worker but required by env schema
+      JWT_ACCESS_SECRET:  ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      FRONTEND_ORIGIN:    ${FRONTEND_ORIGIN:-http://localhost:8088}
+      # Same storage + LLM + FHIR config the api uses
+      STORAGE_DRIVER:     ${STORAGE_DRIVER:-local}
+      STORAGE_PATH:       /data/audio
+      GCS_BUCKET:         ${GCS_BUCKET:-}
+      GOOGLE_AI_API_KEY:    ${GOOGLE_AI_API_KEY:-}
+      GOOGLE_GENAI_VERTEX:  ${GOOGLE_GENAI_VERTEX:-false}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-us-central1}
+      GOOGLE_APPLICATION_CREDENTIALS: /home/app/.config/gcloud/application_default_credentials.json
+      GEMINI_PRO_MODEL:     ${GEMINI_PRO_MODEL:-gemini-2.5-pro}
+      GEMINI_FLASH_MODEL:   ${GEMINI_FLASH_MODEL:-gemini-2.5-flash}
+      ICD10_PROVIDER:       ${ICD10_PROVIDER:-gemini}
+      ANTHROPIC_API_KEY:    ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL:      ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
+      GCP_FHIR_DATASET:     ${GCP_FHIR_DATASET:-}
+      GCP_FHIR_STORE:       ${GCP_FHIR_STORE:-}
+      FHIR_BACKEND:         ${FHIR_BACKEND:-postgres}
+    volumes:
+      - audio_data:/data/audio
+      - "${HOME}/.config/gcloud/application_default_credentials.json:/home/app/.config/gcloud/application_default_credentials.json:ro"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  scribe:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fanoni-scribe:latest
+    container_name: fanoni-scribe
+    ports:
+      - "8088:8080"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  postgres_data:
+  audio_data:
+  redis_data:

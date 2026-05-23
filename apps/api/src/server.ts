@@ -1,0 +1,143 @@
+/* Express app factory. */
+import express from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import { env } from './env.js';
+import { healthcheck } from './db.js';
+import { errorHandler } from './middleware/error.js';
+import { authRouter } from './routes/auth.js';
+import { patientsRouter } from './routes/patients.js';
+import { visitsRouter } from './routes/visits.js';
+import { visitParticipantsRouter } from './routes/visit-participants.js';
+import { audioRouter } from './routes/audio.js';
+import { teamRouter } from './routes/team.js';
+import { tenantRouter } from './routes/tenant.js';
+import { auditRouter } from './routes/audit.js';
+import { clinicalRouter } from './routes/clinical.js';
+import { consentsRouter } from './routes/consents.js';
+import { log } from './log.js';
+
+export function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1); // behind nginx
+
+  const allowedOrigins = new Set(env.FRONTEND_ORIGIN);
+  app.use(cors({
+    origin: (origin, cb) => {
+      // Allow same-origin / curl (no Origin header) + any whitelisted origin.
+      if (!origin || allowedOrigins.has(origin)) return cb(null, true);
+      cb(new Error(`Origin ${origin} not allowed`));
+    },
+    credentials: true,
+  }));
+  app.use(cookieParser());
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false }));
+
+  // Tight rate limit on auth endpoints — login is the highest-value attack surface.
+  app.use('/api/auth/login', rateLimit({
+    windowMs: 60_000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'rate-limited', message: 'Too many attempts. Try again in a minute.' },
+  }));
+
+  // Looser overall limit.
+  app.use('/api', rateLimit({
+    windowMs: 60_000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'rate-limited', message: 'Rate limit exceeded.' },
+  }));
+
+  // Request log line per request (stdout only — no PHI in URLs).
+  app.use((req, res, next) => {
+    const start = Date.now();
+    res.on('finish', () => {
+      log.info('http', {
+        m: req.method, p: req.path, s: res.statusCode, ms: Date.now() - start,
+      });
+    });
+    next();
+  });
+
+  // Health endpoints.
+  app.get('/api/health/fhir-store', async (_req, res) => {
+    try {
+      const { ping } = await import('./services/fhir-store.js');
+      const result = await ping();
+      res.status(result.ok ? 200 : 503).json({
+        backend: env.FHIR_BACKEND,
+        project: env.GOOGLE_CLOUD_PROJECT,
+        dataset: env.GCP_FHIR_DATASET,
+        store:   env.GCP_FHIR_STORE,
+        ...result,
+      });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/health', async (_req, res) => {
+    const db = await healthcheck();
+    res.status(db ? 200 : 503).json({
+      ok: db,
+      db,
+      pipeline: {
+        // Step 1+2 — Gemini Pro (transcribe + structured extract)
+        gemini: {
+          configured: !!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX,
+          mode:       env.GOOGLE_GENAI_VERTEX ? 'vertex-ai' : 'public-api',
+          baaEligible: env.GOOGLE_GENAI_VERTEX,
+          proModel:   env.GEMINI_PRO_MODEL,
+          flashModel: env.GEMINI_FLASH_MODEL,
+        },
+        // Step 3 — ICD-10 + E/M reasoning
+        icd10: {
+          provider: env.ICD10_PROVIDER,
+          configured: env.ICD10_PROVIDER === 'gemini'
+            ? (!!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX)
+            : !!env.ANTHROPIC_API_KEY,
+          model: env.ICD10_PROVIDER === 'gemini' ? env.GEMINI_FLASH_MODEL : env.ANTHROPIC_MODEL,
+        },
+        // FHIR Store mirror — written alongside Postgres when enabled.
+        fhirStore: {
+          backend: env.FHIR_BACKEND,
+          configured: !!env.GCP_FHIR_DATASET && !!env.GCP_FHIR_STORE && !!env.GOOGLE_CLOUD_PROJECT,
+          project: env.GOOGLE_CLOUD_PROJECT,
+          dataset: env.GCP_FHIR_DATASET,
+          store: env.GCP_FHIR_STORE,
+        },
+      },
+      // Legacy shape — kept so the existing Admin tab keeps rendering.
+      llm: {
+        provider: 'gemini',
+        configured: !!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX,
+        proModel:   env.GEMINI_PRO_MODEL,
+        flashModel: env.GEMINI_FLASH_MODEL,
+      },
+      version: process.env.APP_VERSION ?? 'dev',
+    });
+  });
+
+  // Routes.
+  app.use('/api/auth',     authRouter);
+  app.use('/api/patients', patientsRouter);
+  app.use('/api/visits',   visitsRouter);
+  app.use('/api/visits',   visitParticipantsRouter); // /api/visits/:visitId/participants
+  app.use('/api/visits',   audioRouter);    // /api/visits/:id/audio + /transcribe
+  app.use('/api/team',     teamRouter);
+  app.use('/api/tenant',   tenantRouter);
+  app.use('/api/audit',    auditRouter);
+  // Clinical resource endpoints — /api/patients/:id/* and /api/visits/:id/clinical
+  app.use('/api',          clinicalRouter);
+  // Tier 3.13 — /api/visits/:id/consents + /api/patients/:id/consents
+  app.use('/api',          consentsRouter);
+
+  app.use(errorHandler);
+  return app;
+}

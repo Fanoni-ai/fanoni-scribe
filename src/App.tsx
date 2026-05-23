@@ -1,20 +1,116 @@
-import './tokens.css';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { Hub } from './pages/Hub';
-import { MobilePage } from './pages/MobilePage';
-import { WebPage } from './pages/WebPage';
-import { RecordingPage } from './pages/RecordingPage';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { ThemeToggle } from './components/ThemeToggle';
+import { WebShell } from './components/WebShell';
+import { RequireAuth } from './components/RequireAuth';
+
+import { SplashPage } from './pages/mobile/SplashPage';
+import { LoginPage } from './pages/mobile/LoginPage';
+import { WorklistPage } from './pages/mobile/WorklistPage';
+import { BriefingPage } from './pages/mobile/BriefingPage';
+import { RecordingPage } from './pages/mobile/RecordingPage';
+import { ReviewPage } from './pages/mobile/ReviewPage';
+import { ConsentPage } from './pages/mobile/ConsentPage';
+import { HistoryPage } from './pages/mobile/HistoryPage';
+
+import { DashboardPage } from './pages/web/DashboardPage';
+import { VisitsPage } from './pages/web/VisitsPage';
+import { VisitDetailPage } from './pages/web/VisitDetailPage';
+import { VisitSetupPage } from './pages/web/VisitSetupPage';
+import { PatientsPage } from './pages/web/PatientsPage';
+import { PatientDetailPage } from './pages/web/PatientDetailPage';
+import { TeamPage } from './pages/web/TeamPage';
+import { AdminPage } from './pages/web/AdminPage';
+import { AuditLogPage } from './pages/web/AuditLogPage';
+import { AnalyticsPage } from './pages/web/AnalyticsPage';
+
+/* Route topology (Phase 1 of shell unification):
+ *
+ *   Public:
+ *     /         splash
+ *     /login    login form
+ *
+ *   Authenticated, inside the responsive WebShell (sidebar + main):
+ *     /web                         dashboard
+ *     /web/visits                  visit list (desktop view)
+ *     /web/visits/:id              visit detail / review
+ *     /web/visits/:id/consent      patient consent screen
+ *     /web/visits/:id/record       recording screen (mic + live preview)
+ *     /web/visits/:id/review       review + sign (same page as detail)
+ *     /web/patients                patient list
+ *     /web/patients/:id            patient detail (with "Start visit" CTA)
+ *     /web/patients/:id/start      briefing → creates visit → redirects to /web/visits/:id/consent
+ *     /web/team, /web/analytics, /web/admin, /web/audit, /web/history
+ *
+ *   Legacy mobile-only routes (preserved for any bookmarked PWA URLs;
+ *   redirect into the unified /web/* shell). The user no longer "falls out"
+ *   of the desktop chrome into a mobile shell.
+ *     /worklist                 → /web
+ *     /history                  → /web/history
+ *     /patient/:patientId       → /web/patients/:patientId/start
+ *     /visit/:id/consent        → /web/visits/:id/consent
+ *     /visit/:id/record         → /web/visits/:id/record
+ *     /visit/:id/review         → /web/visits/:id/review
+ */
 
 export function App() {
   return (
-    <BrowserRouter>
+    <>
+      <ThemeToggle />
       <Routes>
-        <Route path="/" element={<Hub />} />
-        <Route path="/mobile" element={<MobilePage />} />
-        <Route path="/web" element={<WebPage />} />
-        <Route path="/recording" element={<RecordingPage />} />
-        <Route path="/design-system" element={<Hub />} />
+        {/* Public */}
+        <Route path="/" element={<SplashPage />} />
+        <Route path="/login" element={<LoginPage />} />
+
+        {/* Web portal — single responsive shell that adapts at <1024px. */}
+        <Route path="/web" element={<RequireAuth><WebShell /></RequireAuth>}>
+          <Route index                          element={<DashboardPage />} />
+          <Route path="visits"                  element={<VisitsPage />} />
+          <Route path="visits/:id"              element={<VisitDetailPage />} />
+          <Route path="visits/:id/setup"        element={<VisitSetupPage />} />
+          <Route path="visits/:id/consent"      element={<ConsentPage />} />
+          <Route path="visits/:id/record"       element={<RecordingPage />} />
+          <Route path="visits/:id/review"       element={<ReviewPage />} />
+          <Route path="patients"                element={<PatientsPage />} />
+          <Route path="patients/:id"            element={<PatientDetailPage />} />
+          <Route path="patients/:patientId/start" element={<BriefingPage />} />
+          <Route path="team"                    element={<TeamPage />} />
+          <Route path="analytics"               element={<AnalyticsPage />} />
+          <Route path="admin"                   element={<AdminPage />} />
+          <Route path="audit"                   element={<AuditLogPage />} />
+          <Route path="history"                 element={<HistoryPage />} />
+          <Route path="today"                   element={<WorklistPage />} />
+        </Route>
+
+        {/* Legacy redirects — anything from the old mobile-only route tree
+         * lands at its /web equivalent so refresh/back/bookmarks keep working. */}
+        <Route path="/worklist"                  element={<Navigate to="/web/today" replace />} />
+        <Route path="/history"                   element={<Navigate to="/web/history" replace />} />
+        <Route path="/profile"                   element={<Navigate to="/web" replace />} />
+        <Route path="/settings"                  element={<Navigate to="/web/admin" replace />} />
+        <Route path="/patient/:patientId"        element={<LegacyToStart />} />
+        <Route path="/visit/:id/consent"         element={<LegacyVisit kind="consent" />} />
+        <Route path="/visit/:id/record"          element={<LegacyVisit kind="record" />} />
+        <Route path="/visit/:id/review"          element={<LegacyVisit kind="review" />} />
+        <Route path="/visit/:patientId/briefing" element={<LegacyToStart />} />
+        <Route path="/visit/new"                 element={<Navigate to="/web/patients" replace />} />
+        <Route path="/visit/:id/sign"            element={<LegacyVisit kind="review" />} />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
+}
+
+/* Redirect a legacy /patient/:patientId → /web/patients/:patientId/start. */
+function LegacyToStart() {
+  const { patientId } = useParams<{ patientId: string }>();
+  if (!patientId) return <Navigate to="/web/patients" replace />;
+  return <Navigate to={`/web/patients/${patientId}/start`} replace />;
+}
+
+/* Redirect a legacy /visit/:id/<kind> → /web/visits/:id/<kind>. */
+function LegacyVisit({ kind }: { kind: 'consent' | 'record' | 'review' }) {
+  const { id } = useParams<{ id: string }>();
+  if (!id) return <Navigate to="/web/visits" replace />;
+  return <Navigate to={`/web/visits/${id}/${kind}`} replace />;
 }

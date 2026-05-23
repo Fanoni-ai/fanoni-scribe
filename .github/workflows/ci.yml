@@ -1,0 +1,293 @@
+# CI — runs on every PR + push to main.
+#
+# Path-gated: each job's `if:` checks the `changes` job outputs so a
+# README-only PR doesn't spin up Docker, and an apps/api change doesn't
+# rebuild the frontend bundle. The `gate` summary job collects every leaf
+# result so branch protection only needs to require ONE check.
+#
+# What runs when (set by paths-filter):
+#   docs-only       → only the `gate` job. Everything else skips.
+#   frontend change → frontend typecheck + unit + (if user-facing) playwright
+#   api change      → api typecheck + unit + build
+#   migration change→ api unit/typecheck only (schema migration smoke test
+#                     runs as part of the staging deploy, not on every PR)
+#   Dockerfile/docker change → docker build job runs
+#   workflow change → everything runs (safety net)
+#
+# Security: this workflow does NOT reference any user-controllable
+# github.event.* fields (issue/PR titles, commit messages, branch names)
+# inside `run:` blocks.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Cancel an in-flight run when a new commit lands on the same PR.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      frontend:    ${{ steps.filter.outputs.frontend }}
+      api:         ${{ steps.filter.outputs.api }}
+      migrations:  ${{ steps.filter.outputs.migrations }}
+      docker:      ${{ steps.filter.outputs.docker }}
+      e2e:         ${{ steps.filter.outputs.e2e }}
+      workflows:   ${{ steps.filter.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            frontend:
+              - 'src/**'
+              - 'public/**'
+              - 'index.html'
+              - 'vite.config.ts'
+              - 'tsconfig.json'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'Dockerfile'
+              - 'docker/**'
+            api:
+              - 'apps/api/**'
+            migrations:
+              - 'apps/api/src/db/migrations/**'
+            docker:
+              - 'Dockerfile'
+              - 'docker/**'
+              - 'apps/api/Dockerfile'
+              - 'docker-compose.yml'
+            e2e:
+              - 'e2e/**'
+              - 'playwright.config.ts'
+            workflows:
+              - '.github/workflows/**'
+
+  frontend:
+    name: Frontend · typecheck + unit + build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install deps
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (Vitest)
+        run: npm test
+
+      - name: Build (Vite)
+        run: npm run build
+
+      - name: Upload bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist/
+          retention-days: 7
+
+  api:
+    name: API · typecheck + unit + build
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+
+      - name: Install deps
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (Vitest)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  docker:
+    name: Docker · build images
+    needs: [changes, frontend, api]
+    if: |
+      always() &&
+      (needs.changes.outputs.docker == 'true' ||
+       needs.changes.outputs.frontend == 'true' ||
+       needs.changes.outputs.api == 'true' ||
+       needs.changes.outputs.workflows == 'true') &&
+      (needs.frontend.result == 'success' || needs.frontend.result == 'skipped') &&
+      (needs.api.result == 'success' || needs.api.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build api image
+        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.workflows == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./apps/api
+          push: false
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build scribe image
+        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.workflows == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          cache-from: type=gha,scope=scribe
+          cache-to: type=gha,scope=scribe,mode=max
+
+  playwright:
+    name: Playwright · smoke E2E
+    needs: [changes, frontend, api]
+    # E2E only runs when something user-facing actually changed. Pure backend
+    # refactor → skipped. Doc change → skipped. Test-file edit → runs.
+    if: |
+      always() &&
+      (needs.changes.outputs.frontend == 'true' ||
+       needs.changes.outputs.api == 'true' ||
+       needs.changes.outputs.e2e == 'true' ||
+       needs.changes.outputs.docker == 'true' ||
+       needs.changes.outputs.workflows == 'true') &&
+      (needs.frontend.result == 'success' || needs.frontend.result == 'skipped') &&
+      (needs.api.result == 'success' || needs.api.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install root deps
+        run: npm ci --no-audit --no-fund
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browsers
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npm run e2e:install
+
+      # Seed .env with synthetic JWT secrets so docker-compose can boot.
+      # Vertex AI / Healthcare API stay disabled — the suite never exercises
+      # them, see e2e/helpers.ts.
+      - name: Bootstrap .env for compose
+        run: |
+          {
+            echo "POSTGRES_DB=scribe"
+            echo "POSTGRES_USER=scribe"
+            echo "POSTGRES_PASSWORD=ci-postgres-$(openssl rand -hex 8)"
+            echo "JWT_ACCESS_SECRET=$(openssl rand -base64 48)"
+            echo "JWT_REFRESH_SECRET=$(openssl rand -base64 48)"
+            echo "FRONTEND_ORIGIN=http://localhost:8088"
+            echo "ALLOW_DEV_SIGNUP=1"
+          } > .env
+
+      - name: Boot stack
+        run: docker compose up -d --wait
+
+      - name: Run migrations
+        run: docker compose exec -T api node dist/db/migrate.js
+
+      - name: Seed owner + tenant
+        id: seed
+        run: |
+          OUT=$(docker compose exec -T api node dist/db/seed.js 2>&1 || true)
+          echo "$OUT"
+          # Seed script prints "OWNER_PASSWORD=..." on first run.
+          PW=$(echo "$OUT" | grep -oE 'OWNER_PASSWORD=[^ ]+' | head -1 | cut -d= -f2 || true)
+          echo "owner_password=${PW:-change-me-in-prod}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Playwright
+        env:
+          OWNER_EMAIL: admin@fanoni.local
+          OWNER_PASSWORD: ${{ steps.seed.outputs.owner_password }}
+          E2E_BASE_URL: http://localhost:8088
+        run: npm run e2e
+
+      - name: Capture stack logs on failure
+        if: failure()
+        run: |
+          mkdir -p e2e/.artifacts
+          docker compose logs --no-color --tail=200 > e2e/.artifacts/compose.log
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/.report/
+            e2e/.artifacts/
+          retention-days: 7
+
+  gate:
+    name: CI gate
+    # Single required check for branch protection. Goes green only if every
+    # leaf job that ran also went green (skipped is fine — that's the point
+    # of path-gating). Docs-only PR → all leaves skip → gate succeeds.
+    needs: [changes, frontend, api, docker, playwright]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize
+        env:
+          R_FRONTEND:   ${{ needs.frontend.result }}
+          R_API:        ${{ needs.api.result }}
+          R_DOCKER:     ${{ needs.docker.result }}
+          R_PLAYWRIGHT: ${{ needs.playwright.result }}
+        run: |
+          set -e
+          echo "frontend=$R_FRONTEND  api=$R_API  docker=$R_DOCKER  playwright=$R_PLAYWRIGHT"
+          for r in "$R_FRONTEND" "$R_API" "$R_DOCKER" "$R_PLAYWRIGHT"; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "Gate fails — leaf job result: $r"; exit 1 ;;
+            esac
+          done
+          echo "All triggered jobs passed (or were correctly skipped)."
