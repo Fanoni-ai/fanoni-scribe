@@ -167,7 +167,7 @@ authRouter.post('/sso/ehr', async (req, res, next) => {
     );
     const user = rows[0];
     if (!user) {
-      throw new HttpError(401, 'unauthenticated', 'No scribe account for this practitioner');
+      throw new HttpError(401, 'unauthenticated', `No scribe account linked to ${email} — ask your admin to create one`);
     }
 
     // Issue tokens — identical flow to /login.
