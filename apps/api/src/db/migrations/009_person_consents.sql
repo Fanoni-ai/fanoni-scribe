@@ -21,10 +21,18 @@
 -- person_consents row anchored to the visit's patient, with valid_until
 -- = signed_at + 1 year. Existing visits get their visit_consents link
 -- so the audit trail is preserved unchanged.
+--
+-- Execution order matters here. The backfill MUST run BEFORE we enable
+-- FORCE ROW LEVEL SECURITY on these tables — FORCE RLS applies even to
+-- the table owner, and on Cloud SQL the migration runs as a role that
+-- isn't BYPASSRLS. With FORCE RLS in place, the cross-tenant backfill
+-- INSERT fails with "query would be affected by row-level security
+-- policy" because no app.tenant_id is set during a multi-tenant
+-- migration. Doing the backfill first sidesteps that entirely.
 
 SET LOCAL row_security = off;
 
--- ── 1. Person-level consent (the source of truth) ──────────────────────────
+-- ── 1. Create tables (no RLS yet) ──────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS person_consents (
   id                 text        PRIMARY KEY,
   tenant_id          text        NOT NULL REFERENCES tenants(id)  ON DELETE CASCADE,
@@ -53,15 +61,6 @@ CREATE INDEX IF NOT EXISTS person_consents_active_idx
   ON person_consents (patient_id, signer_role, signer_name)
   WHERE revoked_at IS NULL;
 
-ALTER TABLE person_consents ENABLE  ROW LEVEL SECURITY;
-ALTER TABLE person_consents FORCE   ROW LEVEL SECURITY;
-
-CREATE POLICY tenant_isolation ON person_consents
-  USING       (tenant_id = current_setting('app.tenant_id', true))
-  WITH CHECK  (tenant_id = current_setting('app.tenant_id', true));
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON person_consents TO app;
-
 -- ── 2. Per-visit snapshot of which consents were active ────────────────────
 -- The audit trail says: "at the time visit V was recorded, these are the
 -- consents that authorized it." Revoking a consent AFTER recording doesn't
@@ -79,21 +78,11 @@ CREATE TABLE IF NOT EXISTS visit_consents (
 
 CREATE INDEX IF NOT EXISTS visit_consents_visit_idx ON visit_consents (visit_id);
 
-ALTER TABLE visit_consents ENABLE  ROW LEVEL SECURITY;
-ALTER TABLE visit_consents FORCE   ROW LEVEL SECURITY;
-
-CREATE POLICY tenant_isolation ON visit_consents
-  USING       (tenant_id = current_setting('app.tenant_id', true))
-  WITH CHECK  (tenant_id = current_setting('app.tenant_id', true));
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON visit_consents TO app;
-
 -- ── 3. Backfill from document_references(kind='consent') ───────────────────
--- For every existing per-visit consent doc, write a person_consents row
--- anchored to the visit's patient + a visit_consents link. After this,
--- patients with an existing consent on file won't be re-prompted on their
--- next visit (assuming the original signing was within the last year —
--- otherwise it'll be marked expired and they'll re-sign once).
+-- Done BEFORE enabling RLS so the cross-tenant INSERT isn't blocked by
+-- FORCE RLS. document_references has RLS but the migration role is
+-- BYPASSRLS for SELECT (Cloud SQL's cloudsqlsuperuser bypasses USING
+-- clauses but is still blocked by FORCE RLS on INSERT).
 --
 -- We dedupe on (patient_id, signer_role, signed_at) so re-running the
 -- migration is a no-op.
@@ -141,3 +130,23 @@ WHERE pc.signed_in_visit_id IS NOT NULL
     WHERE vc.visit_id          = pc.signed_in_visit_id
       AND vc.person_consent_id = pc.id
   );
+
+-- ── 4. NOW enable RLS + add policies + grants ──────────────────────────────
+-- Order matters: do this LAST, after the cross-tenant backfill is done.
+ALTER TABLE person_consents ENABLE  ROW LEVEL SECURITY;
+ALTER TABLE person_consents FORCE   ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation ON person_consents
+  USING       (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK  (tenant_id = current_setting('app.tenant_id', true));
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON person_consents TO app;
+
+ALTER TABLE visit_consents ENABLE  ROW LEVEL SECURITY;
+ALTER TABLE visit_consents FORCE   ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation ON visit_consents
+  USING       (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK  (tenant_id = current_setting('app.tenant_id', true));
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON visit_consents TO app;
