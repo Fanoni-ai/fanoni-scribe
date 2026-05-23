@@ -47,6 +47,11 @@ permissions:
   contents: read
   id-token: write   # required for google-github-actions/auth WIF flow
 
+# Opt into Node 24 for JS actions. Node 20 deprecated, forced default June 2026.
+# https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
 jobs:
   changes:
     name: Detect changed paths

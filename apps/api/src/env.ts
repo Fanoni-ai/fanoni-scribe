@@ -66,6 +66,11 @@ const Env = z.object({
   REDIS_URL:           z.string().optional(),
   WORKER_CONCURRENCY:  z.coerce.number().int().min(1).max(32).default(2),
 
+  // Medplum FHIR base URL — used by the SSO endpoint to validate Medplum
+  // tokens via the OIDC /auth/userinfo call. Optional; if unset, /sso/medplum
+  // returns 503.
+  MEDPLUM_BASE_URL: z.string().url().optional(),
+
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
   MAX_AUDIO_MB:  z.coerce.number().int().positive().default(200),
 });

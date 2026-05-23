@@ -1,0 +1,151 @@
+# CLAUDE.md — Fanoni Scribe agent guide
+
+This file documents conventions, pre-push checks, and gotchas that have
+each bitten us at least once. Read it before touching anything.
+
+If you fix a real bug that took >30 minutes to find, **add it to the
+gotchas section below** so future-you doesn't repeat it.
+
+---
+
+## What this app is
+
+USA-first ambient AI scribe for clinics. Record a visit → 40 s pipeline →
+signed SOAP note → FHIR R4 in chart. HIPAA-shaped, multi-tenant, RLS-isolated.
+
+**Live**: https://scribe.fanoni.ai · **API health**: `/api/health`
+
+---
+
+## Pre-push checklist — RUN EVERY TIME
+
+Never push without this passing locally. CI failures = lost minutes you
+could have caught in seconds.
+
+```sh
+# 1. Typecheck both packages + e2e
+npm run typecheck
+(cd apps/api && npm run typecheck)
+npx tsc --noEmit -p e2e/tsconfig.json
+
+# 2. Unit tests
+npm test
+(cd apps/api && npm test)
+
+# 3. Stack up + Playwright (only when touching frontend / e2e / api)
+docker compose up -d --wait
+docker compose exec -T api node dist/db/migrate.js
+# Reset owner to a known password for the e2e:
+docker compose exec -T api node -e "import('bcrypt').then(async b => { const { Pool } = await import('pg'); const pool = new Pool({ connectionString: process.env.DATABASE_URL }); const hash = await b.default.hash('test-admin-001', 12); await pool.query('UPDATE users SET password_hash=\$1 WHERE email=\$2', [hash, 'admin@fanoni.local']); process.exit(0); })"
+OWNER_EMAIL=admin@fanoni.local OWNER_PASSWORD=test-admin-001 \
+  E2E_BASE_URL=http://localhost:8088 \
+  npx playwright test --reporter=line
+```
+
+**Rebuild the scribe image when you change frontend code.** The Docker
+image bakes the Vite bundle at build time — local `npm run dev` hot
+reload doesn't apply to the docker compose stack. After any change to
+`src/**` or `index.html`:
+
+```sh
+docker compose build scribe && docker compose up -d scribe
+```
+
+---
+
+## Architecture quick-ref
+
+```
+Browser ↔ scribe.fanoni.ai (Cloud LB · TLS) ↔ Cloud Run · scribe (nginx + React)
+                                              ↓ /api/* proxy via VPC connector
+                                              Cloud Run · api (internal-only)
+                                              ↓
+                                              Cloud SQL · Postgres 16 (private IP, RLS)
+                                              Memorystore · Redis 7 (BullMQ)
+                                              Cloud Run · worker (BullMQ poller)
+                                              GCS · audio bucket (30-day lifecycle)
+                                              Vertex AI · Gemini 2.5 Pro + Flash
+                                              Healthcare API · FHIR R4 store
+```
+
+- `src/` — Vite + React 18 + TS PWA frontend
+- `apps/api/` — Express + TS backend (api entry: `src/index.ts`, worker: `src/worker.ts`)
+- `apps/api/src/db/migrations/` — numbered SQL files; runner in `migrate.ts`
+- `e2e/` — Playwright suite
+- `deploy/scripts/` — gcloud bash scripts (`01-bootstrap.sh` … `15-…`)
+- `.github/workflows/` — `ci.yml` (path-gated) + `deploy.yml` (WIF)
+- `CLAUDE.md` — this file
+
+---
+
+## Gotchas — read these before changing the related code
+
+### 1. Frontend changes need a scribe image rebuild
+The docker-compose `scribe` service bakes Vite output at image build time.
+After editing `src/**`, you MUST `docker compose build scribe && docker compose up -d scribe` before e2e will see the change. Symptom: page.goto goes to `/` instead of your new route (old bundle's catch-all `<Route path="*" element={<Navigate to="/" replace />} />` matched).
+
+### 2. Migrations + Cloud SQL: backfill BEFORE FORCE RLS
+`SET LOCAL row_security = off` does NOT bypass `ALTER TABLE … FORCE ROW LEVEL SECURITY`. Per Postgres docs, FORCE RLS applies even to the table owner. Locally the Postgres user is BYPASSRLS by attribute (works either way), but Cloud SQL's migrate role isn't. **Order rule**: create table → backfill (cross-tenant data) → THEN `ENABLE + FORCE` RLS + policies. Migration 009 was rewritten for exactly this.
+
+### 3. Worker container needs its OWN healthcheck in docker-compose
+The worker inherits the api Dockerfile's `HEALTHCHECK ... /api/health`, but the worker only serves `/health` (singular). Without the override in docker-compose, `docker compose up --wait` fails. Don't remove the worker healthcheck override.
+
+### 4. WIF deploy: use access_token + docker/login-action
+`gcloud auth configure-docker` registers a credential-helper that does SA self-impersonation → needs `iam.serviceAccounts.getAccessToken` permission → 403 in CI. **Pattern**: set `token_format: access_token` on `google-github-actions/auth@v2`, feed `steps.auth.outputs.access_token` to `docker/login-action@v3`. See `deploy.yml`.
+
+### 5. Seed script prints `Password: <value>`, NOT `OWNER_PASSWORD=...`
+Don't grep for `OWNER_PASSWORD=`. Use `awk '/^[[:space:]]*Password:/ {print $NF; exit}'`. And **call `::add-mask::` before echoing the seed output** so the password doesn't end up in plaintext workflow logs.
+
+### 6. Playwright `request` fixture has a separate cookie jar
+`@playwright/test`'s built-in `request` fixture is NOT cookie-shared with `page`. If you need API access in a test that uses the page's session: `page.context().request`. The bare `request` fixture is for purely-API tests.
+
+### 7. ConsentPage retention number must come from tenant settings
+Never hardcode `30` in `{retention_days}` interpolation. The number that gets read aloud to the patient on the consent screen MUST match what the GCS bucket lifecycle actually does. Source of truth: `tenant.audioRetentionDays` (column added in migration 010). UI in Settings → Data retention is bounded by the bucket lifecycle floor.
+
+### 8. Documentation languages are USA-first
+`'en' | 'es' | 'zh' | 'vi' | 'tl' | 'ar' | 'fr' | 'patient'` — US Census top non-English languages. Migration 011 dropped `yo/ha/ig` (Nigerian). When adding a new language, update **all** of: `gemini.ts` (`LANGUAGE_NAMES` + `DocumentationLanguage` type), `pipeline.ts` cast, `routes/tenant.ts` schema + interface, `src/lib/api.ts` `DocumentationLanguage`, `src/pages/web/AdminPage.tsx` (`LANGUAGE_DISPLAY` + dropdown), `VisitSetupPage.tsx` interpreter `LANG_OPTIONS`, README + PRODUCTION_PLAN. Plus a migration to extend the CHECK constraint.
+
+### 9. Auth: `loginAsOwner` before `getAccessToken`
+The e2e helper `getAccessToken` does `/api/auth/refresh` using the page's existing session. If you call it BEFORE `loginAsOwner`, refresh fails 401 ("No refresh token"). Sequence: `loginAsOwner(page)` → `page.context().request` → `getAccessToken(page, ctxRequest)` → `createTestPatient(ctxRequest, token)`.
+
+### 10. Tests own their own data
+The seed script creates the tenant + owner. Nothing else. Specs that need patients must create them via the API. Use `createTestPatient(request, token)` from `e2e/helpers.ts`. **Never** rely on "the first patient in the list" — there isn't one on a fresh CI run.
+
+### 11. Node 24 opt-in is in `env:` at workflow level
+Both `ci.yml` and `deploy.yml` set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'` at top-level `env:`. Don't remove it — Node 20 is deprecated and the default flips June 2026. If a custom action breaks under Node 24, pin the action version (don't disable Node 24 globally).
+
+### 12. nginx upstream resolution gets stale after api restarts
+After rebuilding the api image + `docker compose up -d api`, scribe's nginx may keep resolving the OLD api container IP and return 404 on `/api/*`. Fix: `docker compose restart scribe`. Symptom: api responds 200 to direct `wget http://api:3001/api/health` from inside scribe container, but `curl http://localhost:8088/api/health` from host returns 404.
+
+### 13. CI/CD secrets bootstrap is a ONE-TIME setup
+`deploy/scripts/13-github-wif.sh` provisions the WIF pool + deployer SA + IAM bindings. Run it ONCE. Then paste the 4 printed Variables into GitHub Settings → Variables. Without these, `deploy.yml` fails on empty `workload_identity_provider`. Document in PR descriptions when this is a prerequisite.
+
+---
+
+## Workflow / commit hygiene
+
+- **One PR per logical change.** Don't pile unrelated fixes into one PR — makes bisecting impossible.
+- **Always run the full preflight (top of this file) before pushing.** Don't `git push` and let CI find what `npm test` would have found in 2 seconds.
+- **Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>** in every commit you author.
+- **No emojis in commit messages or code** unless the user explicitly asks for them. They explicitly asked NOT to use them.
+
+---
+
+## Useful one-liners
+
+```sh
+# Reset local owner password (after seed + when forgotten):
+docker compose exec -T api node -e "import('bcrypt').then(async b => { const { Pool } = await import('pg'); const pool = new Pool({ connectionString: process.env.DATABASE_URL }); const hash = await b.default.hash('test-admin-001', 12); await pool.query('UPDATE users SET password_hash=\$1 WHERE email=\$2', [hash, 'admin@fanoni.local']); process.exit(0); })"
+
+# Tail recent CI runs
+gh run list --limit 5
+
+# See why a run failed
+gh run view <id> --log-failed | tail -40
+
+# Re-trigger deploy with force=true (rebuilds all services)
+gh workflow run deploy.yml --ref main -f force=true
+
+# Trigger a manual migrate on prod
+gcloud run jobs execute fanoni-scribe-migrate --region=us-central1 --project=fanoni
+```

@@ -36,6 +36,12 @@ permissions:
   contents: read
   pull-requests: read
 
+# Opt into Node 24 for JS actions (checkout, setup-node, upload-artifact, etc.)
+# Node 20 is deprecated; forced default switches June 2026.
+# https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
 jobs:
   changes:
     name: Detect changed paths

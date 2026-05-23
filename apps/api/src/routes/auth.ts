@@ -22,6 +22,7 @@ import { writeAudit } from '../audit.js';
 import { newId } from '../lib/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
+import { env } from '../env.js';
 
 export const authRouter = Router();
 
@@ -104,6 +105,69 @@ authRouter.post('/login', async (req, res, next) => {
     // can re-derive sha256(secret) and check against token_hash on refresh.
     const cookieValue = `${refresh}.${refreshSecret}`;
     res.cookie(REFRESH_COOKIE, cookieValue, refreshCookieOpts(req));
+
+    await writeAudit({
+      tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
+      action: 'login.success', targetKind: 'user', targetId: user.id, targetLabel: user.email,
+      outcome: 'success', req,
+    });
+
+    res.json({
+      accessToken: access,
+      user: { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id },
+    });
+  } catch (err) { next(err); }
+});
+
+// SSO: exchange a valid Medplum JWT for a scribe access token.
+// The Medplum token is validated by calling the OIDC /auth/userinfo endpoint on
+// the Medplum server — no shared secret needed. The returned email is used to look
+// up a matching user in the scribe users table. If found, tokens are issued
+// identically to the /login route so the client gets the same { accessToken, user }
+// shape and an httpOnly refresh cookie.
+authRouter.post('/sso/medplum', async (req, res, next) => {
+  try {
+    if (!env.MEDPLUM_BASE_URL) {
+      throw new HttpError(503, 'not-configured', 'Medplum SSO is not configured on this server');
+    }
+    const { medplumToken } = z.object({ medplumToken: z.string().min(1) }).parse(req.body);
+
+    // Validate the Medplum JWT via the OIDC userinfo endpoint.
+    const uiRes = await fetch(`${env.MEDPLUM_BASE_URL}/auth/userinfo`, {
+      headers: { Authorization: `Bearer ${medplumToken}` },
+    });
+    if (!uiRes.ok) {
+      throw new HttpError(401, 'unauthenticated', 'Medplum token invalid or expired');
+    }
+    const userInfo = await uiRes.json() as { email?: string; sub?: string };
+    if (!userInfo.email) {
+      throw new HttpError(401, 'unauthenticated', 'Medplum token has no email claim');
+    }
+
+    // Map to a scribe user by email. users is NOT under RLS.
+    const { rows } = await query<Pick<UserRow, 'id' | 'tenant_id' | 'email' | 'name' | 'role'>>(
+      'SELECT id, tenant_id, email, name, role FROM users WHERE email = $1 LIMIT 1',
+      [userInfo.email],
+    );
+    const user = rows[0];
+    if (!user) {
+      throw new HttpError(401, 'unauthenticated', 'No scribe account for this practitioner');
+    }
+
+    // Issue tokens — identical flow to /login.
+    const refreshSecret = randomBytes(32).toString('base64url');
+    const jti = newId('rt');
+    await withTenant(user.tenant_id, async (client) => {
+      await client.query(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+        [jti, user.id, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
+      );
+    });
+
+    const access  = signAccess({ sub: user.id, tid: user.tenant_id, role: user.role as UserRow['role'], name: user.name });
+    const refresh = signRefresh({ sub: user.id, tid: user.tenant_id, jti });
+    res.cookie(REFRESH_COOKIE, `${refresh}.${refreshSecret}`, refreshCookieOpts(req));
 
     await writeAudit({
       tenantId: user.tenant_id, actorId: user.id, actorName: user.name,

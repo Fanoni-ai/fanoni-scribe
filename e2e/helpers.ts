@@ -8,17 +8,73 @@
  * (no creds in CI) or cost money. Instead we drive every flow up to "needs
  * audio" and assert the right screen + state. The full pipeline runs in
  * the staging Cloud Run deploy as a smoke check.
+ *
+ * Tests own their own data. The seed creates only the tenant + owner —
+ * patients/visits don't exist until a test creates them via the API.
+ * Helpers below give specs a one-call way to provision what they need.
  */
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 
 export const SEED_EMAIL    = process.env.OWNER_EMAIL    ?? 'admin@fanoni.local';
 export const SEED_PASSWORD = process.env.OWNER_PASSWORD ?? 'change-me-in-prod';
 
 export async function loginAsOwner(page: Page): Promise<void> {
   await page.goto('/login');
-  await page.getByLabel(/email/i).fill(SEED_EMAIL);
-  await page.getByLabel(/password/i).fill(SEED_PASSWORD);
+  await page.locator('#email').fill(SEED_EMAIL);
+  await page.locator('#password').fill(SEED_PASSWORD);
   await page.getByRole('button', { name: /sign in|log in/i }).click();
-  // Land on the desktop dashboard (or mobile worklist on small screens).
-  await page.waitForURL(/\/web(\/|$)|\/worklist/);
+  // After successful sign-in LoginPage navigates to /web (and the
+  // responsive shell may then push /web → /web/today on mobile widths).
+  // Wait for either landing — and surface a real error if we stay on
+  // /login because credentials were rejected.
+  await page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), { timeout: 15_000 });
+}
+
+/** Get an access token piggybacking on the page's existing session.
+ *
+ *  Playwright's APIRequestContext shares cookies with the BrowserContext
+ *  it was created from, so /api/auth/refresh works with the refresh
+ *  cookie the page received during loginAsOwner. Importantly, do NOT
+ *  call /api/auth/login here a second time — that issues a fresh
+ *  refresh-token cookie which rotates the page's session out of date,
+ *  triggering an unauthorized loop the next time the page makes an API
+ *  call. */
+export async function getAccessToken(_page: Page, request: APIRequestContext): Promise<string> {
+  const res = await request.post('/api/auth/refresh');
+  if (!res.ok()) {
+    throw new Error(`refresh failed (${res.status()}): ${await res.text()} — did you call loginAsOwner(page) first?`);
+  }
+  const body = (await res.json()) as { accessToken: string };
+  return body.accessToken;
+}
+
+interface ApiPatient {
+  id: string;
+  mrn: string;
+  name: string;
+}
+
+/** Create a fresh test patient via the API, return the id + name.
+ *  Each call uses a unique MRN so tests can run in parallel without
+ *  unique-constraint collisions. */
+export async function createTestPatient(
+  request: APIRequestContext,
+  token: string,
+  overrides: Partial<ApiPatient> = {},
+): Promise<ApiPatient> {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const body = {
+    mrn:  overrides.mrn  ?? `TEST-${suffix}`,
+    name: overrides.name ?? `Test Patient ${suffix}`,
+    dob:  '1985-06-15',
+    sex:  'F',
+  };
+  const res = await request.post('/api/patients', {
+    headers: { Authorization: `Bearer ${token}` },
+    data: body,
+  });
+  if (!res.ok()) {
+    throw new Error(`createTestPatient failed (${res.status()}): ${await res.text()}`);
+  }
+  return (await res.json()) as ApiPatient;
 }
