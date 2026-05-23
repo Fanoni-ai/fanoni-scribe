@@ -322,8 +322,9 @@ fanoni-scribe/
 | 1.6 Signed BAA with Google Cloud | 🟡 paperwork — your action |
 | 2.1/2.2 Cloud Run + Cloud SQL deployment | ✅ live |
 | 2.3 Cloud LB + custom domain + TLS | ✅ live — https://scribe.fanoni.ai (Google managed cert, valid through Aug 2026) |
-| 2.6 Cloud Monitoring alerts | 🔴 pending |
-| 2.7 GitHub Actions CI/CD with Workload Identity Federation | ✅ shipped — path-gated CI (`ci.yml`) skips full pipeline on doc-only PRs; deploy workflow (`deploy.yml`) only rebuilds + redeploys the Cloud Run services whose source changed; Vitest unit + Playwright smoke E2E; bootstrap via `deploy/scripts/13-github-wif.sh` |
+| 2.5 Audio + draft-transcript retention enforcement cron | 🔴 pending — UI shows the retention numbers; the cron that actually deletes hasn't been wired |
+| 2.6 Cloud Monitoring alerts (500-rate, p95, queue depth) | 🔴 pending |
+| 2.7 GitHub Actions CI/CD with Workload Identity Federation | ✅ shipped — path-gated CI (doc-only PR → instant green), Node 24-native actions, Vitest + Playwright, WIF auth, bootstrap via `deploy/scripts/13-github-wif.sh` |
 | 3.1 Hallucination eval harness | 🔴 |
 | 3.2 Red-flag detection (chest pain / SI / focal weakness) | 🔴 |
 | 3.3 Allergy ↔ prescription conflict (RxNav) | 🔴 |
@@ -331,9 +332,21 @@ fanoni-scribe/
 | 3.5 Note revision history (versioned PATCH) | 🔴 |
 | 3.6 Co-signing for residents | 🔴 |
 | 3.7 Right-to-be-forgotten | 🔴 |
+| 3.8 Multi-role diarization (legal guardian / interpreter / nurse / family / other-provider) | ✅ shipped — see `docs/UI_UX_GUIDE.md` |
+| 3.13 Per-participant annual consent | ✅ shipped — sign once, valid 365 days, revocable |
 | 3.x **Citations (transcript-anchored claims)** | ✅ shipped early — unlocks eval harness scoring |
+| 4.x **Gap screens** (Patient edit, Team invite + role + deactivate, visible SSO button, Compare visit, real Analytics, Visits bulk-actions) | ✅ shipped (PR #5 + parallel work) — see `docs/DEEP_REVIEW_AND_DEPLOYMENT.md` |
+| 4.x Patients CSV import | 🔴 pending — first-day clinic onboarding needs it |
+| 4.x SMTP for transactional email (Forgot password + Team invite link) | 🔴 pending — both screens print a temp password as a stopgap |
+| 5.1 Capacitor wrap → iOS + Android via TestFlight + Play Internal | 🔴 planned — see `docs/MOBILE_APP_PLAN.md` (~3 weeks, week-by-week breakdown) |
 
-See [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) for the full plan.
+## Docs index
+
+- [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) — full tier-by-tier roadmap
+- [`docs/DEEP_REVIEW_AND_DEPLOYMENT.md`](docs/DEEP_REVIEW_AND_DEPLOYMENT.md) — screen + component + API + migration + CI/CD inventory + deployment plan
+- [`docs/UI_UX_GUIDE.md`](docs/UI_UX_GUIDE.md) — design tokens, screen state matrix, accessibility checklist, "when designing a new screen" 8-step process
+- [`docs/MOBILE_APP_PLAN.md`](docs/MOBILE_APP_PLAN.md) — Capacitor strategy, week-by-week iOS + Android build plan, signing-ops playbook, costs
+- [`CLAUDE.md`](CLAUDE.md) — pre-push checklist + 14 documented gotchas every developer must read once
 
 ## License
 
