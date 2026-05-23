@@ -21,10 +21,12 @@ interface TenantRow {
   address: string | null;
   state_of_practice: string | null;
   consent_template: string | null;
+  audio_retention_days: number;
+  transcript_retention_days: number;
   created_at: string;
 }
 
-const TENANT_COLS = 'id, name, region, tz, documentation_language, address, state_of_practice, consent_template, created_at';
+const TENANT_COLS = 'id, name, region, tz, documentation_language, address, state_of_practice, consent_template, audio_retention_days, transcript_retention_days, created_at';
 
 function row2json(r: TenantRow) {
   return {
@@ -36,6 +38,8 @@ function row2json(r: TenantRow) {
     address: r.address,
     stateOfPractice: r.state_of_practice,
     consentTemplate: r.consent_template,
+    audioRetentionDays:      r.audio_retention_days,
+    transcriptRetentionDays: r.transcript_retention_days,
     createdAt: r.created_at,
   };
 }
@@ -53,13 +57,20 @@ tenantRouter.get('/', async (req, res, next) => {
 });
 
 const UpdateInput = z.object({
-  name:                  z.string().min(1).max(120).optional(),
-  region:                z.string().min(1).max(40).optional(),
-  timezone:              z.string().min(1).max(40).optional(),
-  documentationLanguage: z.enum(['en','fr','yo','ha','ig','patient']).optional(),
-  address:               z.string().max(500).nullable().optional(),
-  stateOfPractice:       z.string().max(80).nullable().optional(),
-  consentTemplate:       z.string().max(4000).nullable().optional(),
+  name:                    z.string().min(1).max(120).optional(),
+  region:                  z.string().min(1).max(40).optional(),
+  timezone:                z.string().min(1).max(40).optional(),
+  documentationLanguage:   z.enum(['en','fr','yo','ha','ig','patient']).optional(),
+  address:                 z.string().max(500).nullable().optional(),
+  stateOfPractice:         z.string().max(80).nullable().optional(),
+  consentTemplate:         z.string().max(4000).nullable().optional(),
+  // Bounded by the GCS bucket lifecycle floor (currently 30 days set by
+  // deploy/scripts/04b-gcs-bucket.sh). Raising past 30 here without also
+  // raising the bucket lifecycle means audio is still deleted at 30 even
+  // though the consent text quotes a higher number — i.e. the consent
+  // becomes a lie. The CHECK constraint in migration 010 caps at 365.
+  audioRetentionDays:      z.coerce.number().int().min(1).max(30).optional(),
+  transcriptRetentionDays: z.coerce.number().int().min(1).max(3650).optional(),
 });
 
 tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => {
@@ -75,6 +86,8 @@ tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => 
     if (body.address !== undefined)               push('address', body.address);
     if (body.stateOfPractice !== undefined)       push('state_of_practice', body.stateOfPractice);
     if (body.consentTemplate !== undefined)       push('consent_template', body.consentTemplate);
+    if (body.audioRetentionDays !== undefined)      push('audio_retention_days',      body.audioRetentionDays);
+    if (body.transcriptRetentionDays !== undefined) push('transcript_retention_days', body.transcriptRetentionDays);
 
     if (fields.length === 0) {
       // No-op update — just return current row.

@@ -295,29 +295,137 @@ const DEFAULT_CONSENT_TEMPLATE = `Dr. {provider} would like to use Fanoni Scribe
 • You can withdraw consent at any time — just say so or tap End.`;
 
 function ConsentTab() {
+  const { user } = useAuth();
   const { tenant, save, status } = useTenantSettings();
+
+  // Whatever the user is currently editing — local copy so we can render
+  // the live "as patient will see it" preview without round-tripping the
+  // server on every keystroke.
+  const stored = tenant?.consentTemplate ?? '';
+  const isUsingDefault = !tenant?.consentTemplate;
+  const [draft, setDraft] = useState(stored || DEFAULT_CONSENT_TEMPLATE);
+  // When tenant.consentTemplate changes after a save (or initial load),
+  // sync the editor.
+  useEffect(() => { setDraft(stored || DEFAULT_CONSENT_TEMPLATE); }, [stored]);
+
+  // Debounced save — 700ms after the last keystroke.
+  const t = useRef<number | null>(null);
+  function onChange(v: string) {
+    setDraft(v);
+    if (t.current) window.clearTimeout(t.current);
+    t.current = window.setTimeout(() => {
+      const isExactDefault = v === DEFAULT_CONSENT_TEMPLATE;
+      if (v === stored) return;
+      if (isExactDefault && isUsingDefault) return; // no-op
+      void save({ consentTemplate: isExactDefault ? null : v });
+    }, 700);
+  }
+  function flush() {
+    if (t.current) { window.clearTimeout(t.current); t.current = null; }
+    const isExactDefault = draft === DEFAULT_CONSENT_TEMPLATE;
+    if (draft === stored) return;
+    if (isExactDefault && isUsingDefault) return;
+    void save({ consentTemplate: isExactDefault ? null : draft });
+  }
+  function resetToDefault() {
+    setDraft(DEFAULT_CONSENT_TEMPLATE);
+    void save({ consentTemplate: null });
+  }
+
+  // Live preview — exactly what the patient sees on the consent screen.
+  // Substitute {provider} with the signed-in clinician's name and
+  // {retention_days} with the tenant's actual audio retention value.
+  const previewProvider = user?.name ?? 'Provider';
+  const previewRetention = tenant?.audioRetentionDays ?? 30;
+  const previewText = draft
+    .replaceAll('{provider}',        previewProvider)
+    .replaceAll('{retention_days}', String(previewRetention));
+
   return (
     <>
-      <Row
-        label="Consent template"
-        sub={
-          <>
-            Edit the words your patient sees on the consent screen. You can use{' '}
-            <code className="t-mono t-small">{'{provider}'}</code> and{' '}
-            <code className="t-mono t-small">{'{retention_days}'}</code>{' '}
-            — they are filled in per visit. Save happens automatically.
-          </>
-        }
-      >
-        <DebouncedField
-          multiline
-          rows={8}
-          value={tenant?.consentTemplate ?? DEFAULT_CONSENT_TEMPLATE}
-          onSave={(v) => save({ consentTemplate: v === DEFAULT_CONSENT_TEMPLATE ? null : v })}
-          placeholder={DEFAULT_CONSENT_TEMPLATE}
-        />
-        <span style={{ marginLeft: 12, fontSize: 12 }}>{status}</span>
-      </Row>
+      <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--hairline)' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+          <div>
+            <h6 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Consent template</h6>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--fg-3)', lineHeight: 1.5 }}>
+              Edit what the patient sees on the consent screen. Use{' '}
+              <code className="t-mono t-small">{'{provider}'}</code> and{' '}
+              <code className="t-mono t-small">{'{retention_days}'}</code>{' '}
+              — they fill in per visit. Auto-saves 700ms after you stop typing.
+              {' '}
+              <span style={{ color: isUsingDefault ? 'var(--fg-3)' : 'var(--brand-900)' }}>
+                {isUsingDefault ? 'Currently using built-in default.' : 'Currently using a custom template.'}
+              </span>
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 12 }}>{status}</span>
+            <button
+              className="btn btn-sm"
+              onClick={resetToDefault}
+              disabled={isUsingDefault && draft === DEFAULT_CONSENT_TEMPLATE}
+              title="Restore the built-in default consent text"
+            >Reset to default</button>
+          </div>
+        </div>
+
+        {/* Two-pane editor — full width on desktop, stacks on narrow viewports.
+            Left: textarea with real room. Right: live preview as the patient
+            sees it. */}
+        <div
+          style={{
+            marginTop: 14,
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+            gap: 16,
+          }}
+        >
+          <textarea
+            value={draft}
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={flush}
+            spellCheck
+            style={{
+              minHeight: 320,
+              width: '100%',
+              padding: 14,
+              background: 'var(--surface)',
+              border: '1px solid var(--border)',
+              borderRadius: 10,
+              color: 'var(--fg)',
+              fontFamily: 'inherit',
+              fontSize: 14,
+              lineHeight: 1.6,
+              resize: 'vertical',
+              outline: 'none',
+            }}
+            aria-label="Consent template editor"
+          />
+          <div
+            style={{
+              minHeight: 320,
+              padding: 16,
+              background: 'var(--surface-2)',
+              border: '1px solid var(--hairline)',
+              borderRadius: 10,
+            }}
+            aria-label="Live preview"
+          >
+            <div className="t-micro text-3" style={{ marginBottom: 8, letterSpacing: '.04em' }}>
+              AS PATIENT WILL SEE IT
+            </div>
+            <p style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 14, lineHeight: 1.6, color: 'var(--fg)' }}>
+              {previewText}
+            </p>
+            <div className="text-3 t-small" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--hairline)' }}>
+              Preview shows your name as the provider and the tenant's{' '}
+              <strong>{previewRetention}-day</strong> audio retention.
+              These substitute per visit on the live consent screen.
+            </div>
+          </div>
+        </div>
+      </div>
+
       <Row label="Default language" sub="The consent flow itself uses the tenant Documentation language.">
         <span className="wchip draft no-dot">
           {tenant?.documentationLanguage === 'en' ? 'English'
@@ -328,7 +436,7 @@ function ConsentTab() {
            : 'Match patient'}
         </span>
       </Row>
-      <Row label="Require signature" sub="Recording cannot start until the patient signs.">
+      <Row label="Require signature" sub="Recording cannot start until the patient signs. Once signed, the consent is valid for 1 year (Tier 3.13).">
         <span className="wchip signed">Always on</span>
       </Row>
     </>
@@ -336,19 +444,43 @@ function ConsentTab() {
 }
 
 function RetentionTab() {
+  const { tenant, save, status } = useTenantSettings();
   return (
     <>
-      <Row label="Audio retention" sub="How long recordings are stored before automatic deletion.">
-        <select defaultValue="30">
+      <Row
+        label="Audio retention"
+        sub={
+          <>
+            How long recordings are stored before automatic deletion. This
+            number is interpolated into the patient consent template as{' '}
+            <code className="t-mono t-small">{'{retention_days}'}</code>{' '}
+            — keep it accurate. Capped at 30 days by the GCS bucket
+            lifecycle (raise in <code className="t-mono t-small">deploy/scripts/04b-gcs-bucket.sh</code> first to unlock higher values).
+          </>
+        }
+      >
+        <select
+          value={tenant?.audioRetentionDays ?? 30}
+          onChange={(e) => void save({ audioRetentionDays: Number(e.target.value) })}
+        >
           <option value="7">7 days</option>
-          <option value="30">30 days</option>
-          <option value="90">90 days</option>
+          <option value="14">14 days</option>
+          <option value="30">30 days (default)</option>
         </select>
+        <span style={{ marginLeft: 12, fontSize: 12 }}>{status}</span>
       </Row>
-      <Row label="Transcript retention" sub="Signed notes are always retained per HIPAA. This applies to drafts only.">
-        <select defaultValue="90">
+      <Row
+        label="Transcript retention (drafts)"
+        sub="Signed notes are always retained per HIPAA (typically 7+ years). This setting only affects unsigned drafts."
+      >
+        <select
+          value={tenant?.transcriptRetentionDays ?? 90}
+          onChange={(e) => void save({ transcriptRetentionDays: Number(e.target.value) })}
+        >
           <option value="30">30 days</option>
-          <option value="90">90 days</option>
+          <option value="60">60 days</option>
+          <option value="90">90 days (default)</option>
+          <option value="180">180 days</option>
           <option value="365">365 days</option>
         </select>
       </Row>
