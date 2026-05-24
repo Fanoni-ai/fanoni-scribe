@@ -126,6 +126,12 @@ After rebuilding the api image + `docker compose up -d api`, scribe's nginx may 
 ### 13. CI/CD secrets bootstrap is a ONE-TIME setup
 `deploy/scripts/13-github-wif.sh` provisions the WIF pool + deployer SA + IAM bindings. Run it ONCE. Then paste the 4 printed Variables into GitHub Settings → Variables. Without these, `deploy.yml` fails on empty `workload_identity_provider`. Document in PR descriptions when this is a prerequisite.
 
+### 14. Email suppression list MUST be checked before every send
+`services/email/index.ts`'s `dispatch()` wrapper checks `email_suppressions` BEFORE calling the adapter, then logs + silently no-ops if the address is suppressed. Bypassing this wrapper (calling `LogDevAdapter.send()` / `SesAdapter.send()` directly) is a HIPAA-shaped foot-gun — re-emailing someone who complained gets us shut off by AWS reputation systems. Always use `sendXxxEmail(payload)`. If you add a new email template, add it via a `sendXxxEmail` function in `services/email/index.ts` that calls `dispatch()`. Never import adapters directly. Webhook at `/api/webhooks/ses` populates the suppression table from SES SNS bounce/complaint events — signature-validated via `sns-validator` and TopicArn-checked against `AWS_SNS_TOPIC_ARN`.
+
+### 15. Production refuses to boot with `EMAIL_ADAPTER=log`
+`env.ts` `process.exit(1)`s if `NODE_ENV=production` and `EMAIL_ADAPTER=log` (which is the default). Deploy must set `EMAIL_ADAPTER=ses` + `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from Secret Manager + `EMAIL_FROM` + `AWS_REGION` + `AWS_SES_CONFIG_SET` + `AWS_SNS_TOPIC_ARN`. `09-deploy-api.sh` already wires these. If you see `EMAIL_ADAPTER=log is REFUSED in production` in Cloud Run logs, the secret mount or env var didn't take — re-run `16-ses-secrets.sh` + `09-deploy-api.sh`.
+
 ---
 
 ## Workflow / commit hygiene

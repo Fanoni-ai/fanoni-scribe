@@ -17,6 +17,7 @@ import { auditRouter } from './routes/audit.js';
 import { clinicalRouter } from './routes/clinical.js';
 import { consentsRouter } from './routes/consents.js';
 import { telemedRouter } from './routes/telemed.js';
+import { webhooksRouter } from './routes/webhooks.js';
 import { log } from './log.js';
 
 export function createApp() {
@@ -141,12 +142,16 @@ export function createApp() {
   app.use('/api/team',     teamRouter);
   app.use('/api/tenant',   tenantRouter);
   app.use('/api/audit',    auditRouter);
+  // External webhooks (SNS bounce/complaint for SES, etc). Public, signature-verified.
+  // MOUNTED BEFORE the catch-all '/api' routers below — clinicalRouter applies
+  // requireAuth to anything entering it, which would 401 webhook requests.
+  app.use('/api/webhooks', webhooksRouter);
+  // Telehealth — Daily.co room creation
+  app.use('/api/telemed',  telemedRouter);
   // Clinical resource endpoints — /api/patients/:id/* and /api/visits/:id/clinical
   app.use('/api',          clinicalRouter);
   // Tier 3.13 — /api/visits/:id/consents + /api/patients/:id/consents
   app.use('/api',          consentsRouter);
-  // Telehealth — Daily.co room creation
-  app.use('/api/telemed',  telemedRouter);
 
   app.use(errorHandler);
   return app;
