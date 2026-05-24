@@ -16,8 +16,9 @@
  */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ApiError } from '../../lib/api';
+import { auth, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { isGoogleConfigured, signInWithGoogle } from '../../lib/google-oauth';
 
 export function SignupPage() {
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ export function SignupPage() {
   const [showPw,     setShowPw]     = useState(false);
   const [acceptedBaa, setAcceptedBaa] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Non-prod: when the API returns a devVerifyLink, surface it so we
   // don't need to scroll docker logs to find it.
@@ -38,9 +40,10 @@ export function SignupPage() {
   // If a previous session is restored on /signup, send the user home.
   useEffect(() => { if (user) navigate('/web', { replace: true }); }, [user, navigate]);
 
-  // The Google OAuth client id — when set, the "Continue with Google"
-  // button renders. PR 1c wires the actual click handler.
-  const googleClientId = (import.meta as unknown as { env?: { VITE_GOOGLE_OAUTH_CLIENT_ID?: string } }).env?.VITE_GOOGLE_OAUTH_CLIENT_ID ?? '';
+  // Google button is shown ALWAYS, with two behaviors:
+  //   • Configured (VITE_GOOGLE_OAUTH_CLIENT_ID set + backend status ok):
+  //     real Google popup → token → POST /signup/google
+  //   • Not configured: helpful error explaining what to set + where
 
   const passwordIsLongEnough = password.length >= 12;
   const emailLooksValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
@@ -51,6 +54,44 @@ export function SignupPage() {
     passwordIsLongEnough &&
     acceptedBaa &&
     !submitting;
+
+  async function onGoogleClick() {
+    setError(null);
+    if (!isGoogleConfigured()) {
+      setError(
+        'Google sign-in is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID + GOOGLE_OAUTH_CLIENT_ID — see README "Enabling Google sign-in".',
+      );
+      return;
+    }
+    if (!acceptedBaa) {
+      setError('Please accept the BAA + Privacy Policy first, then continue with Google.');
+      return;
+    }
+    if (clinicName.trim().length < 2) {
+      setError('Enter your clinic name first, then continue with Google.');
+      return;
+    }
+    setGoogleSubmitting(true);
+    try {
+      const googleIdToken = await signInWithGoogle();
+      const res = await auth.signupGoogle({
+        googleIdToken,
+        clinicName: clinicName.trim(),
+        acceptedBaa: true,
+      });
+      // signupGoogle bypasses AuthContext.signUp; sync user state.
+      // We re-use signUp wrapper for state but the API call already
+      // happened — just mirror the result into the auth context.
+      // Simpler: trigger tryRestore via navigate (RequireAuth re-mounts
+      // and refresh-cookie is set).
+      window.localStorage.setItem('fs-just-signed-up', res.tenant.id);
+      navigate('/web', { replace: true });
+    } catch (err) {
+      setGoogleSubmitting(false);
+      const msg = err instanceof ApiError ? err.message : (err as Error).message ?? 'Google sign-in failed.';
+      setError(msg);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -91,22 +132,23 @@ export function SignupPage() {
         <h1 className="auth-headline">Start a free trial.</h1>
         <p className="auth-subhead">14 days · no credit card · cancel anytime.</p>
 
-        {googleClientId && (
-          <>
-            <button
-              type="button"
-              className="auth-sso-button"
-              disabled
-              title="Google sign-in lands in PR 1c"
-            >
-              <span className="auth-sso-logo auth-sso-logo--google">G</span>
-              <span>Continue with Google</span>
-            </button>
-            <div className="auth-divider">
-              <span /><span className="auth-divider-text">OR USE EMAIL</span><span />
-            </div>
-          </>
+        <button
+          type="button"
+          className="auth-sso-button"
+          onClick={onGoogleClick}
+          disabled={googleSubmitting}
+        >
+          <span className="auth-sso-logo auth-sso-logo--google">G</span>
+          <span>{googleSubmitting ? 'Opening Google…' : 'Continue with Google'}</span>
+        </button>
+        {!isGoogleConfigured() && (
+          <p className="auth-field-hint" style={{ textAlign: 'center', marginTop: 4 }}>
+            Google sign-in needs setup. Set <code>VITE_GOOGLE_OAUTH_CLIENT_ID</code> — see README.
+          </p>
         )}
+        <div className="auth-divider">
+          <span /><span className="auth-divider-text">OR USE EMAIL</span><span />
+        </div>
 
         <form className="auth-form" onSubmit={onSubmit} noValidate>
           <div className="auth-field">

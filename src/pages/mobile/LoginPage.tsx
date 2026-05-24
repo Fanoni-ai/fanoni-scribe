@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
-import { ApiError } from '../../lib/api';
+import { auth, ApiError } from '../../lib/api';
+import { isGoogleConfigured, signInWithGoogle } from '../../lib/google-oauth';
 
 /* Everyone goes to /web — the responsive shell adapts to viewport width. */
 function destAfterLogin(): string {
@@ -17,6 +18,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,6 +42,32 @@ export function LoginPage() {
     }
   }
 
+  // PR 1c — Google sign-in. Reuses the same signInWithGoogle() helper
+  // as Signup. The backend route returns 404 when no Scribe account
+  // exists for the Google email — we redirect to /signup so the user
+  // can create a clinic instead of getting a generic error.
+  async function onGoogleClick() {
+    setError(null);
+    if (!isGoogleConfigured()) {
+      setError('Google sign-in is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID — see README.');
+      return;
+    }
+    setGoogleSubmitting(true);
+    try {
+      const googleIdToken = await signInWithGoogle();
+      await auth.ssoGoogle(googleIdToken);
+      navigate(destAfterLogin(), { replace: true });
+    } catch (err) {
+      setGoogleSubmitting(false);
+      if (err instanceof ApiError && err.status === 404) {
+        // No account → push them to signup. Friendly, not punitive.
+        navigate('/signup', { replace: false });
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : (err as Error).message ?? 'Google sign-in failed.');
+    }
+  }
+
   return (
     <div className="mobile-shell">
       <div className="login">
@@ -49,6 +77,29 @@ export function LoginPage() {
             <em>we'll write.</em>
           </h1>
           <p className="login__subtitle">Sign in to start a visit.</p>
+        </div>
+
+        <button
+          type="button"
+          className="auth-sso-button"
+          onClick={onGoogleClick}
+          disabled={googleSubmitting}
+          style={{ marginBottom: 'var(--s-3)' }}
+        >
+          <span className="auth-sso-logo auth-sso-logo--google">G</span>
+          <span>{googleSubmitting ? 'Opening Google…' : 'Continue with Google'}</span>
+        </button>
+        {!isGoogleConfigured() && (
+          <p style={{
+            textAlign: 'center', margin: '4px 0 var(--s-3)',
+            fontSize: 'var(--t-small)', color: 'var(--fg-3)',
+          }}>
+            Google sign-in needs setup — see README.
+          </p>
+        )}
+
+        <div className="auth-divider" style={{ margin: '16px 0' }}>
+          <span /><span className="auth-divider-text">OR USE EMAIL</span><span />
         </div>
 
         <form className="login__form" onSubmit={onSubmit} noValidate>

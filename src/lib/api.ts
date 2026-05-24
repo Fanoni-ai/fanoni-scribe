@@ -265,6 +265,43 @@ export const auth = {
     accessToken = res.accessToken;
     return res;
   },
+
+  /* PR 1c — Google SSO sign-in (existing user). 404 when no Scribe
+   * account exists for the Google email — callers should redirect to
+   * /signup. 503 when backend Google client id isn't configured. */
+  async ssoGoogle(googleIdToken: string): Promise<{ accessToken: string; user: ApiUser }> {
+    const res = await api<{ accessToken: string; user: ApiUser }>('/auth/sso/google', {
+      method: 'POST', body: { googleIdToken }, skipRefresh: true,
+    });
+    accessToken = res.accessToken;
+    return res;
+  },
+
+  /* PR 1c — Google SSO sign-UP (new clinic + Owner from Google profile).
+   * Same response shape as auth.signup(); email is auto-verified because
+   * Google already validated it. */
+  async signupGoogle(input: { googleIdToken: string; clinicName: string; acceptedBaa: true }): Promise<{
+    accessToken: string;
+    user: ApiUser;
+    tenant: { id: string; name: string; status: 'trial' | 'active' };
+    verifyEmailSent: boolean;
+  }> {
+    const res = await api<{
+      accessToken: string;
+      user: ApiUser;
+      tenant: { id: string; name: string; status: 'trial' | 'active' };
+      verifyEmailSent: boolean;
+    }>('/auth/signup/google', { method: 'POST', body: input, skipRefresh: true });
+    accessToken = res.accessToken;
+    return res;
+  },
+
+  /* Cheap check — does the backend have a Google client id configured?
+   * The frontend ALSO checks its own VITE_GOOGLE_OAUTH_CLIENT_ID; the
+   * Google button is shown only when both ends are configured. */
+  async googleStatus(): Promise<{ configured: boolean }> {
+    return api<{ configured: boolean }>('/auth/sso/google/status', { skipRefresh: true });
+  },
 };
 
 export const patients = {

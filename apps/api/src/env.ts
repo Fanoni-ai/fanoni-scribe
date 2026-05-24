@@ -80,6 +80,16 @@ const Env = z.object({
   // If unset, the endpoint returns 503 "not-configured".
   DAILY_API_KEY: z.string().optional(),
 
+  // PR 1c — Google OAuth client id. When unset, /api/auth/sso/google and
+  // /api/auth/signup/google return 503. The frontend reads its own
+  // VITE_GOOGLE_OAUTH_CLIENT_ID separately at build time; both must be
+  // set (to the SAME value) to enable the "Continue with Google" button.
+  // Empty-string handling mirrors EHR_FHIR_BASE_URL.
+  GOOGLE_OAUTH_CLIENT_ID: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(10).optional(),
+  ),
+
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
   MAX_AUDIO_MB:  z.coerce.number().int().positive().default(200),
 });
