@@ -23,6 +23,8 @@ import { newId } from '../lib/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { env } from '../env.js';
+import { syncFhirPatients } from '../services/fhir-patient-sync.js';
+import { log } from '../log.js';
 
 export const authRouter = Router();
 
@@ -70,7 +72,7 @@ authRouter.post('/login', async (req, res, next) => {
     );
     const user = rows[0];
 
-    if (!user || !(await verifyPassword(password, user.password_hash))) {
+    if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
       if (user) {
         await writeAudit({
           tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
@@ -119,67 +121,126 @@ authRouter.post('/login', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// SSO: exchange a valid Medplum JWT for a scribe access token.
-// The Medplum token is validated by calling the OIDC /auth/userinfo endpoint on
-// the Medplum server — no shared secret needed. The returned email is used to look
-// up a matching user in the scribe users table. If found, tokens are issued
-// identically to the /login route so the client gets the same { accessToken, user }
-// shape and an httpOnly refresh cookie.
+// SSO: exchange a Fanoni EHR JWT for a scribe session.
+//
+// Flow:
+//   1. Validate the EHR JWT via OIDC /oauth2/userinfo → sub (Practitioner ID)
+//   2. Read the Practitioner resource → email + display name
+//   3. Look up scribe user by email
+//   4. If not found: auto-provision a scribe tenant (keyed on fhir_project_id)
+//      and a Provider account — no admin pre-creation required
+//   5. Issue access token + refresh cookie (same shape as /login)
+//   6. Kick off a non-blocking FHIR patient sync so the clinician's patients
+//      appear immediately in the scribe patient list
+//
+// projectId (optional but recommended): the Fanoni EHR FHIR project ID.
+//   Used to scope the auto-created tenant so that clinicians from different
+//   workspaces never see each other's patients.
+// tenantName (optional): display name for the auto-created tenant.
+//   Falls back to the email domain when omitted.
 authRouter.post('/sso/ehr', async (req, res, next) => {
   try {
     if (!env.EHR_FHIR_BASE_URL) {
       throw new HttpError(503, 'not-configured', 'EHR SSO is not configured on this server');
     }
-    const { ehrToken } = z.object({ ehrToken: z.string().min(1) }).parse(req.body);
+    const { ehrToken, projectId, tenantName } = z.object({
+      ehrToken:   z.string().min(1),
+      projectId:  z.string().optional(),
+      tenantName: z.string().optional(),
+    }).parse(req.body);
 
-    // Validate the EHR session token via the OIDC userinfo endpoint.
-    // /oauth2/userinfo returns { sub } (Practitioner resource ID) — no email claim.
-    // We follow up with a FHIR read to get the practitioner's email from their telecom.
+    // 1. Validate EHR JWT via OIDC userinfo.
     const uiRes = await fetch(`${env.EHR_FHIR_BASE_URL}/oauth2/userinfo`, {
       headers: { Authorization: `Bearer ${ehrToken}` },
     });
-    if (!uiRes.ok) {
-      throw new HttpError(401, 'unauthenticated', 'EHR token invalid or expired');
-    }
+    if (!uiRes.ok) throw new HttpError(401, 'unauthenticated', 'EHR token invalid or expired');
     const userInfo = await uiRes.json() as { sub?: string };
-    if (!userInfo.sub) {
-      throw new HttpError(401, 'unauthenticated', 'EHR session returned no subject');
-    }
+    if (!userInfo.sub) throw new HttpError(401, 'unauthenticated', 'EHR session returned no subject');
 
-    // Fetch the Practitioner resource to get their email from telecom.
+    // 2. Read Practitioner to get email + name.
     const practRes = await fetch(`${env.EHR_FHIR_BASE_URL}/fhir/R4/Practitioner/${userInfo.sub}`, {
       headers: { Authorization: `Bearer ${ehrToken}` },
     });
-    if (!practRes.ok) {
-      throw new HttpError(401, 'unauthenticated', 'Could not read Practitioner resource');
-    }
-    interface Telecom { system: string; value: string }
-    const practitioner = await practRes.json() as { telecom?: Telecom[] };
-    const email = practitioner.telecom?.find((t) => t.system === 'email')?.value;
-    if (!email) {
-      throw new HttpError(401, 'unauthenticated', 'Practitioner has no email on record');
-    }
+    if (!practRes.ok) throw new HttpError(401, 'unauthenticated', 'Could not read Practitioner resource');
+    interface PractName  { use?: string; family?: string; given?: string[] }
+    interface PractTel   { system: string; value: string }
+    const pract = await practRes.json() as { telecom?: PractTel[]; name?: PractName[] };
+    const email = pract.telecom?.find((t) => t.system === 'email')?.value;
+    if (!email) throw new HttpError(401, 'unauthenticated', 'Practitioner has no email on record');
+    const practName = (() => {
+      const n = pract.name?.find((x) => x.use === 'official') ?? pract.name?.[0];
+      return [n?.given?.join(' '), n?.family].filter(Boolean).join(' ') || email;
+    })();
 
-    // Map to a scribe user by email. users is NOT under RLS.
+    // 3. Look up existing scribe user by email.
     const { rows } = await query<Pick<UserRow, 'id' | 'tenant_id' | 'email' | 'name' | 'role'>>(
       'SELECT id, tenant_id, email, name, role FROM users WHERE email = $1 LIMIT 1',
       [email],
     );
-    const user = rows[0];
+    let user = rows[0];
+
+    // 4. Auto-provision tenant + user on first login.
     if (!user) {
-      throw new HttpError(401, 'unauthenticated', `No scribe account linked to ${email} — ask your admin to create one`);
+      // Find or create a scribe tenant for this FHIR project.
+      let tenantId: string;
+      if (projectId) {
+        const { rows: tRows } = await query<{ id: string }>(
+          'SELECT id FROM tenants WHERE fhir_project_id = $1 LIMIT 1',
+          [projectId],
+        );
+        if (tRows[0]) {
+          tenantId = tRows[0].id;
+        } else {
+          tenantId = newId('tnt');
+          const tName = tenantName ?? email.split('@')[1] ?? 'Fanoni Clinic';
+          await query(
+            'INSERT INTO tenants (id, name, fhir_project_id) VALUES ($1,$2,$3)',
+            [tenantId, tName, projectId],
+          );
+          log.info('SSO: auto-created scribe tenant', { tenantId, tName, projectId });
+        }
+      } else {
+        // No projectId supplied — create an isolated tenant per email domain.
+        const domain = email.split('@')[1] ?? 'unknown';
+        const { rows: tRows } = await query<{ id: string }>(
+          `SELECT id FROM tenants WHERE name = $1 AND fhir_project_id IS NULL LIMIT 1`,
+          [domain],
+        );
+        if (tRows[0]) {
+          tenantId = tRows[0].id;
+        } else {
+          tenantId = newId('tnt');
+          await query('INSERT INTO tenants (id, name) VALUES ($1,$2)', [tenantId, tenantName ?? domain]);
+        }
+      }
+
+      // Create the Provider account (no password — SSO only).
+      const userId = newId('usr');
+      await query(
+        `INSERT INTO users (id, tenant_id, email, name, role, fhir_practitioner_id)
+         VALUES ($1,$2,$3,$4,'Provider',$5)`,
+        [userId, tenantId, email, practName, userInfo.sub],
+      );
+      log.info('SSO: auto-provisioned scribe user', { userId, email, tenantId });
+
+      const { rows: newRows } = await query<Pick<UserRow, 'id' | 'tenant_id' | 'email' | 'name' | 'role'>>(
+        'SELECT id, tenant_id, email, name, role FROM users WHERE id = $1',
+        [userId],
+      );
+      user = newRows[0];
     }
 
-    // Issue tokens — identical flow to /login.
+    // 5. Issue tokens — identical flow to /login.
     const refreshSecret = randomBytes(32).toString('base64url');
     const jti = newId('rt');
     await withTenant(user.tenant_id, async (client) => {
       await client.query(
         `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
-         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+         VALUES ($1,$2,$3,$4,$5, NOW() + INTERVAL '14 days')`,
         [jti, user.id, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
       );
     });
+    await query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
 
     const access  = signAccess({ sub: user.id, tid: user.tenant_id, role: user.role as UserRow['role'], name: user.name });
     const refresh = signRefresh({ sub: user.id, tid: user.tenant_id, jti });
@@ -189,6 +250,11 @@ authRouter.post('/sso/ehr', async (req, res, next) => {
       tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
       action: 'login.success', targetKind: 'user', targetId: user.id, targetLabel: user.email,
       outcome: 'success', req,
+    });
+
+    // 6. Non-blocking FHIR patient sync — populates the patient list immediately.
+    syncFhirPatients(user.tenant_id, ehrToken, env.EHR_FHIR_BASE_URL!).catch((err: unknown) => {
+      log.warn('FHIR patient sync failed', { err: (err as Error).message });
     });
 
     res.json({
