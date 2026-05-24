@@ -25,6 +25,7 @@ import { HttpError } from '../middleware/error.js';
 import { env } from '../env.js';
 import { syncFhirPatients } from '../services/fhir-patient-sync.js';
 import { sendWelcomeEmail } from '../services/email/index.js';
+import { verifyGoogleIdToken, isGoogleOauthConfigured } from '../services/google-oauth.js';
 import { log } from '../log.js';
 
 export const authRouter = Router();
@@ -291,6 +292,182 @@ authRouter.get('/verify-email', async (req, res, next) => {
     // Land on the dashboard with a success flag the SPA can read + toast.
     res.redirect(303, `${frontendBase}/web?verify=ok`);
   } catch (err) { next(err); }
+});
+
+// ────────────────────────────────────────────────────────────────────────
+// PR 1c — Google SSO (sign in + sign up via "Continue with Google").
+//
+// Two endpoints, same Google ID token, opposite intent:
+//   • POST /api/auth/sso/google      — sign in EXISTING user. Match by
+//                                       google_sub first (already bound),
+//                                       fall back to email. Returns 404 if
+//                                       no Scribe account exists for this
+//                                       Google email — frontend redirects
+//                                       to /signup with the email pre-filled.
+//   • POST /api/auth/signup/google   — create NEW tenant + Owner from a
+//                                       Google profile. clinicName is the
+//                                       only field the user has to type;
+//                                       email + name + google_sub come
+//                                       from the token.
+//
+// Both verify the token via services/google-oauth.ts. Both issue the same
+// session shape as /login (access token + refresh cookie). Audit events
+// distinguish 'auth.signin.google' vs 'auth.signup.google'.
+//
+// When GOOGLE_OAUTH_CLIENT_ID isn't configured, both return 503. The
+// SignupPage + LoginPage detect the 503 and show a helpful "needs setup"
+// message instead of a generic error.
+// ────────────────────────────────────────────────────────────────────────
+
+const SsoGoogleInput = z.object({
+  googleIdToken: z.string().min(20),
+});
+
+authRouter.post('/sso/google', async (req, res, next) => {
+  try {
+    const { googleIdToken } = SsoGoogleInput.parse(req.body);
+    const identity = await verifyGoogleIdToken(googleIdToken);
+
+    // Look up by google_sub first (bound previously), then fall back to
+    // email. Both are unique. If matched by email + sub is NULL, we bind
+    // the sub now for the next sign-in.
+    const { rows } = await query<UserRow & { google_sub: string | null; status: string }>(
+      `SELECT id, tenant_id, email, password_hash, name, role,
+              google_sub,
+              COALESCE(status, 'active') AS status
+         FROM users
+        WHERE google_sub = $1 OR email = $2
+        LIMIT 1`,
+      [identity.googleSub, identity.email],
+    );
+    const user = rows[0];
+
+    if (!user) {
+      // No account — frontend will offer Sign-up.
+      throw new HttpError(404, 'no-account',
+        `No Fanoni Scribe account for ${identity.email}. Create a clinic instead?`);
+    }
+    if (user.status === 'deactivated') {
+      throw new HttpError(401, 'unauthenticated', 'Invalid email or password');
+    }
+
+    // First-time Google sign-in for this email → bind the sub.
+    if (!user.google_sub) {
+      await query('UPDATE users SET google_sub = $1 WHERE id = $2',
+        [identity.googleSub, user.id]);
+    }
+
+    // Issue session — identical shape to /login.
+    const refreshSecret = randomBytes(32).toString('base64url');
+    const jti = newId('rt');
+    await withTenant(user.tenant_id, async (client) => {
+      await client.query(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+        [jti, user.id, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
+      );
+    });
+    await query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+
+    const access  = signAccess({ sub: user.id, tid: user.tenant_id, role: user.role, name: user.name });
+    const refresh = signRefresh({ sub: user.id, tid: user.tenant_id, jti });
+    res.cookie(REFRESH_COOKIE, `${refresh}.${refreshSecret}`, refreshCookieOpts(req));
+
+    await writeAudit({
+      tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
+      action: 'login.success', targetKind: 'user', targetId: user.id, targetLabel: user.email,
+      outcome: 'success', req, meta: { via: 'google' },
+    });
+
+    res.json({
+      accessToken: access,
+      user: { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id },
+    });
+  } catch (err) { next(err); }
+});
+
+const SignupGoogleInput = z.object({
+  googleIdToken: z.string().min(20),
+  clinicName:    z.string().trim().min(2).max(120),
+  acceptedBaa:   z.literal(true, { errorMap: () => ({ message: 'You must accept the BAA and Privacy Policy to continue' }) }),
+});
+
+authRouter.post('/signup/google', async (req, res, next) => {
+  try {
+    const input = SignupGoogleInput.parse(req.body);
+    const identity = await verifyGoogleIdToken(input.googleIdToken);
+
+    // Existing-account collision: same email already has a Scribe user
+    // anywhere → 409 with a "sign in instead" pointer.
+    const { rows: existing } = await query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1 OR google_sub = $2 LIMIT 1',
+      [identity.email, identity.googleSub],
+    );
+    if (existing.length > 0) {
+      throw new HttpError(409, 'email-in-use',
+        'A Fanoni Scribe account already exists for this Google email. Sign in instead.');
+    }
+
+    const tenantId = newId('org');
+    const userId   = newId('usr');
+    // Google already verified the email, so we mark verified immediately —
+    // no welcome-email link required. Still log the signup event.
+    const userName = identity.name?.trim() || identity.email.split('@')[0];
+
+    await query('BEGIN');
+    try {
+      await query(
+        `INSERT INTO tenants (id, name, region, tz, status, trial_ends_at)
+         VALUES ($1, $2, 'us-central1', 'America/New_York', 'trial', NOW() + INTERVAL '14 days')`,
+        [tenantId, input.clinicName],
+      );
+      await query(
+        `INSERT INTO users
+           (id, tenant_id, email, password_hash, name, role,
+            google_sub, email_verified_at)
+         VALUES ($1, $2, $3, NULL, $4, 'Owner', $5, NOW())`,
+        [userId, tenantId, identity.email, userName, identity.googleSub],
+      );
+      await query('COMMIT');
+    } catch (err) {
+      await query('ROLLBACK').catch(() => {});
+      throw err;
+    }
+
+    const refreshSecret = randomBytes(32).toString('base64url');
+    const jti = newId('rt');
+    await withTenant(tenantId, async (client) => {
+      await client.query(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+        [jti, userId, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
+      );
+    });
+
+    const access  = signAccess({ sub: userId, tid: tenantId, role: 'Owner', name: userName });
+    const refresh = signRefresh({ sub: userId, tid: tenantId, jti });
+    res.cookie(REFRESH_COOKIE, `${refresh}.${refreshSecret}`, refreshCookieOpts(req));
+
+    await writeAudit({
+      tenantId, actorId: userId, actorName: userName,
+      action: 'auth.signup', targetKind: 'tenant', targetId: tenantId, targetLabel: input.clinicName,
+      outcome: 'success', req, meta: { via: 'google' },
+    });
+
+    res.status(201).json({
+      accessToken: access,
+      user:   { id: userId, email: identity.email, name: userName, role: 'Owner', tenantId },
+      tenant: { id: tenantId, name: input.clinicName, status: 'trial' },
+      // Google already verified — no inbox check needed.
+      verifyEmailSent: false,
+    });
+  } catch (err) { next(err); }
+});
+
+// Frontend asks /api/auth/sso/google/status to know whether to render
+// the "Continue with Google" button (vs a "needs setup" stub).
+authRouter.get('/sso/google/status', async (_req, res) => {
+  res.json({ configured: isGoogleOauthConfigured() });
 });
 
 // SSO: exchange a Fanoni EHR JWT for a scribe session.
