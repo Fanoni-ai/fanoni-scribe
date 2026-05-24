@@ -243,6 +243,28 @@ export const auth = {
     if (!token) return null;
     try { return await api<ApiUser>('/auth/me'); } catch { return null; }
   },
+  /* PR 1a — self-serve clinic signup. Creates a new tenant + Owner.
+   * Returns the same session shape as login + the freshly-minted tenant
+   * + an optional devVerifyLink (dev/CI only; production strips it). */
+  async signup(input: {
+    clinicName: string; name: string; email: string; password: string; acceptedBaa: true;
+  }): Promise<{
+    accessToken: string;
+    user: ApiUser;
+    tenant: { id: string; name: string; status: 'trial' | 'active' };
+    verifyEmailSent: boolean;
+    devVerifyLink?: string;
+  }> {
+    const res = await api<{
+      accessToken: string;
+      user: ApiUser;
+      tenant: { id: string; name: string; status: 'trial' | 'active' };
+      verifyEmailSent: boolean;
+      devVerifyLink?: string;
+    }>('/auth/signup', { method: 'POST', body: input, skipRefresh: true });
+    accessToken = res.accessToken;
+    return res;
+  },
 };
 
 export const patients = {

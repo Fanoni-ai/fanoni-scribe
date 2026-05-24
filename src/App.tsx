@@ -5,6 +5,8 @@ import { RequireAuth } from './components/RequireAuth';
 
 import { SplashPage } from './pages/mobile/SplashPage';
 import { LoginPage } from './pages/mobile/LoginPage';
+import { SignupPage } from './pages/web/SignupPage';
+import { LegalPage } from './pages/web/LegalPage';
 import { WorklistPage } from './pages/mobile/WorklistPage';
 import { BriefingPage } from './pages/mobile/BriefingPage';
 import { RecordingPage } from './pages/mobile/RecordingPage';
@@ -60,6 +62,9 @@ export function App() {
         {/* Public */}
         <Route path="/" element={<SplashPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        <Route path="/baa"     element={<LegalPage doc="baa" />} />
+        <Route path="/privacy" element={<LegalPage doc="privacy" />} />
 
         {/* Web portal — single responsive shell that adapts at <1024px. */}
         <Route path="/web" element={<RequireAuth><WebShell /></RequireAuth>}>

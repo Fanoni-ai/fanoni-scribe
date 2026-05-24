@@ -7,6 +7,8 @@ import { writeAudit } from '../audit.js';
 import { newId } from '../lib/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
+import { syncFhirPatients } from '../services/fhir-patient-sync.js';
+import { env } from '../env.js';
 
 export const patientsRouter = Router();
 patientsRouter.use(requireAuth);
@@ -135,6 +137,22 @@ patientsRouter.post('/', async (req, res, next) => {
     }
     next(err);
   }
+});
+
+// Re-sync patients from the EHR FHIR server on demand.
+// The clinician calls this by passing their current EHR JWT.
+// Returns the number of patients synced/updated.
+patientsRouter.post('/sync', async (req, res, next) => {
+  try {
+    const { fhirToken, fhirBaseUrl } = z.object({
+      fhirToken:   z.string().min(1),
+      fhirBaseUrl: z.string().url().optional(),
+    }).parse(req.body);
+    const base = fhirBaseUrl ?? env.EHR_FHIR_BASE_URL;
+    if (!base) throw new HttpError(503, 'not-configured', 'EHR FHIR base URL not configured on this server');
+    const synced = await syncFhirPatients(req.user!.tid, fhirToken, base);
+    res.json({ synced });
+  } catch (err) { next(err); }
 });
 
 patientsRouter.patch('/:id', async (req, res, next) => {

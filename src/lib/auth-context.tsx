@@ -13,6 +13,12 @@ interface AuthState {
   loading: boolean;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  /** PR 1a — self-serve clinic signup. Creates tenant + Owner + session
+   *  in one round-trip; returns the fresh tenant + the dev verify link
+   *  (only in non-prod) so the SignupPage can surface it. */
+  signUp(input: {
+    clinicName: string; name: string; email: string; password: string; acceptedBaa: true;
+  }): Promise<{ tenant: { id: string; name: string; status: string }; verifyEmailSent: boolean; devVerifyLink?: string }>;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -53,7 +59,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const value = useMemo<AuthState>(() => ({ user, loading, signIn, signOut }), [user, loading, signIn, signOut]);
+  const signUp = useCallback(async (input: {
+    clinicName: string; name: string; email: string; password: string; acceptedBaa: true;
+  }) => {
+    const res = await auth.signup(input);
+    setUser(res.user);
+    return {
+      tenant: res.tenant,
+      verifyEmailSent: res.verifyEmailSent,
+      devVerifyLink: res.devVerifyLink,
+    };
+  }, []);
+
+  const value = useMemo<AuthState>(
+    () => ({ user, loading, signIn, signOut, signUp }),
+    [user, loading, signIn, signOut, signUp],
+  );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
