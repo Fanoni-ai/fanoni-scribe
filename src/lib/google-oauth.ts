@@ -48,6 +48,7 @@ interface IdInitConfig {
   callback: (resp: { credential: string }) => void;
   auto_select?: boolean;
   cancel_on_tap_outside?: boolean;
+  ux_mode?: 'popup' | 'redirect';
 }
 interface PromptMomentNotification {
   isNotDisplayed(): boolean;
@@ -123,10 +124,12 @@ export async function signInWithGoogle(): Promise<string> {
       return;
     }
 
-    // initialize() is idempotent — safe to call across multiple
-    // sign-in attempts. The callback receives the JWT credential.
+    // ux_mode: 'popup' opens a real popup window instead of the One Tap
+    // overlay. One Tap gets suppressed by browsers and after failed attempts;
+    // the popup is reliable on button click.
     gsi.initialize({
       client_id: CLIENT_ID,
+      ux_mode: 'popup',
       callback: (resp) => {
         if (resp.credential) resolve(resp.credential);
         else reject(new Error('Google sign-in returned no credential'));
@@ -134,11 +137,7 @@ export async function signInWithGoogle(): Promise<string> {
       cancel_on_tap_outside: true,
     });
 
-    // Open the One Tap prompt. If the user has been here before they'll
-    // get a smooth one-click; if not, they'll see Google's account picker.
     gsi.prompt((notification) => {
-      // If the prompt was suppressed (e.g. user dismissed too many times),
-      // fall back to the full account-picker button render flow.
       if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
         const reason = notification.isNotDisplayed()
           ? notification.getNotDisplayedReason()
