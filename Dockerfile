@@ -19,6 +19,9 @@ COPY tsconfig.json vite.config.ts index.html ./
 COPY public ./public
 COPY src ./src
 
+ARG VITE_GOOGLE_OAUTH_CLIENT_ID
+ENV VITE_GOOGLE_OAUTH_CLIENT_ID=$VITE_GOOGLE_OAUTH_CLIENT_ID
+
 RUN npm run build
 
 # ---------- runtime ----------
