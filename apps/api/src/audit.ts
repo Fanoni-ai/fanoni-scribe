@@ -30,7 +30,9 @@ export type AuditAction =
   | 'visit.participant-removed'
   | 'consent.signed-out-of-visit'
   | 'consent.reused-active'
-  | 'consent.revoked';
+  | 'consent.revoked'
+  | 'auth.signup'
+  | 'auth.email-verified';
 
 export interface AuditInput {
   tenantId: string;

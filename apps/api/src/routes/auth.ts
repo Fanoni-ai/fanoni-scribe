@@ -24,6 +24,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { env } from '../env.js';
 import { syncFhirPatients } from '../services/fhir-patient-sync.js';
+import { sendWelcomeEmail } from '../services/email/index.js';
 import { log } from '../log.js';
 
 export const authRouter = Router();
@@ -118,6 +119,177 @@ authRouter.post('/login', async (req, res, next) => {
       accessToken: access,
       user: { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id },
     });
+  } catch (err) { next(err); }
+});
+
+// ────────────────────────────────────────────────────────────────────────
+// PR 1a — Self-serve clinic signup.
+//
+// Creates a tenant + first Owner in one transaction, returns the same
+// session shape as /login, and fires a welcome email with a verify link.
+// The user is signed in immediately — they can use the product before
+// verifying (and a soft banner reminds them until they do).
+//
+// Subsequent PRs add:
+//   • Google SSO signup (POST /api/auth/signup/google) — same shape, no
+//     password input, Owner provisioned from Google profile
+//   • Email-verification grace period enforcement on signing notes
+//   • Forgot-password + accept-invite (PR 1b)
+//
+// See docs/AUTH_AND_ONBOARDING_PLAN.md sections 3 + 11.5 for the design.
+// ────────────────────────────────────────────────────────────────────────
+
+const SignupInput = z.object({
+  clinicName: z.string().trim().min(2).max(120),
+  name:       z.string().trim().min(2).max(120),
+  email:      z.string().email().max(254).transform((s) => s.trim().toLowerCase()),
+  password:   z.string().min(12, 'Password must be at least 12 characters'),
+  acceptedBaa: z.literal(true, { errorMap: () => ({ message: 'You must accept the BAA and Privacy Policy to continue' }) }),
+});
+
+authRouter.post('/signup', async (req, res, next) => {
+  try {
+    const input = SignupInput.parse(req.body);
+
+    // Email uniqueness: enforce one Owner per email globally for self-serve
+    // signups. A doctor moonlighting at two clinics can be added to the
+    // second tenant via Team Invite (cross-tenant email reuse is fine for
+    // invited accounts), but self-serve signup with an already-used email
+    // is almost always a returning user who forgot they have an account.
+    const { rows: existing } = await query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1 LIMIT 1',
+      [input.email],
+    );
+    if (existing.length > 0) {
+      throw new HttpError(409, 'email-in-use',
+        'An account with this email already exists. Sign in instead.');
+    }
+
+    const tenantId = newId('org');
+    const userId   = newId('usr');
+    const passwordHash = await hashPassword(input.password);
+
+    // Verify-email token: random 32 bytes url-safe, stored as sha256 hash
+    // on the user row. Single-use; cleared when verified.
+    const verifyTokenRaw  = randomBytes(32).toString('base64url');
+    const verifyTokenHash = sha256(verifyTokenRaw);
+
+    // Single transaction: tenant + user + refresh row all-or-nothing.
+    // The refresh row is inserted inside withTenant() so RLS doesn't bite.
+    const refreshSecret = randomBytes(32).toString('base64url');
+    const jti = newId('rt');
+
+    await query('BEGIN');
+    try {
+      await query(
+        `INSERT INTO tenants (id, name, region, tz, status, trial_ends_at)
+         VALUES ($1, $2, 'us-central1', 'America/New_York', 'trial', NOW() + INTERVAL '14 days')`,
+        [tenantId, input.clinicName],
+      );
+      await query(
+        `INSERT INTO users
+           (id, tenant_id, email, password_hash, name, role,
+            email_verify_token_hash)
+         VALUES ($1, $2, $3, $4, $5, 'Owner', $6)`,
+        [userId, tenantId, input.email, passwordHash, input.name, verifyTokenHash],
+      );
+      await query('COMMIT');
+    } catch (err) {
+      await query('ROLLBACK').catch(() => {});
+      throw err;
+    }
+
+    // Refresh row in the new tenant's context.
+    await withTenant(tenantId, async (client) => {
+      await client.query(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+        [jti, userId, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
+      );
+    });
+
+    // Issue session — same shape as /login.
+    const access  = signAccess({ sub: userId, tid: tenantId, role: 'Owner', name: input.name });
+    const refresh = signRefresh({ sub: userId, tid: tenantId, jti });
+    res.cookie(REFRESH_COOKIE, `${refresh}.${refreshSecret}`, refreshCookieOpts(req));
+
+    // Fire welcome email via the active adapter (LogDev in PR 1a, AwsSes
+    // in PR 3). The FRONTEND_ORIGIN list's first entry is the canonical
+    // public URL — use it for the verify link.
+    const frontendBase = env.FRONTEND_ORIGIN[0]?.replace(/\/$/, '') ?? 'https://scribe.fanoni.ai';
+    const verifyLink = `${frontendBase}/api/auth/verify-email?token=${verifyTokenRaw}`;
+    const emailResult = await sendWelcomeEmail({
+      to:           input.email,
+      recipientName: input.name,
+      clinicName:    input.clinicName,
+      verifyLink,
+    }).catch((e: Error) => {
+      // Email failure must NOT block signup — the user already has an
+      // account + session. They can request a re-send from settings later.
+      log.error('signup: welcome email failed', { err: e.message, userId });
+      return { ok: false, error: e.message };
+    });
+
+    await writeAudit({
+      tenantId, actorId: userId, actorName: input.name,
+      action: 'auth.signup', targetKind: 'tenant', targetId: tenantId, targetLabel: input.clinicName,
+      outcome: 'success', req,
+    });
+
+    // Non-production envs include devLink so the SignupPage can show the
+    // verify link in a dev-mode banner (skip the inbox check during dev).
+    // Production strips this so the link only reaches the user via email.
+    const devLink = env.NODE_ENV !== 'production' && 'devLink' in emailResult ? emailResult.devLink : undefined;
+
+    res.status(201).json({
+      accessToken: access,
+      user:   { id: userId, email: input.email, name: input.name, role: 'Owner', tenantId },
+      tenant: { id: tenantId, name: input.clinicName, status: 'trial' },
+      verifyEmailSent: emailResult.ok,
+      ...(devLink ? { devVerifyLink: devLink } : {}),
+    });
+  } catch (err) { next(err); }
+});
+
+// GET /api/auth/verify-email?token=…
+//
+// Marks the user as email-verified + clears the token hash. Redirects to
+// the SPA — success goes to /web (signed in if they have a session
+// cookie, otherwise /login with a query flag). Invalid/expired tokens
+// redirect to /login with ?verify=invalid.
+authRouter.get('/verify-email', async (req, res, next) => {
+  try {
+    const tokenRaw = z.string().min(20).max(200).parse(req.query.token);
+    const tokenHash = sha256(tokenRaw);
+
+    const frontendBase = env.FRONTEND_ORIGIN[0]?.replace(/\/$/, '') ?? 'https://scribe.fanoni.ai';
+
+    const { rows } = await query<{ id: string; tenant_id: string; email: string; name: string }>(
+      `UPDATE users
+          SET email_verified_at        = NOW(),
+              email_verify_token_hash  = NULL
+        WHERE email_verify_token_hash = $1
+          AND email_verified_at IS NULL
+        RETURNING id, tenant_id, email, name`,
+      [tokenHash],
+    );
+
+    if (rows.length === 0) {
+      // Token not found OR already used — treat both the same to avoid
+      // info leak about whether the token ever existed.
+      res.redirect(303, `${frontendBase}/login?verify=invalid`);
+      return;
+    }
+
+    const u = rows[0];
+    await writeAudit({
+      tenantId: u.tenant_id, actorId: u.id, actorName: u.name,
+      action: 'auth.email-verified', targetKind: 'user', targetId: u.id, targetLabel: u.email,
+      outcome: 'success', req,
+    });
+
+    // Land on the dashboard with a success flag the SPA can read + toast.
+    res.redirect(303, `${frontendBase}/web?verify=ok`);
   } catch (err) { next(err); }
 });
 

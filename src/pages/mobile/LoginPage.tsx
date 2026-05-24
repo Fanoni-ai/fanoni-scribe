@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
 import { ApiError } from '../../lib/api';
 
@@ -105,6 +105,16 @@ export function LoginPage() {
           >
             Forgot password
           </a>
+
+          <p style={{
+            alignSelf: 'center', marginTop: 'var(--s-2)',
+            fontSize: 'var(--t-small)', color: 'var(--fg-3)',
+          }}>
+            Don't have an account?{' '}
+            <Link to="/signup" style={{ color: 'var(--blue-600)', fontWeight: 500 }}>
+              Start a free trial →
+            </Link>
+          </p>
         </form>
       </div>
     </div>
