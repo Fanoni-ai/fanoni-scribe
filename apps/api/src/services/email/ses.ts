@@ -39,7 +39,7 @@ import { log } from '../../log.js';
 import type { EmailAdapter, SendInput, SendResult } from './types.js';
 
 export interface SesAdapterConfig {
-  region:           string;       // 'us-east-1'
+  region:           string;       // 'us-east-2'
   fromAddress:      string;       // 'Fanoni Scribe <noreply@fanoni.ai>'
   configurationSet?: string;      // optional but recommended; enables bounce/complaint SNS pipe
   accessKeyId?:     string;       // omit to use AWS default credential chain (Cloud Run mounts via env or metadata)

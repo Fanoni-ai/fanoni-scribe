@@ -99,7 +99,7 @@ const Env = z.object({
   EMAIL_ADAPTER:        z.enum(['log', 'ses']).default('log'),
   EMAIL_FROM:           z.string().default('Fanoni Scribe <noreply@fanoni.ai>'),
   // Required when EMAIL_ADAPTER=ses:
-  AWS_REGION:           z.string().default('us-east-1'),
+  AWS_REGION:           z.string().default('us-east-2'),
   AWS_SES_CONFIG_SET:   z.string().optional(),   // optional but enables bounce/complaint SNS pipe
   // Optional — if unset, SDK uses the default AWS credential chain (Cloud Run env vars,
   // metadata service, ~/.aws/credentials). For Cloud Run we'll set these explicitly from

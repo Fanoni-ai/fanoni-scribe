@@ -29,7 +29,7 @@
 set -euo pipefail
 
 # ─── Config (override via env) ────────────────────────────────────────────
-: "${AWS_REGION:=us-east-1}"
+: "${AWS_REGION:=us-east-2}"
 : "${SES_DOMAIN:=fanoni.ai}"
 : "${SES_CONFIG_SET:=fanoni-scribe-events}"
 : "${SNS_TOPIC_NAME:=fanoni-scribe-ses-events}"
