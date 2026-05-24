@@ -166,6 +166,8 @@ jobs:
           tags: |
             ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/fanoni-scribe/scribe:${{ steps.tag.outputs.image_tag }}
             ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/fanoni-scribe/scribe:latest
+          build-args: |
+            VITE_GOOGLE_OAUTH_CLIENT_ID=${{ secrets.VITE_GOOGLE_OAUTH_CLIENT_ID }}
           cache-from: type=gha,scope=scribe
           cache-to: type=gha,scope=scribe,mode=max
 
