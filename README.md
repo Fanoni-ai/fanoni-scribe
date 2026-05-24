@@ -114,7 +114,7 @@ ON CONFLICT (tenant_id, email) DO NOTHING;"
 ### 4. Verify end-to-end
 
 1. Open EHR at `http://localhost:5174`, sign in as the provider.
-2. Go to `/scribe` → should show **"Connected"** automatically (SSO, no second password).
+2. Go to `/dashboard` → the **Scribe panel** (top of the right column) should show **"Ready"** (green) — SSO runs automatically on load, no second password needed.
 3. Open any encounter chart → click **Record** → Scribe opens in a new tab with the patient's problems, meds, and allergies already loaded.
 4. Record the visit → Gemini generates SOAP (~40 s) → sign the note in Scribe.
 5. Back in the EHR encounter chart → click **"Scribe ▾"** → select the visit → SOAP sections pre-fill → sign in EHR → FHIR Composition created.
@@ -153,25 +153,27 @@ CI mirrors this exactly — see `.github/workflows/ci.yml`. The SSO integration 
 
 ## EHR Integration (Fanoni EHR SSO)
 
-Fanoni Scribe integrates with [Fanoni EHR](https://github.com/fanoni/fanoni-ehr) so doctors sign in once and are automatically authenticated into Scribe — no second password.
+Fanoni Scribe integrates with [Fanoni EHR](https://github.com/fanoni/fanoni-ehr) so doctors sign in once and are automatically authenticated into Scribe — no second password, no navigation required.
+
+SSO now runs **automatically when the EHR dashboard loads**. The `ScribePanel` component (top of the right column) connects silently and shows a **"Start recording"** button once ready. `/scribe` redirects to `/dashboard`.
 
 ### How SSO works
 
 ```
-EHR (doctor already signed in)
+EHR dashboard loads → ScribePanel mounts
   │
-  │  ehr.getAccessToken() → EHR session token
-  │
-  ▼
-POST /api/auth/sso/ehr   { ehrToken }
+  │  1. Try sessionStorage token → GET /api/auth/me  (warm session)
+  │  2. Try httpOnly cookie     → POST /api/auth/refresh
+  │  3. EHR JWT                → POST /api/auth/sso/ehr   { ehrToken, projectId, tenantName }
   │
   ├─► GET ${EHR_FHIR_BASE_URL}/oauth2/userinfo          validates token → { sub: PractitionerID }
   ├─► GET ${EHR_FHIR_BASE_URL}/fhir/R4/Practitioner/{sub}  reads email from telecom
-  ├─► SELECT * FROM users WHERE email = $1               looks up scribe account
-  └─► signAccess() + signRefresh() + httpOnly cookie     issues session (same as /login)
+  ├─► SELECT * FROM users WHERE tenant_id=$1 AND email=$2  looks up scribe account
+  └─► signAccess() + signRefresh() + httpOnly cookie     issues session
   │
   ▼
-{ accessToken, user }   ←  EHR stores in sessionStorage, shows "Connected" card
+{ accessToken, user }   ←  stored in sessionStorage('fanoni_scribe_token')
+                            panel shows "Ready" (green) · "Start recording" button live
 ```
 
 The doctor's EHR session token is only used to validate their identity — it is **never stored**. No PHI crosses the boundary during SSO.
