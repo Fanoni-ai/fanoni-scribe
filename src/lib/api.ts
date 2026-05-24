@@ -302,6 +302,57 @@ export const auth = {
   async googleStatus(): Promise<{ configured: boolean }> {
     return api<{ configured: boolean }>('/auth/sso/google/status', { skipRefresh: true });
   },
+
+  /* PR 1b — Forgot password. Always resolves with { ok: true }
+   * regardless of whether the email exists (enumeration-safe). */
+  async forgotPassword(email: string): Promise<{ ok: true }> {
+    return api<{ ok: true }>('/auth/forgot-password', {
+      method: 'POST', body: { email }, skipRefresh: true,
+    });
+  },
+
+  /* PR 1b — Reset password. Returns a fresh session (signs the user
+   * in automatically). Throws 400 'invalid-token' when the link is
+   * expired or already used. */
+  async resetPassword(token: string, password: string): Promise<{ accessToken: string; user: ApiUser }> {
+    const res = await api<{ accessToken: string; user: ApiUser }>('/auth/reset-password', {
+      method: 'POST', body: { token, password }, skipRefresh: true,
+    });
+    accessToken = res.accessToken;
+    return res;
+  },
+
+  /* PR 1b — Preview an invite for the AcceptInvitePage. Returns
+   * inviter + clinic + role + invitee email so we can render a
+   * branded "You're invited to MercyHealth as a Provider" screen. */
+  async previewInvite(token: string): Promise<{
+    clinic:  { id: string; name: string };
+    invitee: { email: string; name: string; role: string };
+    inviter: { name: string; email: string };
+    expiresAt: string;
+  }> {
+    return api<{
+      clinic:  { id: string; name: string };
+      invitee: { email: string; name: string; role: string };
+      inviter: { name: string; email: string };
+      expiresAt: string;
+    }>(`/auth/invite/${encodeURIComponent(token)}`, { skipRefresh: true });
+  },
+
+  /* PR 1b — Accept an invite. Either set a password OR present a
+   * Google ID token (mutually exclusive). Returns the new session. */
+  async acceptInvite(input: { token: string; password?: string; googleIdToken?: string }): Promise<{
+    accessToken: string;
+    user: ApiUser;
+    tenant: { id: string };
+  }> {
+    const res = await api<{ accessToken: string; user: ApiUser; tenant: { id: string } }>(
+      '/auth/accept-invite',
+      { method: 'POST', body: input, skipRefresh: true },
+    );
+    accessToken = res.accessToken;
+    return res;
+  },
 };
 
 export const patients = {
@@ -356,8 +407,35 @@ export const visits = {
   audioUrl:   (id: string) => `${BASE}/visits/${id}/audio`,
 };
 
+export interface ApiTeamInvite {
+  id: string;
+  email: string;
+  name: string;
+  role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
+  invitedAt: string;
+  expiresAt: string;
+  inviterName: string;
+}
+
 export const team = {
   list: () => api<{ team: ApiTeamMember[] }>('/team'),
+
+  /* PR 1b — invite endpoints */
+  listInvites: () => api<{ invites: ApiTeamInvite[] }>('/team/invites'),
+  invite: (input: {
+    email: string; name: string; role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
+  }) =>
+    api<{
+      invite: ApiTeamInvite;
+      emailSent: boolean;
+      devInviteLink?: string;
+    }>('/team/invite', { method: 'POST', body: input }),
+  cancelInvite: (id: string) =>
+    api<{ ok: true }>(`/team/invites/${id}`, { method: 'DELETE' }),
+  resendInvite: (id: string) =>
+    api<{ ok: true; emailSent: boolean; devInviteLink?: string }>(
+      `/team/invites/${id}/resend`, { method: 'POST' },
+    ),
 };
 
 /* Multi-party visit roles. The two-person default (DOCTOR + PATIENT) is

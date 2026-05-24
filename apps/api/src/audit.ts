@@ -32,7 +32,14 @@ export type AuditAction =
   | 'consent.reused-active'
   | 'consent.revoked'
   | 'auth.signup'
-  | 'auth.email-verified';
+  | 'auth.email-verified'
+  | 'auth.password-reset-requested'
+  | 'auth.password-reset-completed'
+  | 'auth.password-changed'
+  | 'team.invite-sent'
+  | 'team.invite-accepted'
+  | 'team.invite-cancelled'
+  | 'team.invite-resent';
 
 export interface AuditInput {
   tenantId: string;

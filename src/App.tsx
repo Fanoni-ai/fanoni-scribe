@@ -7,6 +7,9 @@ import { SplashPage } from './pages/mobile/SplashPage';
 import { LoginPage } from './pages/mobile/LoginPage';
 import { SignupPage } from './pages/web/SignupPage';
 import { LegalPage } from './pages/web/LegalPage';
+import { ForgotPasswordPage } from './pages/web/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/web/ResetPasswordPage';
+import { AcceptInvitePage } from './pages/web/AcceptInvitePage';
 import { WorklistPage } from './pages/mobile/WorklistPage';
 import { BriefingPage } from './pages/mobile/BriefingPage';
 import { RecordingPage } from './pages/mobile/RecordingPage';
@@ -63,6 +66,9 @@ export function App() {
         <Route path="/" element={<SplashPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password"  element={<ResetPasswordPage />} />
+        <Route path="/accept-invite"   element={<AcceptInvitePage />} />
         <Route path="/baa"     element={<LegalPage doc="baa" />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
 

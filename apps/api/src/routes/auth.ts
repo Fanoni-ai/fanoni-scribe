@@ -24,7 +24,12 @@ import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { env } from '../env.js';
 import { syncFhirPatients } from '../services/fhir-patient-sync.js';
-import { sendWelcomeEmail } from '../services/email/index.js';
+import {
+  sendWelcomeEmail,
+  sendForgotPasswordEmail,
+  sendInviteEmail,
+  sendPasswordChangedEmail,
+} from '../services/email/index.js';
 import { verifyGoogleIdToken, isGoogleOauthConfigured } from '../services/google-oauth.js';
 import { log } from '../log.js';
 
@@ -468,6 +473,382 @@ authRouter.post('/signup/google', async (req, res, next) => {
 // the "Continue with Google" button (vs a "needs setup" stub).
 authRouter.get('/sso/google/status', async (_req, res) => {
   res.json({ configured: isGoogleOauthConfigured() });
+});
+
+// ────────────────────────────────────────────────────────────────────────
+// PR 1b — Forgot password + reset password.
+//
+// Forgot password (POST /forgot-password):
+//   • Always returns 200 — no enumeration leak about whether email exists
+//   • Creates a `password_resets` row when the email matches a user,
+//     fires sendForgotPasswordEmail with a 30-min link
+//   • Rate-limited at the Express layer (10/hr per IP — sensible default)
+//
+// Reset password (POST /reset-password):
+//   • Validates the raw token by hashing + looking it up in password_resets
+//   • Single-use: marks `used_at = NOW()` atomically
+//   • Invalidates ALL existing refresh tokens for the user (forces re-auth
+//     everywhere)
+//   • Fires sendPasswordChangedEmail for the audit trail
+//   • Returns a fresh session — user is signed in immediately
+//
+// See docs/AUTH_AND_ONBOARDING_PLAN.md §6.
+// ────────────────────────────────────────────────────────────────────────
+
+const ForgotPasswordInput = z.object({
+  email: z.string().email().max(254).transform((s) => s.trim().toLowerCase()),
+});
+
+authRouter.post('/forgot-password', async (req, res, next) => {
+  try {
+    const { email } = ForgotPasswordInput.parse(req.body);
+
+    // Look up the user — but never reveal whether we found one.
+    const { rows } = await query<{
+      id: string; tenant_id: string; name: string; tenant_name: string;
+    }>(
+      `SELECT u.id, u.tenant_id, u.name, t.name AS tenant_name
+         FROM users u
+         JOIN tenants t ON t.id = u.tenant_id
+        WHERE u.email = $1
+          AND COALESCE(u.status, 'active') = 'active'
+        LIMIT 1`,
+      [email],
+    );
+    const user = rows[0];
+
+    if (user) {
+      // 32-byte raw token → sha256 hash on the row. 30-min expiry.
+      const tokenRaw = randomBytes(32).toString('base64url');
+      const tokenHash = sha256(tokenRaw);
+      const resetId = newId('pwr');
+      await query(
+        `INSERT INTO password_resets (id, user_id, token_hash, ip, user_agent, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '30 minutes')`,
+        [resetId, user.id, tokenHash, req.ip ?? null, req.headers['user-agent'] ?? null],
+      );
+
+      const frontendBase = env.FRONTEND_ORIGIN[0]?.replace(/\/$/, '') ?? 'https://scribe.fanoni.ai';
+      const resetLink = `${frontendBase}/reset-password?token=${tokenRaw}`;
+
+      await sendForgotPasswordEmail({
+        to:           email,
+        recipientName: user.name,
+        clinicName:    user.tenant_name,
+        resetLink,
+        requestedAt:   new Date(),
+        requestIp:     req.ip ?? undefined,
+      }).catch((e: Error) => {
+        // Email failure is logged but doesn't fail the request — we still
+        // need to return 200 to keep the enumeration-safe contract.
+        log.error('forgot-password: email send failed', { err: e.message, userId: user.id });
+      });
+
+      await writeAudit({
+        tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
+        action: 'auth.password-reset-requested', targetKind: 'user', targetId: user.id, targetLabel: email,
+        outcome: 'success', req,
+      });
+    } else {
+      // No user — still log so admins can spot spray attacks. Use NULL
+      // tenant since we don't know who they meant.
+      log.info('forgot-password: unknown email', { email });
+    }
+
+    // ALWAYS return 200 with the same message regardless of whether the
+    // email exists. Frontend says "if X is on Scribe, check your inbox."
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+const ResetPasswordInput = z.object({
+  token:    z.string().min(20).max(200),
+  password: z.string().min(12, 'Password must be at least 12 characters'),
+});
+
+authRouter.post('/reset-password', async (req, res, next) => {
+  try {
+    const { token, password } = ResetPasswordInput.parse(req.body);
+    const tokenHash = sha256(token);
+    const newPasswordHash = await hashPassword(password);
+
+    // Atomic redemption: mark used_at + look up the user in one tx.
+    // RETURNING user_id + tenant_id so we can issue a session.
+    const { rows: redeemed } = await query<{ user_id: string }>(
+      `UPDATE password_resets
+          SET used_at = NOW()
+        WHERE token_hash = $1
+          AND used_at IS NULL
+          AND expires_at > NOW()
+        RETURNING user_id`,
+      [tokenHash],
+    );
+    if (redeemed.length === 0) {
+      throw new HttpError(400, 'invalid-token',
+        'This reset link is invalid or expired. Request a new one.');
+    }
+    const userId = redeemed[0].user_id;
+
+    // Update password + invalidate all existing refresh tokens for this
+    // user — anyone who had a stolen session loses it on the next request.
+    const { rows: users } = await query<{
+      tenant_id: string; email: string; name: string; tenant_name: string;
+    }>(
+      `UPDATE users
+          SET password_hash = $2
+        WHERE id = $1
+        RETURNING (SELECT name FROM tenants WHERE id = tenant_id) AS tenant_name,
+                  tenant_id, email, name`,
+      [userId, newPasswordHash],
+    );
+    const u = users[0];
+
+    await withTenant(u.tenant_id, async (client) => {
+      await client.query(
+        `UPDATE refresh_tokens SET revoked_at = NOW()
+          WHERE user_id = $1 AND revoked_at IS NULL`,
+        [userId],
+      );
+    });
+
+    // Fresh session for the just-reset user.
+    const refreshSecret = randomBytes(32).toString('base64url');
+    const jti = newId('rt');
+    await withTenant(u.tenant_id, async (client) => {
+      await client.query(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+        [jti, userId, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
+      );
+    });
+
+    // Read user role for the JWT claim.
+    const { rows: rolerow } = await query<{ role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer' }>(
+      'SELECT role FROM users WHERE id = $1',
+      [userId],
+    );
+    const role = rolerow[0]?.role ?? 'Provider';
+
+    const access  = signAccess({ sub: userId, tid: u.tenant_id, role, name: u.name });
+    const refresh = signRefresh({ sub: userId, tid: u.tenant_id, jti });
+    res.cookie(REFRESH_COOKIE, `${refresh}.${refreshSecret}`, refreshCookieOpts(req));
+
+    // Audit email — "your password was changed". Always sent, can't be
+    // disabled (per docs/AUTH_AND_ONBOARDING_PLAN §17 template 4).
+    await sendPasswordChangedEmail({
+      to:           u.email,
+      recipientName: u.name,
+      clinicName:    u.tenant_name,
+      changedAt:    new Date(),
+      changedFromIp: req.ip ?? undefined,
+      via:          'reset-link',
+    }).catch((e: Error) => {
+      log.error('reset-password: changed-email send failed', { err: e.message, userId });
+    });
+
+    await writeAudit({
+      tenantId: u.tenant_id, actorId: userId, actorName: u.name,
+      action: 'auth.password-reset-completed', targetKind: 'user', targetId: userId, targetLabel: u.email,
+      outcome: 'success', req,
+    });
+
+    res.json({
+      accessToken: access,
+      user: { id: userId, email: u.email, name: u.name, role, tenantId: u.tenant_id },
+    });
+  } catch (err) { next(err); }
+});
+
+// ────────────────────────────────────────────────────────────────────────
+// PR 1b — Team invitations (recipient-side).
+//
+// GET /invite/:token  — preview info for /accept-invite page (inviter
+//                       name + clinic + role). NO auth required —
+//                       holder of the token can see this.
+// POST /accept-invite — invitee sets password OR signs in with Google to
+//                       redeem the invite. Token marked accepted_at,
+//                       linked to the freshly-created user_id. Returns
+//                       a session (same shape as /login).
+//
+// Inviter-side endpoints (POST /api/team/invite + GET /api/team/invites
+// + DELETE /api/team/invites/:id + POST /:id/resend) live in routes/team.ts
+// alongside the existing team list endpoint.
+//
+// See docs/AUTH_AND_ONBOARDING_PLAN.md §7.
+// ────────────────────────────────────────────────────────────────────────
+
+authRouter.get('/invite/:token', async (req, res, next) => {
+  try {
+    const token = z.string().min(20).max(200).parse(req.params.token);
+    const tokenHash = sha256(token);
+
+    const { rows } = await query<{
+      tenant_id: string; clinic_name: string; email: string; name: string; role: string;
+      inviter_name: string; inviter_email: string;
+      accepted_at: string | null; cancelled_at: string | null; expires_at: string;
+    }>(
+      `SELECT ti.tenant_id, t.name AS clinic_name,
+              ti.email, ti.name, ti.role,
+              u.name AS inviter_name, u.email AS inviter_email,
+              ti.accepted_at, ti.cancelled_at, ti.expires_at
+         FROM team_invites ti
+         JOIN tenants t ON t.id = ti.tenant_id
+         JOIN users   u ON u.id = ti.invited_by
+        WHERE ti.token_hash = $1`,
+      [tokenHash],
+    );
+    const inv = rows[0];
+
+    if (!inv) {
+      throw new HttpError(404, 'invite-not-found',
+        'This invitation link is invalid. Ask whoever invited you to resend it.');
+    }
+    if (inv.cancelled_at) {
+      throw new HttpError(410, 'invite-cancelled',
+        'This invitation was cancelled. Ask whoever invited you to send a new one.');
+    }
+    if (inv.accepted_at) {
+      throw new HttpError(410, 'invite-accepted',
+        'This invitation was already accepted. Sign in instead.');
+    }
+    if (new Date(inv.expires_at) <= new Date()) {
+      throw new HttpError(410, 'invite-expired',
+        'This invitation expired. Ask whoever invited you to send a new one.');
+    }
+
+    res.json({
+      clinic:  { id: inv.tenant_id, name: inv.clinic_name },
+      invitee: { email: inv.email, name: inv.name, role: inv.role },
+      inviter: { name: inv.inviter_name, email: inv.inviter_email },
+      expiresAt: inv.expires_at,
+    });
+  } catch (err) { next(err); }
+});
+
+const AcceptInviteInput = z.object({
+  token: z.string().min(20).max(200),
+  password: z.string().min(12).optional(),
+  googleIdToken: z.string().min(20).optional(),
+}).refine(
+  (v) => !!v.password !== !!v.googleIdToken,
+  { message: 'Provide either password OR googleIdToken, not both' },
+);
+
+authRouter.post('/accept-invite', async (req, res, next) => {
+  try {
+    const input = AcceptInviteInput.parse(req.body);
+    const tokenHash = sha256(input.token);
+
+    // Re-fetch + revalidate the invite (defensive — the preview endpoint
+    // doesn't atomically reserve it).
+    const { rows: invs } = await query<{
+      id: string; tenant_id: string; email: string; name: string; role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
+      accepted_at: string | null; cancelled_at: string | null; expires_at: string;
+    }>(
+      `SELECT id, tenant_id, email, name, role, accepted_at, cancelled_at, expires_at
+         FROM team_invites WHERE token_hash = $1`,
+      [tokenHash],
+    );
+    const inv = invs[0];
+    if (!inv) throw new HttpError(404, 'invite-not-found', 'Invalid invitation.');
+    if (inv.cancelled_at)   throw new HttpError(410, 'invite-cancelled', 'This invitation was cancelled.');
+    if (inv.accepted_at)    throw new HttpError(410, 'invite-accepted', 'This invitation was already accepted.');
+    if (new Date(inv.expires_at) <= new Date()) {
+      throw new HttpError(410, 'invite-expired', 'This invitation expired.');
+    }
+
+    // Validate the auth method:
+    // - password path: hash + create user
+    // - google path: verify ID token, MUST match invite email, set google_sub
+    let passwordHash: string | null = null;
+    let googleSub: string | null = null;
+    let emailVerifiedAt: string | null = null;
+
+    if (input.password) {
+      passwordHash = await hashPassword(input.password);
+      // Email is not Google-verified — leave email_verified_at NULL.
+      // Subsequent welcome email could fire (we skip for now — invite
+      // implies the inviter trusts the email).
+      emailVerifiedAt = null;
+    } else if (input.googleIdToken) {
+      const identity = await verifyGoogleIdToken(input.googleIdToken);
+      if (identity.email !== inv.email.toLowerCase()) {
+        throw new HttpError(400, 'email-mismatch',
+          `Sign in with ${inv.email} on Google — you signed in with ${identity.email}.`);
+      }
+      googleSub = identity.googleSub;
+      emailVerifiedAt = 'NOW()'; // sentinel — substituted below
+    }
+
+    // Create the user + mark invite accepted in one transaction.
+    const userId = newId('usr');
+    await query('BEGIN');
+    try {
+      // Conflict on (tenant_id, email) — if the user was added some
+      // other way since the invite was created, treat as already-on-team
+      // and accept the invite without minting a duplicate user.
+      const { rows: existing } = await query<{ id: string }>(
+        `SELECT id FROM users WHERE tenant_id = $1 AND email = $2`,
+        [inv.tenant_id, inv.email],
+      );
+      const actualUserId = existing[0]?.id ?? userId;
+      if (!existing[0]) {
+        await query(
+          `INSERT INTO users
+             (id, tenant_id, email, password_hash, name, role, google_sub, email_verified_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7,
+                   ${emailVerifiedAt === 'NOW()' ? 'NOW()' : 'NULL'})`,
+          [userId, inv.tenant_id, inv.email, passwordHash, inv.name, inv.role, googleSub],
+        );
+      }
+      await query(
+        `UPDATE team_invites
+            SET accepted_at = NOW(),
+                user_id     = $1
+          WHERE id = $2`,
+        [actualUserId, inv.id],
+      );
+      await query('COMMIT');
+    } catch (err) {
+      await query('ROLLBACK').catch(() => {});
+      throw err;
+    }
+
+    // Re-read the user row to get the real userId (might differ from
+    // `userId` if we matched an existing one).
+    const { rows: usrows } = await query<{ id: string; name: string; role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer' }>(
+      `SELECT id, name, role FROM users WHERE tenant_id = $1 AND email = $2`,
+      [inv.tenant_id, inv.email],
+    );
+    const u = usrows[0];
+
+    // Issue session — same shape as /login.
+    const refreshSecret = randomBytes(32).toString('base64url');
+    const jti = newId('rt');
+    await withTenant(inv.tenant_id, async (client) => {
+      await client.query(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, user_agent, ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '14 days')`,
+        [jti, u.id, sha256(refreshSecret), req.headers['user-agent'] ?? null, req.ip ?? null],
+      );
+    });
+
+    const access  = signAccess({ sub: u.id, tid: inv.tenant_id, role: u.role, name: u.name });
+    const refresh = signRefresh({ sub: u.id, tid: inv.tenant_id, jti });
+    res.cookie(REFRESH_COOKIE, `${refresh}.${refreshSecret}`, refreshCookieOpts(req));
+
+    await writeAudit({
+      tenantId: inv.tenant_id, actorId: u.id, actorName: u.name,
+      action: 'team.invite-accepted', targetKind: 'user', targetId: u.id, targetLabel: inv.email,
+      outcome: 'success', req, meta: { inviteId: inv.id, via: input.password ? 'password' : 'google' },
+    });
+
+    res.status(201).json({
+      accessToken: access,
+      user: { id: u.id, email: inv.email, name: u.name, role: u.role, tenantId: inv.tenant_id },
+      tenant: { id: inv.tenant_id },
+    });
+  } catch (err) { next(err); }
 });
 
 // SSO: exchange a Fanoni EHR JWT for a scribe session.

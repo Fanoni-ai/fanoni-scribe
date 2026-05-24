@@ -149,13 +149,12 @@ export function LoginPage() {
             {submitting ? 'Signing in…' : 'Sign in'}
           </button>
 
-          <a
-            href="#"
-            onClick={(e) => { e.preventDefault(); }}
-            style={{ alignSelf: 'center', marginTop: 'var(--s-3)', fontSize: 'var(--t-small)' }}
+          <Link
+            to={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`}
+            style={{ alignSelf: 'center', marginTop: 'var(--s-3)', fontSize: 'var(--t-small)', color: 'var(--blue-600)' }}
           >
             Forgot password
-          </a>
+          </Link>
 
           <p style={{
             alignSelf: 'center', marginTop: 'var(--s-2)',

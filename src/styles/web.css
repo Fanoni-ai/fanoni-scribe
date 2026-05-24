@@ -1011,3 +1011,13 @@
   font-family: var(--font-mono); font-size: 11px;
   color: var(--fg-3); letter-spacing: 0.04em;
 }
+
+/* — PR 1b auth screens — back link at top of card */
+.auth-back-link {
+  display: inline-block;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--fg-3);
+  text-decoration: none;
+}
+.auth-back-link:hover { color: var(--fg-2); }

@@ -77,7 +77,119 @@ export async function sendWelcomeEmail(input: WelcomeEmailInput): Promise<SendRe
   });
 }
 
-// Future PR exports: sendForgotPasswordEmail, sendInviteEmail,
-// sendPasswordChangedEmail, sendAccountDeactivatedEmail. Same shape.
+/* — Forgot password — sent when user requests a reset — */
+
+export interface ForgotPasswordEmailInput {
+  to:            string;
+  recipientName: string;
+  clinicName:    string;
+  resetLink:     string;       // https://scribe.fanoni.ai/reset-password?token=...
+  requestedAt:   Date;
+  requestIp?:    string;
+}
+
+export async function sendForgotPasswordEmail(input: ForgotPasswordEmailInput): Promise<SendResult> {
+  const subject = 'Reset your Fanoni Scribe password';
+  const preview = `Click to set a new password. Expires in 30 minutes.`;
+  const bodyText = [
+    `Reset your password, ${input.recipientName}.`,
+    '',
+    'Someone requested a password reset for your Fanoni Scribe account at',
+    `${input.clinicName}.`,
+    '',
+    'Set a new password:',
+    input.resetLink,
+    '',
+    'This link expires in 30 MINUTES. If you did not request a reset,',
+    'ignore this email — your password is unchanged.',
+    '',
+    '—',
+    `Sent at ${input.requestedAt.toISOString()}${input.requestIp ? ` from IP ${input.requestIp}` : ''}`,
+    '',
+    `If you didn't request this, contact your admin immediately.`,
+    'Reply to this email to reach support.',
+  ].join('\n');
+  return adapter().send({
+    to: input.to, subject, preview, text: bodyText, template: 'forgot-password',
+  });
+}
+
+/* — Team invite — sent when Owner/Admin invites a clinician — */
+
+export interface InviteEmailInput {
+  to:           string;
+  recipientName: string;
+  inviterName:  string;
+  inviterEmail: string;
+  clinicName:   string;
+  role:         string;
+  acceptLink:   string;        // https://scribe.fanoni.ai/accept-invite?token=...
+}
+
+export async function sendInviteEmail(input: InviteEmailInput): Promise<SendResult> {
+  const subject = `${input.inviterName} invited you to ${input.clinicName}`;
+  const preview = `Join ${input.clinicName} on Fanoni Scribe as a ${input.role}.`;
+  const bodyText = [
+    `You're invited to ${input.clinicName}.`,
+    '',
+    `${input.inviterName} (${input.inviterEmail}) invited you to join`,
+    `${input.clinicName} on Fanoni Scribe as a ${input.role}.`,
+    '',
+    'Fanoni Scribe is the ambient AI scribe your team uses to draft',
+    "visit notes. Your account will let you record visits, sign notes,",
+    "and see your patients' charts.",
+    '',
+    'Accept invitation:',
+    input.acceptLink,
+    '',
+    'This invitation expires in 7 days. If you weren\'t expecting this,',
+    'you can ignore the email.',
+    '',
+    '—',
+    `${input.clinicName}`,
+    '',
+    'Questions? Reply to this email.',
+  ].join('\n');
+  return adapter().send({
+    to: input.to, subject, preview, text: bodyText, template: 'invite',
+  });
+}
+
+/* — Password changed — sent after every successful password change — */
+
+export interface PasswordChangedEmailInput {
+  to:           string;
+  recipientName: string;
+  clinicName:   string;
+  changedAt:    Date;
+  changedFromIp?: string;
+  via:          'reset-link' | 'settings';
+}
+
+export async function sendPasswordChangedEmail(input: PasswordChangedEmailInput): Promise<SendResult> {
+  const subject = 'Your Fanoni Scribe password was changed';
+  const preview = `If this wasn't you, take action — your account may be compromised.`;
+  const via = input.via === 'reset-link' ? 'via a password-reset link' : 'in account settings';
+  const bodyText = [
+    `Your password was changed.`,
+    '',
+    `The password for your Fanoni Scribe account at ${input.clinicName}`,
+    `was updated ${via} on:`,
+    '',
+    `${input.changedAt.toISOString()}${input.changedFromIp ? ` from IP ${input.changedFromIp}` : ''}`,
+    '',
+    'If this WAS you, no action needed.',
+    '',
+    "If this WASN'T you, contact your admin immediately at",
+    'hello@fanoni.ai. All your existing sessions have been signed out',
+    'for your safety.',
+    '',
+    '—',
+    'This email is sent for every password change. It cannot be disabled.',
+  ].join('\n');
+  return adapter().send({
+    to: input.to, subject, preview, text: bodyText, template: 'password-changed',
+  });
+}
 
 export { type SendResult } from './types.js';
