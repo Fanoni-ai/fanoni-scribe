@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // 'autoUpdate' replaces the cached SW + assets on every visit without
+      // autoUpdate replaces the cached SW + assets on every visit without
       // requiring the user to accept a prompt. Critical during active dev so
       // a stale precache doesn't render an old build over a new backend.
       registerType: 'autoUpdate',
