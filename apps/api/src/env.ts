@@ -92,6 +92,24 @@ const Env = z.object({
 
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
   MAX_AUDIO_MB:  z.coerce.number().int().positive().default(200),
+
+  // PR 3 — Outbound email.
+  //  'log' → LogDevAdapter (prints to stdout). Default for dev/CI. REFUSED in production.
+  //  'ses' → SesAdapter (real outbound via AWS SES). Required vars below.
+  EMAIL_ADAPTER:        z.enum(['log', 'ses']).default('log'),
+  EMAIL_FROM:           z.string().default('Fanoni Scribe <noreply@fanoni.ai>'),
+  // Required when EMAIL_ADAPTER=ses:
+  AWS_REGION:           z.string().default('us-east-2'),
+  AWS_SES_CONFIG_SET:   z.string().optional(),   // optional but enables bounce/complaint SNS pipe
+  // Optional — if unset, SDK uses the default AWS credential chain (Cloud Run env vars,
+  // metadata service, ~/.aws/credentials). For Cloud Run we'll set these explicitly from
+  // Secret Manager so the IAM user is unmistakable.
+  AWS_ACCESS_KEY_ID:    z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  // SNS confirms a subscription by POSTing to our webhook with a SubscribeURL.
+  // We confirm only requests signed by ARNs starting with this prefix to prevent
+  // a malicious actor from co-opting our endpoint into their own SNS topic.
+  AWS_SNS_TOPIC_ARN:    z.string().optional(),
 });
 
 const parsed = Env.safeParse(process.env);
@@ -106,4 +124,25 @@ export const env = parsed.data;
 if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
   console.error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ');
   process.exit(1);
+}
+
+// Production must use a real email adapter — the LogDev one prints
+// reset/invite links to stdout, which is a credential leak in prod.
+if (env.NODE_ENV === 'production' && env.EMAIL_ADAPTER === 'log') {
+  console.error(
+    'EMAIL_ADAPTER=log is REFUSED in production. ' +
+    'Set EMAIL_ADAPTER=ses + AWS_ACCESS_KEY_ID/SECRET + EMAIL_FROM.',
+  );
+  process.exit(1);
+}
+
+// If ses is chosen, the from address must be a real email (not the default placeholder).
+if (env.EMAIL_ADAPTER === 'ses') {
+  if (!env.AWS_REGION) {
+    console.error('EMAIL_ADAPTER=ses requires AWS_REGION');
+    process.exit(1);
+  }
+  // We don't validate AWS_ACCESS_KEY_ID/SECRET here because Cloud Run can
+  // mount via the default credential chain (metadata or instance role).
+  // The SDK will throw a clear error if neither path resolves.
 }

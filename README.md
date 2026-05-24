@@ -242,6 +242,44 @@ See [`deploy/README.md`](deploy/README.md). One-shot for a fresh project:
 
 Day-2 deploys are automatic on push to `main` via `.github/workflows/deploy.yml`. Bootstrap once with `./deploy/scripts/13-github-wif.sh` — it provisions the Workload Identity pool + deployer service account + IAM bindings, then prints the four repo Variables you paste into GitHub. After that, every PR that lands on main only rebuilds + redeploys the services whose source actually changed; migrations only run if `apps/api/src/db/migrations/**` changed.
 
+### Production email (AWS SES)
+
+Email (signup-verify, password-reset, team-invite, password-changed-notification) is sent via AWS SES — BAA-eligible, sub-cent per send.
+
+**One-time setup** (per AWS account):
+
+```sh
+# 1. Provision SES identity, configuration set, SNS topic, runtime IAM user.
+#    Prints DKIM CNAMEs you must add to fanoni.ai DNS + an access key (once).
+./deploy/scripts/15-ses-setup.sh
+
+# 2. Push the printed access key into GCP Secret Manager + grant the api SA access.
+./deploy/scripts/16-ses-secrets.sh
+
+# 3. Redeploy the api so it picks up EMAIL_ADAPTER=ses + the new secret mounts.
+./deploy/scripts/09-deploy-api.sh
+```
+
+**DNS records to add at your fanoni.ai registrar** (Namecheap / GoDaddy / other):
+
+| Type | Name | Value |
+|---|---|---|
+| CNAME | `<dkim-token-1>._domainkey.fanoni.ai` | `<dkim-token-1>.dkim.amazonses.com` |
+| CNAME | `<dkim-token-2>._domainkey.fanoni.ai` | `<dkim-token-2>.dkim.amazonses.com` |
+| CNAME | `<dkim-token-3>._domainkey.fanoni.ai` | `<dkim-token-3>.dkim.amazonses.com` |
+| TXT   | `fanoni.ai` (apex) | `v=spf1 include:amazonses.com ~all` (merge with existing SPF) |
+| TXT   | `_dmarc.fanoni.ai` | `v=DMARC1; p=none; rua=mailto:dmarc-reports@fanoni.ai` |
+
+The 3 DKIM tokens are printed by `15-ses-setup.sh` — copy them from there. Wait 5-30 min after adding for AWS to verify; re-run the script and `VerifiedForSendingStatus=True` confirms.
+
+> **SPF gotcha:** you can have at most ONE SPF record per domain. If you already have a `v=spf1 …` TXT record, merge `include:amazonses.com` into it — don't add a second.
+
+**SES sandbox → production:** new AWS accounts start in sandbox (200/day, can only send to verified addresses). After DKIM is green, file a production-access request at AWS Console → SES → Account dashboard → Request production access. Approval usually 24-48h. Until then, you can only send to addresses you've verified via `aws sesv2 create-email-identity --email-identity <addr>` + the click-link.
+
+**Bounce/complaint handling:** SES publishes events to SNS, which POSTs to `/api/webhooks/ses` (the api endpoint). Bounces (permanent only) and complaints add the address to `email_suppressions`, and every future send checks this table first. AWS-side suppression also enabled as a second layer.
+
+**Local dev:** keep `EMAIL_ADAPTER=log` (the default). The `LogDevAdapter` prints the rendered email + clickable link to stdout — `docker compose logs -f api | grep email`. Production refuses to boot with `EMAIL_ADAPTER=log` to prevent accidentally leaking reset tokens into Cloud Run logs.
+
 ## Architecture
 
 ```
