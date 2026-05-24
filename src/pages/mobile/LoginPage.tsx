@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
 import { auth, ApiError } from '../../lib/api';
-import { isGoogleConfigured, signInWithGoogle } from '../../lib/google-oauth';
+import { isGoogleConfigured, preloadGoogleSignIn, signInWithGoogle } from '../../lib/google-oauth';
 
 /* Everyone goes to /web — the responsive shell adapts to viewport width. */
 function destAfterLogin(): string {
@@ -24,6 +24,8 @@ export function LoginPage() {
   useEffect(() => {
     if (user) navigate(destAfterLogin(), { replace: true });
   }, [user, navigate]);
+
+  useEffect(() => { void preloadGoogleSignIn(); }, []);
 
   const canSubmit = email.length > 0 && password.length > 0 && !submitting;
 

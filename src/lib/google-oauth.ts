@@ -1,31 +1,31 @@
 /* Google OAuth — frontend helper.
  *
- * Wraps the Google Identity Services JS library (loaded lazily from
- * https://accounts.google.com/gsi/client) and exposes a single
- * Promise-based call `signInWithGoogle()` that opens the Google popup,
- * waits for the user to pick an account, and resolves with the ID token.
+ * WHY the hidden-button approach:
  *
- * Backend then verifies that token via services/google-oauth.ts and
- * either issues a session (POST /api/auth/sso/google) or creates a new
- * tenant + Owner (POST /api/auth/signup/google).
+ *   gsi.prompt() is One Tap — a passive overlay that browsers suppress
+ *   when 3rd-party cookies are restricted or after a cancelled attempt.
+ *   It also requires prompt() to run in a user-gesture context, but
+ *   `await loadGsi()` breaks that chain.
  *
- * Configuration: set VITE_GOOGLE_OAUTH_CLIENT_ID at build time (must
- * match the backend's GOOGLE_OAUTH_CLIENT_ID). When unset,
- * `isGoogleConfigured()` returns false + the SignupPage/LoginPage
- * Google buttons render a "needs setup" notice on click instead of
- * silently failing.
+ *   The reliable path: pre-load GSI on mount, render an official Google
+ *   button in a hidden off-screen div (ux_mode=popup), then forward our
+ *   button's click to it synchronously so Chrome's popup-blocker sees a
+ *   real user gesture → popup always opens.
+ *
+ * Usage (in a component):
+ *
+ *   useEffect(() => { void preloadGoogleSignIn(); }, []);
+ *
+ *   // Inside a click handler (synchronous):
+ *   const token = await signInWithGoogle();
  */
 
 declare global {
   interface Window {
     google?: {
       accounts: {
-        oauth2: {
-          initTokenClient: (config: TokenClientConfig) => TokenClient;
-        };
         id: {
           initialize: (config: IdInitConfig) => void;
-          prompt: (callback?: (notification: PromptMomentNotification) => void) => void;
           renderButton: (parent: HTMLElement, config: RenderButtonConfig) => void;
           disableAutoSelect: () => void;
         };
@@ -34,27 +34,11 @@ declare global {
   }
 }
 
-// Minimal types — Google's own @types/gapi is huge and we use a small surface.
-interface TokenClientConfig {
-  client_id: string;
-  scope: string;
-  callback: (resp: { access_token?: string; error?: string }) => void;
-}
-interface TokenClient {
-  requestAccessToken: () => void;
-}
 interface IdInitConfig {
   client_id: string;
   callback: (resp: { credential: string }) => void;
-  auto_select?: boolean;
-  cancel_on_tap_outside?: boolean;
   ux_mode?: 'popup' | 'redirect';
-}
-interface PromptMomentNotification {
-  isNotDisplayed(): boolean;
-  isSkippedMoment(): boolean;
-  getNotDisplayedReason(): string;
-  getSkippedReason(): string;
+  cancel_on_tap_outside?: boolean;
 }
 interface RenderButtonConfig {
   type?: 'standard' | 'icon';
@@ -65,97 +49,128 @@ interface RenderButtonConfig {
   width?: number;
 }
 
-const GSI_SRC = 'https://accounts.google.com/gsi/client';
+const GSI_SRC  = 'https://accounts.google.com/gsi/client';
 const CLIENT_ID = (import.meta as unknown as {
   env?: { VITE_GOOGLE_OAUTH_CLIENT_ID?: string };
 }).env?.VITE_GOOGLE_OAUTH_CLIENT_ID ?? '';
 
+export function isGoogleConfigured(): boolean { return CLIENT_ID.length > 0; }
+export function getGoogleClientId(): string   { return CLIENT_ID; }
+
+// ── internal state ──────────────────────────────────────────────────────────
+
 let scriptPromise: Promise<void> | null = null;
 
-/** True only when both Google's lib and our client ID are available. */
-export function isGoogleConfigured(): boolean {
-  return CLIENT_ID.length > 0;
-}
-
-export function getGoogleClientId(): string {
-  return CLIENT_ID;
-}
-
-/** Load the Google Identity Services script (idempotent). Resolves
- *  when window.google.accounts.id is callable. */
 function loadGsi(): Promise<void> {
   if (typeof window === 'undefined') return Promise.reject(new Error('Not in browser'));
-  if (window.google?.accounts?.id) return Promise.resolve();
-  if (scriptPromise) return scriptPromise;
+  if (window.google?.accounts?.id)   return Promise.resolve();
+  if (scriptPromise)                  return scriptPromise;
   scriptPromise = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${GSI_SRC}"]`);
     if (existing) {
-      // Race: another caller is loading it. Wait for it.
       existing.addEventListener('load',  () => resolve());
       existing.addEventListener('error', () => reject(new Error('Failed to load Google Identity Services')));
       return;
     }
-    const s = document.createElement('script');
-    s.src   = GSI_SRC;
-    s.async = true;
-    s.defer = true;
-    s.onload  = () => resolve();
-    s.onerror = () => reject(new Error('Failed to load Google Identity Services'));
+    const s    = document.createElement('script');
+    s.src      = GSI_SRC;
+    s.async    = true;
+    s.defer    = true;
+    s.onload   = () => resolve();
+    s.onerror  = () => reject(new Error('Failed to load Google Identity Services'));
     document.head.appendChild(s);
   });
   return scriptPromise;
 }
 
-/** Open the Google account picker + resolve with the ID token.
- *
- *  Uses the "popup" UX (NOT One Tap) so it's predictable across
- *  browsers + doesn't surprise users. Rejects if the user dismisses
- *  the popup or Google fails to issue a token. */
-export async function signInWithGoogle(): Promise<string> {
-  if (!isGoogleConfigured()) {
-    throw new Error('Google sign-in is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID at build time.');
-  }
+let hiddenContainer: HTMLDivElement | null = null;
+let pendingResolve:  ((token: string) => void) | null = null;
+let pendingReject:   ((err: Error) => void) | null = null;
+
+// ── public API ──────────────────────────────────────────────────────────────
+
+/** Pre-load GSI and render the hidden Google button. Call this in useEffect
+ *  on every page that has a "Continue with Google" button so the button is
+ *  ready before the user clicks — keeps signInWithGoogle() synchronous. */
+export async function preloadGoogleSignIn(): Promise<void> {
+  if (!isGoogleConfigured()) return;
+  if (hiddenContainer)       return;
+
   await loadGsi();
+  const gsi = window.google?.accounts?.id;
+  if (!gsi) return;
+
+  hiddenContainer = document.createElement('div');
+  // Off-screen but not display:none — GSI won't render into a hidden element.
+  hiddenContainer.style.cssText =
+    'position:fixed;top:-9999px;left:-9999px;width:200px;height:50px;overflow:hidden;';
+  document.body.appendChild(hiddenContainer);
+
+  gsi.initialize({
+    client_id: CLIENT_ID,
+    ux_mode:   'popup',
+    callback:  (resp) => {
+      if (resp.credential) pendingResolve?.(resp.credential);
+      else                 pendingReject?.(new Error('Google sign-in returned no credential'));
+      pendingResolve = null;
+      pendingReject  = null;
+    },
+    cancel_on_tap_outside: true,
+  });
+
+  gsi.renderButton(hiddenContainer, { type: 'standard', size: 'large' });
+}
+
+/** Open the Google account-picker popup and resolve with the ID token.
+ *  MUST be called from a synchronous click handler so the popup is not
+ *  blocked. Call preloadGoogleSignIn() in useEffect first. */
+export function signInWithGoogle(): Promise<string> {
+  if (!isGoogleConfigured()) {
+    return Promise.reject(new Error(
+      'Google sign-in is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID at build time.',
+    ));
+  }
+  if (!hiddenContainer) {
+    return Promise.reject(new Error(
+      'Google sign-in not ready — preloadGoogleSignIn() not called yet.',
+    ));
+  }
 
   return new Promise<string>((resolve, reject) => {
-    const gsi = window.google?.accounts?.id;
-    if (!gsi) {
-      reject(new Error('Google Identity Services not available'));
+    pendingResolve = resolve;
+    pendingReject  = reject;
+
+    // Forward the click to the hidden official Google button. Because this
+    // runs synchronously inside the original click handler, Chrome counts it
+    // as a user gesture and allows the popup.
+    const btn = hiddenContainer!.querySelector<HTMLElement>(
+      '[role="button"], button',
+    );
+    if (!btn) {
+      pendingResolve = null;
+      pendingReject  = null;
+      reject(new Error('Google sign-in button not rendered yet. Try reloading.'));
       return;
     }
-
-    // ux_mode: 'popup' opens a real popup window instead of the One Tap
-    // overlay. One Tap gets suppressed by browsers and after failed attempts;
-    // the popup is reliable on button click.
-    gsi.initialize({
-      client_id: CLIENT_ID,
-      ux_mode: 'popup',
-      callback: (resp) => {
-        if (resp.credential) resolve(resp.credential);
-        else reject(new Error('Google sign-in returned no credential'));
-      },
-      cancel_on_tap_outside: true,
-    });
-
-    gsi.prompt((notification) => {
-      if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-        const reason = notification.isNotDisplayed()
-          ? notification.getNotDisplayedReason()
-          : notification.getSkippedReason();
-        reject(new Error(`Google sign-in was cancelled (${reason}). Try again.`));
-      }
-    });
+    btn.click();
   });
 }
 
-/** Render the official Google "Continue with Google" branded button
- *  into the given element. Useful when the in-page button needs to
- *  match Google's brand guidelines exactly. We mostly use our own
- *  styled button + signInWithGoogle() for visual consistency, but
- *  this is here if a screen wants the branded one. */
+/** Render the official Google branded button directly into an element.
+ *  Use when the page wants Google's own branding rather than our styled button. */
 export async function renderOfficialButton(el: HTMLElement, mode: 'signin' | 'signup'): Promise<void> {
   if (!isGoogleConfigured()) return;
   await loadGsi();
+  window.google?.accounts.id.initialize({
+    client_id: CLIENT_ID,
+    ux_mode:   'popup',
+    callback:  (resp) => {
+      if (resp.credential) pendingResolve?.(resp.credential);
+      else                 pendingReject?.(new Error('No credential'));
+      pendingResolve = null;
+      pendingReject  = null;
+    },
+  });
   window.google?.accounts.id.renderButton(el, {
     type:  'standard',
     theme: 'outline',

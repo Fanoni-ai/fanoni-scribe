@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { auth, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
-import { isGoogleConfigured, signInWithGoogle } from '../../lib/google-oauth';
+import { isGoogleConfigured, preloadGoogleSignIn, signInWithGoogle } from '../../lib/google-oauth';
 
 export function SignupPage() {
   const navigate = useNavigate();
@@ -39,6 +39,8 @@ export function SignupPage() {
 
   // If a previous session is restored on /signup, send the user home.
   useEffect(() => { if (user) navigate('/web', { replace: true }); }, [user, navigate]);
+
+  useEffect(() => { void preloadGoogleSignIn(); }, []);
 
   // Google button is shown ALWAYS, with two behaviors:
   //   • Configured (VITE_GOOGLE_OAUTH_CLIENT_ID set + backend status ok):
