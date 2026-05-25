@@ -145,6 +145,9 @@ visitsRouter.get('/:id', async (req, res, next) => {
 const CreateVisitInput = z.object({
   patientId: z.string(),
   chiefComplaint: z.string().optional(),
+  /** Note template to use for SOAP generation. Omit = falls back to the
+   *  tenant's default template, or the community SOAP if none set. */
+  templateId: z.string().optional(),
 });
 
 visitsRouter.post('/', async (req, res, next) => {
@@ -161,9 +164,9 @@ visitsRouter.post('/', async (req, res, next) => {
       if (prows.length === 0) throw new HttpError(404, 'not-found', 'Patient not found in tenant');
 
       await client.query(
-        `INSERT INTO visits (id, tenant_id, patient_id, provider_id, chief_complaint, status)
-         VALUES ($1,$2,$3,$4,$5,'in-progress')`,
-        [id, req.user!.tid, input.patientId, req.user!.sub, input.chiefComplaint ?? null],
+        `INSERT INTO visits (id, tenant_id, patient_id, provider_id, chief_complaint, template_id, status)
+         VALUES ($1,$2,$3,$4,$5,$6,'in-progress')`,
+        [id, req.user!.tid, input.patientId, req.user!.sub, input.chiefComplaint ?? null, input.templateId ?? null],
       );
 
       const { rows } = await client.query<VisitRow>(

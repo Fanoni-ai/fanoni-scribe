@@ -20,6 +20,7 @@ import { telemedRouter } from './routes/telemed.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { adminSuppressionsRouter } from './routes/admin-suppressions.js';
 import { testHelpersRouter } from './routes/test-helpers.js';
+import { templatesRouter } from './routes/templates.js';
 import { log } from './log.js';
 
 export function createApp() {
@@ -150,6 +151,8 @@ export function createApp() {
   app.use('/api/webhooks', webhooksRouter);
   // Admin endpoints — Owner-only. Mount before catch-all '/api'.
   app.use('/api/admin/suppressions', adminSuppressionsRouter);
+  // Note templates — community + per-tenant. Mount before catch-all '/api'.
+  app.use('/api/templates', templatesRouter);
   // Test-only helpers — only mounted in dev/test. The boot guard in env.ts
   // already refuses production with EMAIL_ADAPTER=log; this is the same
   // pattern for test scaffolding. If /api/_test/* responds in production,
