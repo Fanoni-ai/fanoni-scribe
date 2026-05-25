@@ -389,7 +389,8 @@ export const visits = {
   list:   (params?: { status?: ApiVisit['status']; patientId?: string }) =>
     api<{ visits: ApiVisit[] }>(`/visits${qs(params)}`),
   get:    (id: string) => api<ApiVisit>(`/visits/${id}`),
-  create: (patientId: string, chiefComplaint?: string) => api<ApiVisit>('/visits', { method: 'POST', body: { patientId, chiefComplaint } }),
+  create: (patientId: string, chiefComplaint?: string, templateId?: string) =>
+    api<ApiVisit>('/visits', { method: 'POST', body: { patientId, chiefComplaint, templateId } }),
   edit:   (id: string, body: { chiefComplaint?: string; soap?: ApiSoap; mode?: ApiVisit['mode'] }) => api<ApiVisit>(`/visits/${id}`, { method: 'PATCH', body }),
   sign:   (id: string) => api<ApiVisit>(`/visits/${id}/sign`, { method: 'POST' }),
   cancel: (id: string) => api<{ ok: true }>(`/visits/${id}/cancel`, { method: 'POST' }),
@@ -751,6 +752,48 @@ export interface ApiVisitClinicalBundle {
 
 export const health = {
   get: () => api<ApiHealth>('/health', { skipRefresh: true }),
+};
+
+// — note templates —
+
+export interface ApiTemplateSection {
+  key: string;
+  label: string;
+  type: 'text' | 'list' | 'object';
+  prompt_hint: string;
+}
+
+export interface ApiTemplate {
+  id: string;
+  /** null = community template (visible to every tenant, immutable). */
+  tenantId: string | null;
+  name: string;
+  description: string | null;
+  category: 'soap' | 'dap' | 'discharge' | 'h-and-p' | 'group-therapy'
+          | 'initial-interview' | 'follow-up' | 'custom';
+  sections: ApiTemplateSection[];
+  isDefault: boolean;
+  isCommunity: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiTemplateSuggestion {
+  templateId: string;
+  templateName: string;
+  confidence: 'high' | 'medium' | 'low';
+  rationale: string;
+}
+
+export const templates = {
+  list: (includeArchived = false) =>
+    api<{ templates: ApiTemplate[] }>(`/templates${qs({ includeArchived: includeArchived ? 'true' : undefined })}`),
+  get: (id: string) => api<ApiTemplate>(`/templates/${id}`),
+  /** Gemini-Flash-ranked template picks for a chief complaint. Returns []
+   *  if Gemini is unconfigured — UI should hide the panel in that case. */
+  suggest: (body: { chiefComplaint: string; patientContext?: string; limit?: number }) =>
+    api<{ suggestions: ApiTemplateSuggestion[] }>(`/templates/suggest`, { method: 'POST', body }),
 };
 
 export const clinical = {
