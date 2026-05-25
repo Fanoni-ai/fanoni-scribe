@@ -167,6 +167,26 @@ export interface ApiVisit {
   providerName: string;
   signedByName: string | null;
   signedAt: string | null;
+  /** Number of HIPAA-style amendments to this signed note. 0 = unedited. */
+  amendmentCount: number;
+  /** Timestamp of the most recent amendment, or null if never amended. */
+  lastAmendedAt: string | null;
+  /** Display name of the user who most recently amended. */
+  lastAmendedByName: string | null;
+}
+
+/** One row from /api/visits/:id/amendments. Newest first. */
+export interface ApiVisitAmendment {
+  id: string;
+  amendedAt: string;
+  amendedBy: { id: string; name: string };
+  /** Full SOAP snapshot BEFORE this amendment. Used to compute diffs. */
+  priorSoap: ApiSoap | null;
+  /** Full SOAP snapshot AFTER this amendment. Matches what the visit looked
+   *  like immediately post-edit (the latest one equals current visit.soap). */
+  newSoap: ApiSoap | null;
+  reason: string;
+  changedSections: string[];
 }
 
 export interface ApiSoap {
@@ -370,6 +390,14 @@ export const visits = {
   edit:   (id: string, body: { chiefComplaint?: string; soap?: ApiSoap }) => api<ApiVisit>(`/visits/${id}`, { method: 'PATCH', body }),
   sign:   (id: string) => api<ApiVisit>(`/visits/${id}/sign`, { method: 'POST' }),
   cancel: (id: string) => api<{ ok: true }>(`/visits/${id}/cancel`, { method: 'POST' }),
+  /** Amend a SIGNED visit. Reason is required (>=5 chars) and goes into
+   *  the audit trail. The original sign + signature are preserved; an
+   *  amendment row records the prior + new SOAP. Use edit() for drafts. */
+  amend:  (id: string, body: { soap: ApiSoap; chiefComplaint?: string; reason: string; changedSections?: string[] }) =>
+    api<ApiVisit>(`/visits/${id}/amend`, { method: 'POST', body }),
+  /** Full amendment history for a visit, newest first. */
+  amendments: (id: string) =>
+    api<{ amendments: ApiVisitAmendment[] }>(`/visits/${id}/amendments`),
   /** Legacy single-signer consent — kept for backwards compatibility.
    *  Hits the patient slot. New code should use `consents.signForVisit()`
    *  which lets a guardian/family signer sign their own slot. */

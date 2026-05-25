@@ -20,6 +20,8 @@ import { Icon } from '../../components/Icon';
 import { CitationBadge } from '../../components/CitationBadge';
 import { Loading, ErrorView, Empty } from '../../components/AsyncState';
 import { fmtDateTime, fmtDuration } from '../../lib/format';
+import { AmendModal } from '../../components/AmendModal';
+import { AmendHistoryDrawer } from '../../components/AmendHistoryDrawer';
 
 const WAVE_BARS = 80;
 
@@ -33,6 +35,8 @@ function VisitDetail({ id }: { id: string }) {
   const navigate = useNavigate();
   const { data: visit, error, loading, refetch } = useFetch(`visit:${id}`, () => visitsApi.get(id), [id]);
   const [signing, setSigning] = useState(false);
+  const [amendOpen, setAmendOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   async function onSign() {
     if (!visit) return;
@@ -57,6 +61,17 @@ function VisitDetail({ id }: { id: string }) {
   const action = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <span className={`wchip ${visit.status}`}>{capitalize(visit.status)}</span>
+      {visit.amendmentCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setHistoryOpen(true)}
+          className="btn btn-sm"
+          title={`${visit.amendmentCount} amendment${visit.amendmentCount === 1 ? '' : 's'} — view history`}
+          style={{ background: 'var(--blue-50, #eef4ff)', color: 'var(--blue-700, #1e3a8a)', border: 'none' }}
+        >
+          Amended × {visit.amendmentCount}
+        </button>
+      )}
       {isDraft && (
         <>
           <button className="btn btn-sm" onClick={() => navigate(`/web/visits/${visit.id}/review`)}>
@@ -67,6 +82,16 @@ function VisitDetail({ id }: { id: string }) {
             {signing ? 'Signing…' : 'Sign & send'}
           </button>
         </>
+      )}
+      {isSigned && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => setAmendOpen(true)}
+          title="Edit + re-sign this note (HIPAA addendum)"
+        >
+          <Icon.Edit style={{ width: 13, height: 13 }} /> Edit &amp; re-sign
+        </button>
       )}
     </div>
   );
@@ -124,7 +149,7 @@ function VisitDetail({ id }: { id: string }) {
       </div>
 
       {isSigned && (
-        <div style={{ padding: '0 32px 32px' }}>
+        <div style={{ padding: '0 32px 32px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{
             padding: '12px 16px', background: 'var(--success-bg)',
             color: 'var(--success)', borderRadius: 10,
@@ -133,7 +158,40 @@ function VisitDetail({ id }: { id: string }) {
             <Icon.Check style={{ width: 14, height: 14 }} />
             Signed {visit.signedAt ? fmtDateTime(visit.signedAt) : ''} by {visit.signedByName}.
           </div>
+          {visit.amendmentCount > 0 && (
+            <div style={{
+              padding: '10px 14px', background: 'var(--surface-2, #f4f6fa)',
+              color: 'var(--fg-2)', borderRadius: 10,
+              fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 8,
+            }}>
+              <Icon.Edit style={{ width: 12, height: 12 }} />
+              Amended {visit.amendmentCount} time{visit.amendmentCount === 1 ? '' : 's'}
+              {visit.lastAmendedAt && (
+                <> · last by {visit.lastAmendedByName} {fmtDateTime(visit.lastAmendedAt)}</>
+              )}
+              {' · '}
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                style={{ background: 'transparent', border: 0, padding: 0, color: 'var(--blue-600)', cursor: 'pointer', fontSize: 12 }}
+              >View history</button>
+            </div>
+          )}
         </div>
+      )}
+
+      {amendOpen && (
+        <AmendModal
+          visit={visit}
+          onClose={() => setAmendOpen(false)}
+          onAmended={() => { refetch(); }}
+        />
+      )}
+      {historyOpen && (
+        <AmendHistoryDrawer
+          visitId={visit.id}
+          onClose={() => setHistoryOpen(false)}
+        />
       )}
     </>
   );

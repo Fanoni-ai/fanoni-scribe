@@ -37,6 +37,11 @@ interface VisitRow {
   signed_by_name: string | null;
   signed_at: string | null;
   provider_name: string;
+  // PR: inline edit + amend. Denormalized on visits so list views don't
+  // need to join visit_amendments.
+  amendment_count: number;
+  last_amended_at: string | null;
+  last_amended_by_name: string | null;
 }
 
 function row2json(r: VisitRow) {
@@ -62,6 +67,9 @@ function row2json(r: VisitRow) {
     providerName: r.provider_name,
     signedByName: r.signed_by_name,
     signedAt: r.signed_at,
+    amendmentCount: r.amendment_count ?? 0,
+    lastAmendedAt: r.last_amended_at,
+    lastAmendedByName: r.last_amended_by_name,
   };
 }
 
@@ -74,7 +82,8 @@ const LIST_COLUMNS = `
   p.problems  AS patient_problems,
   p.allergies AS patient_allergies,
   pr.name AS provider_name,
-  s.name  AS signed_by_name
+  s.name  AS signed_by_name,
+  a.name  AS last_amended_by_name
 `;
 // Note: the JOIN to users (pr, s) crosses tenant boundary intentionally —
 // users isn't under RLS. The visit row IS under RLS, which gates everything.
@@ -83,6 +92,7 @@ const LIST_JOINS = `
   JOIN patients p ON p.id = v.patient_id
   JOIN users    pr ON pr.id = v.provider_id
   LEFT JOIN users s  ON s.id  = v.signed_by
+  LEFT JOIN users a  ON a.id  = v.last_amended_by
 `;
 
 visitsRouter.get('/', async (req, res, next) => {
@@ -302,6 +312,162 @@ visitsRouter.post('/:id/sign', async (req, res, next) => {
       outcome: 'success', req,
     });
     res.json(row2json(visit));
+  } catch (err) { next(err); }
+});
+
+/* POST /api/visits/:id/amend — HIPAA addendum on a SIGNED visit.
+ *
+ * The PATCH /:id route refuses to touch signed visits. This route lets
+ * the original signer (or any user with edit rights) amend the SOAP
+ * AFTER it's been signed, with:
+ *   - REQUIRED reason text (>= 5 chars) — auditable record of WHY
+ *   - prior soap snapshotted into visit_amendments before the update
+ *   - new soap saved as both visits.soap (current) and visit_amendments.new_soap
+ *   - amendment_count + last_amended_at + last_amended_by denormalized
+ *   - audit event 'visit.amended' with the changed-sections list
+ *
+ * The original signature + signed_at + signed_by are PRESERVED — the
+ * note still shows "Signed at T by X" and now also shows "Amended Y times,
+ * last by Z at T'". Original visit history is reconstructible by walking
+ * visit_amendments in reverse chronological order.
+ */
+const AmendInput = z.object({
+  /* Required. The complete new SOAP shape. Backend doesn't merge — caller
+   * must send the full new value so partial-update conflicts are impossible. */
+  soap: z.unknown(),
+  /* Optional. If included, the chief complaint is also amended. */
+  chiefComplaint: z.string().optional(),
+  /* Required. Why was the record changed? Forces deliberate edits.
+   * Stored in visit_amendments.reason + the audit event meta. */
+  reason: z.string().min(5).max(500),
+  /* Optional. Human-readable list of which sections changed (e.g.
+   * ['hpi','plan']). Stored as visit_amendments.changed_sections and
+   * surfaced in list views as "HPI · Plan" badges. */
+  changedSections: z.array(z.string()).optional(),
+});
+
+visitsRouter.post('/:id/amend', async (req, res, next) => {
+  try {
+    const input = AmendInput.parse(req.body);
+
+    const { visit, amendment } = await withTenant(req.user!.tid, async (client) => {
+      // Lock the row + read the current SOAP so we can snapshot it.
+      const cur = await client.query<{ status: string; soap: unknown; chief_complaint: string | null }>(
+        'SELECT status, soap, chief_complaint FROM visits WHERE id = $1 FOR UPDATE',
+        [req.params.id],
+      );
+      const v = cur.rows[0];
+      if (!v) throw new HttpError(404, 'not-found', 'Visit not found');
+      if (v.status !== 'signed') {
+        throw new HttpError(
+          409,
+          'conflict',
+          `Cannot amend a visit in status "${v.status}". Use PATCH /:id for drafts.`,
+        );
+      }
+
+      // Write the amendment row first — preserves history even if the
+      // visits UPDATE somehow fails.
+      const ins = await client.query<{ id: string; amended_at: string }>(
+        `INSERT INTO visit_amendments
+           (tenant_id, visit_id, amended_by, prior_soap, new_soap, reason, changed_sections)
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7)
+         RETURNING id, amended_at`,
+        [
+          req.user!.tid,
+          req.params.id,
+          req.user!.sub,
+          JSON.stringify(v.soap),
+          JSON.stringify(input.soap),
+          input.reason,
+          input.changedSections ?? null,
+        ],
+      );
+
+      // Apply the new SOAP + bump denormalized counters.
+      const sets = ['soap = $1::jsonb', 'updated_at = NOW()',
+                    'amendment_count = amendment_count + 1',
+                    'last_amended_at = NOW()',
+                    'last_amended_by = $2'];
+      const params: unknown[] = [JSON.stringify(input.soap), req.user!.sub];
+      if (input.chiefComplaint !== undefined) {
+        params.push(input.chiefComplaint);
+        sets.push(`chief_complaint = $${params.length}`);
+      }
+      params.push(req.params.id);
+      await client.query(
+        `UPDATE visits SET ${sets.join(', ')} WHERE id = $${params.length}`,
+        params,
+      );
+
+      const { rows } = await client.query<VisitRow>(
+        `SELECT ${LIST_COLUMNS} ${LIST_JOINS} WHERE v.id = $1`,
+        [req.params.id],
+      );
+      return { visit: rows[0], amendment: ins.rows[0] };
+    });
+
+    await writeAudit({
+      tenantId: req.user!.tid,
+      actorId: req.user!.sub,
+      actorName: req.user!.name,
+      action: 'visit.amended',
+      targetKind: 'visit',
+      targetId: req.params.id,
+      outcome: 'success',
+      req,
+      meta: {
+        amendmentId: amendment.id,
+        reason: input.reason,
+        changedSections: input.changedSections ?? [],
+      },
+    });
+
+    res.json(row2json(visit));
+  } catch (err) { next(err); }
+});
+
+/* GET /api/visits/:id/amendments — chronological history of edits on a
+ * signed visit. Returns newest first so the UI can render a top-down
+ * "X minutes ago: Dr. Jones edited HPI" feed.
+ *
+ * Each entry includes the prior_soap snapshot so the client can compute
+ * a diff without re-fetching anything else. The current SOAP is on the
+ * visit row from GET /:id. */
+visitsRouter.get('/:id/amendments', async (req, res, next) => {
+  try {
+    const rows = await withTenant(req.user!.tid, async (client) => {
+      const r = await client.query<{
+        id: string;
+        amended_at: string;
+        amended_by: string;
+        amended_by_name: string;
+        prior_soap: unknown;
+        new_soap: unknown;
+        reason: string;
+        changed_sections: string[] | null;
+      }>(
+        `SELECT a.id, a.amended_at, a.amended_by, a.prior_soap, a.new_soap, a.reason, a.changed_sections,
+                u.name AS amended_by_name
+           FROM visit_amendments a
+           JOIN users u ON u.id = a.amended_by
+          WHERE a.visit_id = $1
+          ORDER BY a.amended_at DESC`,
+        [req.params.id],
+      );
+      return r.rows;
+    });
+    res.json({
+      amendments: rows.map((r) => ({
+        id: r.id,
+        amendedAt: r.amended_at,
+        amendedBy: { id: r.amended_by, name: r.amended_by_name },
+        priorSoap: r.prior_soap,
+        newSoap: r.new_soap,
+        reason: r.reason,
+        changedSections: r.changed_sections ?? [],
+      })),
+    });
   } catch (err) { next(err); }
 });
 

@@ -39,7 +39,8 @@ export type AuditAction =
   | 'team.invite-sent'
   | 'team.invite-accepted'
   | 'team.invite-cancelled'
-  | 'team.invite-resent';
+  | 'team.invite-resent'
+  | 'visit.amended';
 
 export interface AuditInput {
   tenantId: string;
