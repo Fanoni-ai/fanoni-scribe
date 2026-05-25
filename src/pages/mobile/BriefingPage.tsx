@@ -262,13 +262,33 @@ function TemplateSuggestPanel({
                     padding: 'var(--s-3)',
                     borderRadius: 'var(--r-2)',
                     border: picked
-                      ? '2px solid var(--accent)'
+                      ? '2px solid var(--brand-blue)'
                       : '1px solid var(--border)',
-                    background: picked ? 'var(--accent-soft)' : 'var(--surface)',
+                    // Subtle tint of the brand blue when picked. Use a low-alpha
+                    // overlay rather than a new token so it works in light + dark.
+                    background: picked
+                      ? 'color-mix(in srgb, var(--brand-blue) 10%, var(--surface))'
+                      : 'var(--surface)',
+                    boxShadow: picked
+                      ? '0 0 0 3px color-mix(in srgb, var(--brand-blue) 18%, transparent)'
+                      : 'none',
                     cursor: 'pointer',
+                    transition: 'border-color 120ms, background 120ms, box-shadow 120ms',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
+                    {/* Always-on checkbox-style affordance — readable even when
+                     *  color contrast isn't (color-blind a11y). Filled when picked. */}
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 18, height: 18, borderRadius: 4, flexShrink: 0,
+                        border: `2px solid ${picked ? 'var(--brand-blue)' : 'var(--border-strong)'}`,
+                        background: picked ? 'var(--brand-blue)' : 'transparent',
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        color: '#fff', fontSize: 12, lineHeight: 1, fontWeight: 700,
+                      }}
+                    >{picked ? '✓' : ''}</span>
                     <strong>{s.templateName}</strong>
                     <span
                       className={`tag tag--${s.confidence === 'high' ? 'signed' : s.confidence === 'medium' ? 'draft' : 'processing'}`}
@@ -277,7 +297,7 @@ function TemplateSuggestPanel({
                       {s.confidence}
                     </span>
                   </div>
-                  <div className="text-3 t-small" style={{ marginTop: 'var(--s-1)' }}>
+                  <div className="text-3 t-small" style={{ marginTop: 'var(--s-1)', paddingLeft: 26 }}>
                     {s.rationale}
                   </div>
                 </button>
