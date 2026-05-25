@@ -128,11 +128,12 @@ if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
 
 // Production must use a real email adapter — the LogDev one prints
 // reset/invite links to stdout, which is a credential leak in prod.
-// Skip the check for one-shot scripts (migrate.js / seed.js) — they
-// never send email, and forcing the migrate Cloud Run JOB to carry SES
-// env vars adds blast radius for no benefit.
-const isOneShotScript = (process.argv[1] ?? '').match(/(migrate|seed)\.[jt]s$/) !== null;
-if (env.NODE_ENV === 'production' && env.EMAIL_ADAPTER === 'log' && !isOneShotScript) {
+// Skip the check for the worker + one-shot scripts (migrate / seed) —
+// none of them send email, and forcing those containers to carry SES
+// env vars adds blast radius for no benefit. Email is only sent by
+// the api service in response to user actions.
+const isNonApiEntry = (process.argv[1] ?? '').match(/(migrate|seed|worker)\.[jt]s$/) !== null;
+if (env.NODE_ENV === 'production' && env.EMAIL_ADAPTER === 'log' && !isNonApiEntry) {
   console.error(
     'EMAIL_ADAPTER=log is REFUSED in production. ' +
     'Set EMAIL_ADAPTER=ses + AWS_ACCESS_KEY_ID/SECRET + EMAIL_FROM.',
