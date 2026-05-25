@@ -588,6 +588,38 @@ export const tenant = {
     api<ApiTenant>('/tenant', { method: 'PATCH', body: patch }),
 };
 
+/* Email suppression list — Owner-only management UI on the Admin page.
+ * Populated by SES bounce/complaint webhooks (see backend webhooks router)
+ * and by manual add. Removing a row means future sends to that address
+ * will be attempted again. */
+export interface ApiSuppression {
+  id:            string;
+  email:         string;
+  reason:        'bounce' | 'complaint' | 'manual';
+  bounceType:    string | null;
+  bounceSubtype: string | null;
+  notedAt:       string;
+  removedAt:     string | null;
+  removedReason: string | null;
+}
+
+export const admin = {
+  suppressions: {
+    list: (opts?: { includeRemoved?: boolean }) =>
+      api<{ suppressions: ApiSuppression[] }>(
+        `/admin/suppressions${opts?.includeRemoved ? '?include=all' : ''}`,
+      ),
+    add: (email: string, reason?: string) =>
+      api<ApiSuppression>('/admin/suppressions', {
+        method: 'POST', body: { email, reason },
+      }),
+    remove: (id: string, reason?: string) =>
+      api<ApiSuppression>(`/admin/suppressions/${id}`, {
+        method: 'DELETE', body: reason ? { reason } : undefined,
+      }),
+  },
+};
+
 export const audit = {
   list: (params?: { outcome?: 'success' | 'failure'; action?: string; limit?: number }) =>
     api<{ events: ApiAuditEvent[] }>(`/audit${qs(params)}`),

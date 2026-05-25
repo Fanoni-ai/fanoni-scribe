@@ -9,8 +9,11 @@ import { useAuth } from '../../lib/auth-context';
 import {
   health as healthApi,
   tenant as tenantApi,
+  admin as adminApi,
+  ApiError,
   type DocumentationLanguage,
   type TenantPatch,
+  type ApiSuppression,
 } from '../../lib/api';
 import { useFetch } from '../../lib/use-fetch';
 
@@ -62,7 +65,7 @@ const LANGUAGE_DISPLAY: Record<DocumentationLanguage, string> = {
   patient: 'Match patient',
 };
 
-type Tab = 'tenant' | 'ehr' | 'templates' | 'consent' | 'retention' | 'security';
+type Tab = 'tenant' | 'ehr' | 'templates' | 'consent' | 'retention' | 'security' | 'email';
 
 export function AdminPage() {
   const [tab, setTab] = useState<Tab>('tenant');
@@ -78,6 +81,7 @@ export function AdminPage() {
             ['consent',   'Consent'],
             ['retention', 'Data retention'],
             ['security',  'Security'],
+            ['email',     'Email'],
           ] as const).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={tab === k ? 'active' : ''}>{l}</button>
           ))}
@@ -90,6 +94,7 @@ export function AdminPage() {
           {tab === 'consent'   && <ConsentTab />}
           {tab === 'retention' && <RetentionTab />}
           {tab === 'security'  && <SecurityTab />}
+          {tab === 'email'     && <EmailTab />}
         </div>
       </div>
     </>
@@ -580,6 +585,186 @@ function SecurityTab() {
       <Row label="Clinical mirror" sub="FHIR R4 dual-write to GCP Healthcare API for EHR compatibility.">
         <span className="wchip signed">✓ Active</span>
       </Row>
+    </>
+  );
+}
+
+/* ─── Email tab — manage the bounce/complaint suppression list ────── */
+function EmailTab() {
+  const { user } = useAuth();
+  const [list, setList] = useState<ApiSuppression[] | null>(null);
+  const [includeRemoved, setIncludeRemoved] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addEmail, setAddEmail] = useState('');
+  const [addReason, setAddReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  // Owner-only; show a friendly gate for everyone else (the endpoint
+  // would 403 anyway, but no point hitting it).
+  if (user?.role !== 'Owner') {
+    return (
+      <div style={{ padding: 'var(--s-6)', textAlign: 'center', color: 'var(--fg-3)' }}>
+        Email suppression management is Owner-only. Ask your clinic Owner if you need an address unsuppressed.
+      </div>
+    );
+  }
+
+  async function load() {
+    setError(null);
+    try {
+      const res = await adminApi.suppressions.list({ includeRemoved });
+      setList(res.suppressions);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not load suppressions.');
+    }
+  }
+  useEffect(() => { void load(); }, [includeRemoved]);
+
+  async function onAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!addEmail.trim() || adding) return;
+    setAdding(true);
+    setError(null);
+    try {
+      await adminApi.suppressions.add(addEmail.trim(), addReason.trim() || undefined);
+      setAddEmail('');
+      setAddReason('');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not add suppression.');
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function onRemove(id: string, email: string) {
+    if (!window.confirm(`Remove suppression for ${email}? Future sends to this address will be attempted again.`)) return;
+    try {
+      await adminApi.suppressions.remove(id, 'Removed via admin UI');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not remove suppression.');
+    }
+  }
+
+  return (
+    <>
+      <h2 style={{ marginTop: 0, marginBottom: 8 }}>Email suppression list</h2>
+      <p style={{ marginTop: 0, marginBottom: 16, fontSize: 14, color: 'var(--fg-3)' }}>
+        Addresses below will not receive any email from Fanoni Scribe. Bounces and complaints are added automatically; you can also add an address manually (e.g. a user who asked to be removed via support email).
+      </p>
+
+      <form onSubmit={onAdd} style={{
+        display: 'flex', gap: 8, alignItems: 'flex-end', marginBottom: 20,
+        padding: 12, background: 'var(--surface-2)', borderRadius: 8,
+      }}>
+        <div style={{ flex: 1 }}>
+          <label htmlFor="suppress-email" style={{ fontSize: 12, color: 'var(--fg-3)', display: 'block', marginBottom: 4 }}>Email to suppress</label>
+          <input
+            id="suppress-email"
+            className="input"
+            type="email"
+            value={addEmail}
+            onChange={(e) => setAddEmail(e.target.value)}
+            placeholder="user@example.com"
+            disabled={adding}
+          />
+        </div>
+        <div style={{ flex: 1 }}>
+          <label htmlFor="suppress-reason" style={{ fontSize: 12, color: 'var(--fg-3)', display: 'block', marginBottom: 4 }}>Reason (optional)</label>
+          <input
+            id="suppress-reason"
+            className="input"
+            value={addReason}
+            onChange={(e) => setAddReason(e.target.value)}
+            placeholder="Requested via support email"
+            disabled={adding}
+          />
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={!addEmail.trim() || adding}>
+          {adding ? 'Adding…' : 'Suppress'}
+        </button>
+      </form>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <label style={{ fontSize: 13, color: 'var(--fg-3)', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input
+            type="checkbox"
+            checked={includeRemoved}
+            onChange={(e) => setIncludeRemoved(e.target.checked)}
+          />
+          Show historical (removed) entries
+        </label>
+        <button type="button" className="btn btn-ghost" onClick={() => void load()}>Refresh</button>
+      </div>
+
+      {error && (
+        <div role="alert" style={{
+          padding: 12, marginBottom: 12, background: 'var(--err-soft)',
+          color: 'var(--err)', borderRadius: 6, fontSize: 13,
+        }}>{error}</div>
+      )}
+
+      {list === null && (
+        <p style={{ color: 'var(--fg-3)', fontSize: 14 }}>Loading…</p>
+      )}
+
+      {list && list.length === 0 && (
+        <p style={{ color: 'var(--fg-3)', fontSize: 14, textAlign: 'center', padding: 'var(--s-6)' }}>
+          No suppressed addresses. Outbound email is flowing cleanly.
+        </p>
+      )}
+
+      {list && list.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <thead>
+            <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--fg-3)' }}>
+              <th style={{ padding: '8px 4px' }}>Email</th>
+              <th style={{ padding: '8px 4px' }}>Reason</th>
+              <th style={{ padding: '8px 4px' }}>Added</th>
+              <th style={{ padding: '8px 4px', textAlign: 'right' }}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((s) => (
+              <tr key={s.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '10px 4px', fontFamily: 'var(--font-mono, monospace)' }}>
+                  {s.email}
+                </td>
+                <td style={{ padding: '10px 4px' }}>
+                  <span style={{
+                    display: 'inline-block', padding: '2px 8px', borderRadius: 4,
+                    fontSize: 11, fontWeight: 500,
+                    background: s.reason === 'bounce' ? 'var(--err-soft)' : s.reason === 'complaint' ? 'var(--warn-soft, #fef3c7)' : 'var(--surface-3)',
+                    color:      s.reason === 'bounce' ? 'var(--err)'      : s.reason === 'complaint' ? 'var(--warn, #92400e)' : 'var(--fg-2)',
+                  }}>
+                    {s.reason}{s.bounceType ? ` · ${s.bounceType}` : ''}
+                  </span>
+                </td>
+                <td style={{ padding: '10px 4px', color: 'var(--fg-3)' }}>
+                  {new Date(s.notedAt).toLocaleDateString()}
+                </td>
+                <td style={{ padding: '10px 4px', textAlign: 'right' }}>
+                  {s.removedAt ? (
+                    <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>
+                      Removed {new Date(s.removedAt).toLocaleDateString()}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ fontSize: 12, padding: '4px 10px' }}
+                      onClick={() => void onRemove(s.id, s.email)}
+                    >
+                      Unsuppress
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </>
   );
 }
