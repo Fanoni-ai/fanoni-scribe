@@ -176,6 +176,21 @@ export interface ApiVisit {
   lastAmendedAt: string | null;
   /** Display name of the user who most recently amended. */
   lastAmendedByName: string | null;
+  /** Safety checks derived from the note and patient chart. Critical allergy
+   *  conflicts block signing on the API. */
+  safetyAlerts: ApiSafetyAlert[];
+}
+
+export interface ApiSafetyAlert {
+  kind: 'red-flag' | 'allergy-conflict';
+  severity: 'info' | 'warning' | 'critical';
+  code: string;
+  title: string;
+  message: string;
+  /** Free-text excerpt from the SOAP that triggered the alert. May contain
+   *  newlines (the backend joins multi-line plan items). The UI splits on
+   *  newlines for display — do not call .join() directly. */
+  evidence?: string;
 }
 
 /** One row from /api/visits/:id/amendments. Newest first. */
