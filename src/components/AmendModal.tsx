@@ -124,14 +124,15 @@ export function AmendModal({ visit, onClose, onAmended }: Props) {
 
         {/* Body */}
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <NoteField label="Chief complaint" value={chiefComplaint} onChange={setChiefComplaint} rows={1} />
-          <NoteField label="HPI" value={hpi} onChange={setHpi} rows={5} />
+          <NoteField label="Chief complaint" value={chiefComplaint} onChange={setChiefComplaint} rows={1} data-testid="amend-chief" />
+          <NoteField label="HPI" value={hpi} onChange={setHpi} rows={5} data-testid="amend-hpi" />
           <NoteField
             label="Assessment"
             value={assessment}
             onChange={setAssessment}
             rows={4}
             hint="One diagnosis per line."
+            data-testid="amend-assessment"
           />
           <NoteField
             label="Plan"
@@ -139,6 +140,7 @@ export function AmendModal({ visit, onClose, onAmended }: Props) {
             onChange={setPlan}
             rows={4}
             hint="One action per line."
+            data-testid="amend-plan"
           />
 
           <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '4px 0' }} />
@@ -150,7 +152,15 @@ export function AmendModal({ visit, onClose, onAmended }: Props) {
             onChange={setReason}
             rows={2}
             placeholder="e.g. Corrected transcription error in HPI; ICD-10 code mismatched the Assessment."
-            hint="Required (5+ chars). This goes into the permanent audit trail with your name."
+            hint={
+              reason.trim().length === 0
+                ? 'Required. Type a reason — it goes into the permanent audit trail with your name.'
+                : reason.trim().length < 5
+                  ? `Reason needs ${5 - reason.trim().length} more character${5 - reason.trim().length === 1 ? '' : 's'} (minimum 5).`
+                  : 'Goes into the permanent audit trail with your name.'
+            }
+            hintTone={reason.trim().length > 0 && reason.trim().length < 5 ? 'warn' : undefined}
+            data-testid="amend-reason"
           />
 
           {error && (
@@ -172,7 +182,7 @@ export function AmendModal({ visit, onClose, onAmended }: Props) {
               : `Changes: ${changedSections.map(sectionLabel).join(' · ')}`}
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" onClick={onClose} disabled={saving}>
+            <button type="button" className="btn btn-sm" onClick={onClose} disabled={saving} data-testid="amend-cancel">
               Cancel
             </button>
             <button
@@ -184,6 +194,7 @@ export function AmendModal({ visit, onClose, onAmended }: Props) {
                 reason.trim().length < 5 ? 'Enter a reason (5+ chars)' :
                 changedSections.length === 0 ? 'Edit at least one section' : ''
               }
+              data-testid="amend-save"
             >
               {saving ? 'Saving…' : 'Save amendment'}
             </button>
@@ -197,7 +208,8 @@ export function AmendModal({ visit, onClose, onAmended }: Props) {
 /* ─── Internal bits ─────────────────────────────────────────────────── */
 
 function NoteField({
-  label, value, onChange, rows = 3, placeholder, hint, required,
+  label, value, onChange, rows = 3, placeholder, hint, hintTone, required,
+  'data-testid': testid,
 }: {
   label: string;
   value: string;
@@ -205,8 +217,11 @@ function NoteField({
   rows?: number;
   placeholder?: string;
   hint?: string;
+  hintTone?: 'warn';
   required?: boolean;
+  'data-testid'?: string;
 }) {
+  const hintColor = hintTone === 'warn' ? 'var(--warning, #b45309)' : 'var(--fg-3)';
   return (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg-2)' }}>
@@ -219,6 +234,7 @@ function NoteField({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           style={{ fontFamily: 'inherit' }}
+          data-testid={testid}
         />
       ) : (
         <textarea
@@ -238,9 +254,10 @@ function NoteField({
             lineHeight: 1.5,
             resize: 'vertical',
           }}
+          data-testid={testid}
         />
       )}
-      {hint && <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{hint}</span>}
+      {hint && <span style={{ fontSize: 12, color: hintColor, fontWeight: hintTone ? 500 : 400 }}>{hint}</span>}
     </label>
   );
 }

@@ -68,6 +68,7 @@ function VisitDetail({ id }: { id: string }) {
           className="btn btn-sm"
           title={`${visit.amendmentCount} amendment${visit.amendmentCount === 1 ? '' : 's'} — view history`}
           style={{ background: 'var(--blue-50, #eef4ff)', color: 'var(--blue-700, #1e3a8a)', border: 'none' }}
+          data-testid="amend-count-chip"
         >
           Amended × {visit.amendmentCount}
         </button>
@@ -89,6 +90,7 @@ function VisitDetail({ id }: { id: string }) {
           className="btn btn-sm"
           onClick={() => setAmendOpen(true)}
           title="Edit + re-sign this note (HIPAA addendum)"
+          data-testid="open-amend-modal"
         >
           <Icon.Edit style={{ width: 13, height: 13 }} /> Edit &amp; re-sign
         </button>
