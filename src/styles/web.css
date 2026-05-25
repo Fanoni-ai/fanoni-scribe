@@ -1021,3 +1021,115 @@
   text-decoration: none;
 }
 .auth-back-link:hover { color: var(--fg-2); }
+
+/* — Toast notifications (Tier 4.7) — bottom-right stack — */
+.toast-container {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-width: calc(100vw - 32px);
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 280px;
+  max-width: 420px;
+  padding: 12px 14px 12px 12px;
+  background: var(--surface-1, #fff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-left-width: 3px;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10);
+  font-size: 14px;
+  color: var(--fg-1, #111);
+  animation: toast-in 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
+@keyframes toast-in {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+.toast--success { border-left-color: var(--success, #16a34a); }
+.toast--error   { border-left-color: var(--err, #dc2626); }
+.toast--info    { border-left-color: var(--blue-600, #2563eb); }
+.toast--warning { border-left-color: var(--warn, #d97706); }
+
+.toast-icon {
+  flex: 0 0 22px;
+  height: 22px;
+  width: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: #fff;
+  background: var(--fg-3, #6b7280);
+}
+.toast--success .toast-icon { background: var(--success, #16a34a); }
+.toast--error   .toast-icon { background: var(--err, #dc2626); }
+.toast--info    .toast-icon { background: var(--blue-600, #2563eb); }
+.toast--warning .toast-icon { background: var(--warn, #d97706); }
+
+.toast-body { flex: 1; min-width: 0; }
+.toast-message { font-weight: 500; line-height: 1.35; }
+.toast-detail  { margin-top: 2px; font-size: 12px; color: var(--fg-3, #6b7280); line-height: 1.35; }
+
+.toast-close {
+  flex: 0 0 auto;
+  padding: 0;
+  margin: -2px -4px 0 4px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-3, #6b7280);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.toast-close:hover { background: var(--surface-2, #f3f4f6); color: var(--fg-1, #111); }
+.toast-close:focus-visible {
+  outline: 2px solid var(--blue-600, #2563eb);
+  outline-offset: 1px;
+}
+
+/* — Skeleton loaders (Tier 4.7) — shimmer placeholders — */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-from, #e5e7eb) 0%,
+    var(--skeleton-mid,  #f3f4f6) 50%,
+    var(--skeleton-from, #e5e7eb) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  vertical-align: middle;
+}
+@keyframes skeleton-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    background: var(--skeleton-from, #e5e7eb);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .skeleton {
+    --skeleton-from: var(--surface-3, #2a2d33);
+    --skeleton-mid:  var(--surface-2, #1e2026);
+  }
+}
