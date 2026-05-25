@@ -649,7 +649,12 @@ export async function suggestIcd10(input: {
       responseMimeType: 'application/json',
       responseSchema: icd10Schema,
       temperature: 0.1,
-      maxOutputTokens: 2048,
+      // 4096 gives comfortable headroom for 5 codes × full rationales.
+      // Previously 2048 — Flash truncated mid-rationale on rare/long names
+      // (e.g. G90.A "Postural orthostatic tachycardia syndrome") and the
+      // JSON parse failed, returning zero codes. Caught during a live POTS
+      // simulation test.
+      maxOutputTokens: 4096,
     },
   });
 
