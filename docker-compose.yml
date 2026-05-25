@@ -149,6 +149,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # Vite reads VITE_* env vars at build time. The Dockerfile declares
+        # ARG VITE_GOOGLE_OAUTH_CLIENT_ID; pass it from host env (or .env file)
+        # so Google SSO works in the local stack. Empty value gracefully
+        # degrades the "Continue with Google" button.
+        VITE_GOOGLE_OAUTH_CLIENT_ID: ${VITE_GOOGLE_OAUTH_CLIENT_ID:-}
     image: fanoni-scribe:latest
     container_name: fanoni-scribe
     ports:
