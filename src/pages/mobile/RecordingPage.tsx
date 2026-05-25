@@ -177,6 +177,15 @@ function Recording({ visitId }: { visitId: string }) {
               setStatusMsg(`Uploading ${file.name}…`);
               await uploadAndTranscribe(file, file.type || 'audio/mpeg', 0);
             }}
+            onSourceChange={(source) => {
+              // Persist the chosen mode so the worker picks the right
+              // Gemini prompt when audio lands. Fire-and-forget; the local
+              // UI tab state is what gates the inputs.
+              const mode = source === 'dictate' ? 'dictate'
+                         : source === 'upload'  ? 'upload'
+                         : 'record';
+              void visitsApi.edit(visitId, { mode });
+            }}
           />
         )}
         {(phase === 'recording' || phase === 'confirming') && (
@@ -198,24 +207,39 @@ function Recording({ visitId }: { visitId: string }) {
   );
 }
 
-type RecordSource = 'record' | 'upload';
+type RecordSource = 'record' | 'upload' | 'dictate';
 
-function IdleView({ onStart, requesting, visit, onFileUpload }: {
+function IdleView({ onStart, requesting, visit, onFileUpload, onSourceChange }: {
   onStart(): void;
   requesting: boolean;
   visit: ApiVisit;
   /** Called when the user picks a file from the Upload source. */
   onFileUpload: (file: File) => void;
+  /** Called when the user switches source tab. Parent PATCHes visit.mode
+   *  so the Gemini pipeline picks the right system prompt later. */
+  onSourceChange: (source: RecordSource) => void;
 }) {
-  const [source, setSource] = useState<RecordSource>('record');
+  // Initial source mirrors what's already stored on the visit. New visits
+  // default to 'record'; if the user comes back to a draft visit with
+  // mode='dictate' we open the right tab.
+  const initial: RecordSource = visit.mode === 'dictate' ? 'dictate'
+                              : visit.mode === 'upload'  ? 'upload'
+                              : 'record';
+  const [source, setSource] = useState<RecordSource>(initial);
+
+  function pick(next: RecordSource) {
+    setSource(next);
+    onSourceChange(next);
+  }
 
   return (
     <div className="record__stage">
       <div className="t-micro text-3">Ready when you are</div>
       <p className="record__cc">{visit.chiefComplaint || 'Tap to start the visit.'}</p>
 
-      {/* Source picker — Record (live mic) | Upload (existing audio file).
-          Dictate + Telehealth land in follow-up PRs. */}
+      {/* Source picker — Record (live mic, diarized) | Upload (existing audio
+          file) | Dictate (single-speaker monologue, Gemini uses a different
+          prompt). Telehealth comes in PR 5/5. */}
       <div
         role="tablist"
         aria-label="Audio source"
@@ -230,8 +254,9 @@ function IdleView({ onStart, requesting, visit, onFileUpload }: {
           gap: 4,
         }}
       >
-        <SourceTab id="record" active={source} onSelect={setSource} label="Record" sublabel="Use the microphone" />
-        <SourceTab id="upload" active={source} onSelect={setSource} label="Upload"  sublabel="MP3 / WAV / MP4" />
+        <SourceTab id="record"  active={source} onSelect={pick} label="Record"  sublabel="Conversation" />
+        <SourceTab id="upload"  active={source} onSelect={pick} label="Upload"  sublabel="MP3 / WAV / MP4" />
+        <SourceTab id="dictate" active={source} onSelect={pick} label="Dictate" sublabel="Speak your note" />
       </div>
 
       {source === 'record' && (
@@ -247,6 +272,26 @@ function IdleView({ onStart, requesting, visit, onFileUpload }: {
           </button>
           <p className="text-3 t-small record__hint">
             {requesting ? 'Requesting microphone…' : 'Tap to start recording'}
+          </p>
+        </>
+      )}
+
+      {source === 'dictate' && (
+        <>
+          <button
+            className="record__mic record__mic--idle"
+            onClick={onStart}
+            disabled={requesting}
+            aria-label="Start dictation"
+            data-testid="dictate-start"
+            style={{ background: 'var(--brand-700, #6b7280)' }}
+          >
+            <MicIcon />
+          </button>
+          <p className="text-3 t-small record__hint" data-testid="dictate-hint">
+            {requesting
+              ? 'Requesting microphone…'
+              : 'Tap to start dictating. Speak the note directly — no patient conversation.'}
           </p>
         </>
       )}

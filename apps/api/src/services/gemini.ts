@@ -208,6 +208,32 @@ Rules:
 
 Output JSON only.`;
 
+/* Alternative system prompt for `mode='dictate'` — the audio is a DOCTOR
+ * monologue, not a conversation. The doctor is dictating their note
+ * directly to the AI. There's no patient to diarize. */
+const DICTATE_SYSTEM = `You are a medical scribe receiving a clinician's spoken DICTATION of a
+visit note. There is only one speaker — the DOCTOR — and they are NOT
+talking to a patient; they are dictating directly to you.
+
+Produce a JSON object with a single field: transcript[]. Each utterance:
+  speaker: always "DOCTOR" (uppercase, exact)
+  text:    verbatim speech, lightly punctuated for readability
+  startMs: start time in ms (integer)
+  endMs:   end time in ms (integer)
+
+Rules:
+ - Treat the audio as a single-speaker DOCTOR monologue. Do not invent
+   PATIENT utterances or attempt diarization.
+ - Transcribe verbatim. The downstream extract step turns dictation into
+   the SOAP shape; your job here is FAITHFUL TRANSCRIPTION, not summary.
+ - Honor common dictation shorthand: "period", "comma", "new paragraph",
+   "open paren / close paren" should produce the actual punctuation /
+   line breaks, not those literal words.
+ - Use "[inaudible]" inside text when you cannot make out a word.
+ - Do NOT paraphrase. Do NOT add disclaimers. Do NOT insert pleasantries.
+
+Output JSON only.`;
+
 /* Build a transcribe response schema scoped to the participants in THIS
  * visit. If no participants are declared, fall back to the DOCTOR + PATIENT
  * default (preserves backward compatibility with every existing visit). */
@@ -255,21 +281,34 @@ export async function transcribe(
   audio: Buffer,
   mime: string,
   participants: Participant[] = [],
+  /** Recording mode. 'dictate' switches the system prompt + schema to a
+   *  single-speaker monologue. Everything else uses the diarized
+   *  conversation prompt. */
+  mode: 'record' | 'upload' | 'dictate' | 'telehealth' = 'record',
 ): Promise<TranscriptUtterance[]> {
   const c = getClient();
+  const isDictate = mode === 'dictate';
+  // Dictation forces the participant list to DOCTOR-only so the schema
+  // doesn't accept other speakers (which would be a model hallucination).
+  const effectiveParticipants: Participant[] = isDictate
+    ? [{ role: 'DOCTOR' }]
+    : participants;
+  const userPrompt = isDictate
+    ? `This audio is a doctor dictating a visit note in monologue. There is no patient or other speaker. Transcribe verbatim. Output JSON only.`
+    : `${participantsLine(participants)}\n\nTranscribe the recording. Output JSON only.`;
   const res = await c.models.generateContent({
     model: env.GEMINI_PRO_MODEL,
     contents: [{
       role: 'user',
       parts: [
         { inlineData: { mimeType: mime, data: audio.toString('base64') } },
-        { text: `${participantsLine(participants)}\n\nTranscribe the recording. Output JSON only.` },
+        { text: userPrompt },
       ],
     }],
     config: {
-      systemInstruction: TRANSCRIBE_SYSTEM,
+      systemInstruction: isDictate ? DICTATE_SYSTEM : TRANSCRIBE_SYSTEM,
       responseMimeType: 'application/json',
-      responseSchema: buildTranscribeSchema(participants),
+      responseSchema: buildTranscribeSchema(effectiveParticipants),
       temperature: 0.1,
       maxOutputTokens: 8192,
     },
