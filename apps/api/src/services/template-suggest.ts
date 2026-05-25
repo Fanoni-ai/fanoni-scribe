@@ -69,14 +69,19 @@ requested number (default 3). For each pick include:
   rationale    — ONE short sentence explaining why this template fits
 
 Rules:
- - templateId MUST appear in the supplied catalog. If you cannot find a
-   good fit, return fewer items rather than picking something irrelevant.
- - Rank by clinical fit, not template popularity.
- - Behavioral / mental-health complaints → DAP or Initial Clinical Interview
- - End-of-stay / discharge wording → Discharge Summary
- - Comprehensive new patient or admission → History & Physical
- - Group session / therapy group → Group Therapy Progress Note
- - Standard primary-care visit → SOAP Note
+ - templateId MUST appear in the supplied catalog. NEVER invent ids.
+ - You MUST return at least one suggestion. SOAP Note is the universal
+   fallback — any general outpatient / primary-care / urgent-care
+   complaint that does not clearly match a specialized template should
+   pick SOAP with confidence: high. Returning an empty list is wrong
+   because doctors need a starting template.
+ - Beyond the SOAP fallback, rank by clinical fit:
+   - Behavioral / mental-health complaints → DAP or Initial Clinical Interview
+   - End-of-stay / discharge wording → Discharge Summary
+   - Comprehensive new patient or admission → History & Physical
+   - Group session / therapy group → Group Therapy Progress Note
+   - Standard primary-care visit (cough, headache, back pain, follow-up,
+     annual physical, med refill, vaccination, etc.) → SOAP Note
  - Be concise — rationale is one sentence max.
 
 Output JSON only.`;
@@ -136,7 +141,10 @@ export async function suggestTemplates(input: {
         responseMimeType: 'application/json',
         responseSchema,
         temperature: 0.2,
-        maxOutputTokens: 1024,
+        // 2048 is comfortable for 3 picks × (id+name+confidence+rationale).
+        // Was 1024 — Flash sometimes truncated mid-rationale and the JSON
+        // parse failed, dropping the whole response to [] from the route.
+        maxOutputTokens: 2048,
       },
     });
 
