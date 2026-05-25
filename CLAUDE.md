@@ -132,6 +132,9 @@ After rebuilding the api image + `docker compose up -d api`, scribe's nginx may 
 ### 15. Production refuses to boot with `EMAIL_ADAPTER=log`
 `env.ts` `process.exit(1)`s if `NODE_ENV=production` and `EMAIL_ADAPTER=log` (which is the default). Deploy must set `EMAIL_ADAPTER=ses` + `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from Secret Manager + `EMAIL_FROM` + `AWS_REGION` + `AWS_SES_CONFIG_SET` + `AWS_SNS_TOPIC_ARN`. `09-deploy-api.sh` already wires these. If you see `EMAIL_ADAPTER=log is REFUSED in production` in Cloud Run logs, the secret mount or env var didn't take — re-run `16-ses-secrets.sh` + `09-deploy-api.sh`.
 
+### 16. `MED_PROVIDER=medlm` requires a Vertex AI Model Garden grant
+The pipeline supports MedLM as a clinically-tuned alternative to general-purpose Gemini for steps 2 (clinical extract) + 3 (ICD-10). Toggle via `MED_PROVIDER=medlm` (default: `gemini`). **MedLM is gated** — the first call from a fresh GCP project returns `HTTP 404` ("Publisher Model ... was not found or your project does not have access"). To grant: Vertex AI Console → Model Garden → search MedLM → Enable. Until then `MedlmAccessDeniedError` triggers a transparent fallback to Gemini, so deploys don't break before the grant lands — visible in api logs as `pipeline: step 2|3 medlm unavailable, falling back to gemini`. Verify via `/api/health` → `pipeline.medlm.{active,configured}`. Empirically validated in dev (fanoni project, May 2026 — 404 caught, fallback succeeded in 20s).
+
 ---
 
 ## Workflow / commit hygiene

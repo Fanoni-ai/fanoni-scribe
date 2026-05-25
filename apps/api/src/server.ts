@@ -116,6 +116,16 @@ export function createApp() {
             : !!env.ANTHROPIC_API_KEY,
           model: env.ICD10_PROVIDER === 'gemini' ? env.GEMINI_FLASH_MODEL : env.ANTHROPIC_MODEL,
         },
+        // Medical LLM (steps 2 + 3, when MED_PROVIDER=medlm). Falls back to
+        // Gemini transparently if MedLM access isn't granted on this project.
+        medlm: {
+          active: env.MED_PROVIDER === 'medlm',
+          model: env.MEDLM_MODEL,
+          configured: env.GOOGLE_GENAI_VERTEX && !!env.GOOGLE_CLOUD_PROJECT,
+          note: env.MED_PROVIDER === 'medlm'
+            ? 'MedLM access must be granted on the GCP project in Vertex AI Model Garden. First call returns 403 until granted; pipeline falls back to Gemini.'
+            : 'Inactive — set MED_PROVIDER=medlm to enable.',
+        },
         // FHIR Store mirror — written alongside Postgres when enabled.
         fhirStore: {
           backend: env.FHIR_BACKEND,

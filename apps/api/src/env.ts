@@ -52,6 +52,19 @@ const Env = z.object({
   ANTHROPIC_API_KEY:   z.string().optional(),
   ANTHROPIC_MODEL:     z.string().default('claude-sonnet-4-5'),
 
+  // Medical LLM provider for clinical extraction (step 2) and ICD-10 (step 3).
+  //  • 'gemini' (default) — general-purpose Gemini 2.5. What we've shipped on.
+  //  • 'medlm'  — Google's managed clinically-tuned PaLM-based model on Vertex
+  //               AI. Pay-per-call, BAA-covered, requires Vertex AI MedLM
+  //               access to be enabled on GOOGLE_CLOUD_PROJECT (request via
+  //               the Vertex AI console — first call 403s otherwise).
+  //
+  // When 'medlm' fails (403/access-denied or transient), the pipeline falls
+  // back to the gemini path so a missed grant doesn't break the pipeline.
+  MED_PROVIDER:        z.enum(['gemini', 'medlm']).default('gemini'),
+  /* Vertex AI model id to use when MED_PROVIDER=medlm. */
+  MEDLM_MODEL:         z.string().default('medlm-large'),
+
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
   // 'fhir-store' or 'both', the pipeline writes resources to:
   //   projects/{GOOGLE_CLOUD_PROJECT}/locations/{GOOGLE_CLOUD_LOCATION}

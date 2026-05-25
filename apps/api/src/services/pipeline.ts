@@ -27,7 +27,7 @@ import { writeAudit } from '../audit.js';
 import { writeClinicalResources } from './clinical-writer.js';
 import {
   transcribe,
-  extractClinical,
+  extractClinical as extractClinicalGemini,
   suggestIcd10 as suggestIcd10Gemini,
   NotConfiguredError as GeminiNotConfigured,
   type Icd10ReasoningOutput,
@@ -38,6 +38,12 @@ import {
   suggestIcd10 as suggestIcd10Claude,
   NotConfiguredError as AnthropicNotConfigured,
 } from './anthropic.js';
+import {
+  extractClinical as extractClinicalMedlm,
+  suggestIcd10 as suggestIcd10Medlm,
+  MedlmAccessDeniedError,
+  MedlmNotConfiguredError,
+} from './medlm.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
 
@@ -159,7 +165,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Step 2
     const age = v.patient_dob ? Math.floor((Date.now() - new Date(v.patient_dob).getTime()) / (365.25 * 86_400_000)) : null;
     const t2 = Date.now();
-    const extract = await extractClinical(transcript, {
+    const extractArgs = {
       age, sex: v.patient_sex,
       knownProblems: v.patient_problems ?? [],
       knownMeds: v.patient_meds ?? [],
@@ -167,9 +173,24 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       reasonForVisit: v.chief_complaint,
       documentationLanguage: docLang,
       participants,
-    });
+    };
+    let extractProvider = env.MED_PROVIDER;
+    let extract;
+    if (extractProvider === 'medlm') {
+      try {
+        extract = await extractClinicalMedlm(transcript, extractArgs);
+      } catch (err) {
+        if (err instanceof MedlmAccessDeniedError || err instanceof MedlmNotConfiguredError) {
+          log.warn('pipeline: step 2 medlm unavailable, falling back to gemini', { visitId: ctx.visitId, reason: err.message });
+          extractProvider = 'gemini';
+          extract = await extractClinicalGemini(transcript, extractArgs);
+        } else throw err;
+      }
+    } else {
+      extract = await extractClinicalGemini(transcript, extractArgs);
+    }
     stepTimes.extractMs = Date.now() - t2;
-    log.info('pipeline: step 2 extract ok', {
+    log.info(`pipeline: step 2 extract ok (${extractProvider})`, {
       visitId: ctx.visitId, ms: stepTimes.extractMs,
       pmh: extract.pmh.length, meds: extract.medications.length, allergies: extract.allergies.length,
       familyHistory: extract.familyHistory.length, vitals: extract.vitals.length,
@@ -186,11 +207,31 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         patientAge: age, patientSex: v.patient_sex,
         isEstablished: v.prior_visit_count > 0,
       };
-      icd10 = env.ICD10_PROVIDER === 'claude'
-        ? await suggestIcd10Claude(args)
-        : await suggestIcd10Gemini(args);
+      // Provider precedence:
+      //   1. ICD10_PROVIDER=claude wins (explicit override for the icd10 step).
+      //   2. Otherwise MED_PROVIDER drives it: 'medlm' or 'gemini'.
+      //   3. MedLM access-denied fallbacks to gemini transparently.
+      let icd10Provider: 'gemini' | 'medlm' | 'claude';
+      if (env.ICD10_PROVIDER === 'claude') {
+        icd10Provider = 'claude';
+        icd10 = await suggestIcd10Claude(args);
+      } else if (env.MED_PROVIDER === 'medlm') {
+        icd10Provider = 'medlm';
+        try {
+          icd10 = await suggestIcd10Medlm(args);
+        } catch (err) {
+          if (err instanceof MedlmAccessDeniedError || err instanceof MedlmNotConfiguredError) {
+            log.warn('pipeline: step 3 medlm unavailable, falling back to gemini', { visitId: ctx.visitId, reason: err.message });
+            icd10Provider = 'gemini';
+            icd10 = await suggestIcd10Gemini(args);
+          } else throw err;
+        }
+      } else {
+        icd10Provider = 'gemini';
+        icd10 = await suggestIcd10Gemini(args);
+      }
       stepTimes.icd10Ms = Date.now() - t3;
-      log.info(`pipeline: step 3 icd-10 ok (${env.ICD10_PROVIDER})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10.icd10.length });
+      log.info(`pipeline: step 3 icd-10 ok (${icd10Provider})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10.icd10.length });
     } catch (err) {
       if (err instanceof AnthropicNotConfigured) {
         log.warn('pipeline: step 3 skipped — Claude unconfigured', { visitId: ctx.visitId });

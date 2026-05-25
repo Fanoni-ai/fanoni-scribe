@@ -66,6 +66,8 @@ services:
       ICD10_PROVIDER:       ${ICD10_PROVIDER:-gemini}
       ANTHROPIC_API_KEY:    ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL:      ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
+      MED_PROVIDER:         ${MED_PROVIDER:-gemini}
+      MEDLM_MODEL:          ${MEDLM_MODEL:-medlm-large}
       REDIS_URL:            ${REDIS_URL:-redis://redis:6379}
       WORKER_CONCURRENCY:   ${WORKER_CONCURRENCY:-2}
       BCRYPT_ROUNDS:      ${BCRYPT_ROUNDS:-12}
@@ -123,6 +125,8 @@ services:
       ICD10_PROVIDER:       ${ICD10_PROVIDER:-gemini}
       ANTHROPIC_API_KEY:    ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL:      ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
+      MED_PROVIDER:         ${MED_PROVIDER:-gemini}
+      MEDLM_MODEL:          ${MEDLM_MODEL:-medlm-large}
       GCP_FHIR_DATASET:     ${GCP_FHIR_DATASET:-}
       GCP_FHIR_STORE:       ${GCP_FHIR_STORE:-}
       FHIR_BACKEND:         ${FHIR_BACKEND:-postgres}
