@@ -130,8 +130,19 @@ export function createApp() {
           model: env.MEDLM_MODEL,
           configured: env.GOOGLE_GENAI_VERTEX && !!env.GOOGLE_CLOUD_PROJECT,
           note: env.MED_PROVIDER === 'medlm'
-            ? 'MedLM access must be granted on the GCP project in Vertex AI Model Garden. First call returns 403 until granted; pipeline falls back to Gemini.'
-            : 'Inactive — set MED_PROVIDER=medlm to enable.',
+            ? 'NOTE: MedLM was deprecated by Google on 2025-09-29 and is no longer available; the pipeline will 404 and fall back to Gemini. Recommend MED_PROVIDER=gemini.'
+            : 'Inactive — Google deprecated MedLM 2025-09-29; keep default MED_PROVIDER=gemini.',
+        },
+        // AWS Comprehend Medical augment for step 3 ICD-10. Cross-checks
+        // the LLM's codes against a purpose-built classifier.
+        comprehendMedicalAugment: {
+          active: env.ICD10_AUGMENT_AWS,
+          configured: !!env.AWS_ACCESS_KEY_ID && !!env.AWS_SECRET_ACCESS_KEY,
+          region: env.AWS_REGION,
+          minScore: env.ICD10_AUGMENT_AWS_MIN_SCORE,
+          note: env.ICD10_AUGMENT_AWS
+            ? 'Runs InferICD10CM on every visit and merges high-confidence codes alongside the LLM codes.'
+            : 'Inactive — set ICD10_AUGMENT_AWS=true to enable ICD-10 cross-check.',
         },
         // FHIR Store mirror — written alongside Postgres when enabled.
         fhirStore: {

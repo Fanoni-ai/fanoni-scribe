@@ -65,6 +65,19 @@ const Env = z.object({
   /* Vertex AI model id to use when MED_PROVIDER=medlm. */
   MEDLM_MODEL:         z.string().default('medlm-large'),
 
+  // AWS Comprehend Medical augment for step 3 ICD-10. When enabled, the
+  // pipeline runs InferICD10CM on the HPI+assessment+plan text and merges
+  // its high-confidence codes into the SOAP alongside the LLM's codes.
+  // Codes already returned by the LLM are deduplicated; new high-confidence
+  // codes from Comprehend are added. Cross-vendor agreement is a stronger
+  // signal than either alone — and Comprehend is purpose-built for ICD-10.
+  // Requires: AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY + AWS_REGION on a
+  // HIPAA-eligible AWS account. Comprehend Medical is HIPAA-eligible in
+  // us-east-1/2, us-west-2, eu-west-2, ap-southeast-2, ca-central-1.
+  ICD10_AUGMENT_AWS:   z.string().optional().transform((v) => v === 'true' || v === '1'),
+  /* Minimum InferICD10CM confidence to merge. Range 0-1. Defaults conservative. */
+  ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.7),
+
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
   // 'fhir-store' or 'both', the pipeline writes resources to:
   //   projects/{GOOGLE_CLOUD_PROJECT}/locations/{GOOGLE_CLOUD_LOCATION}

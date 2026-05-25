@@ -44,6 +44,14 @@ import {
   MedlmAccessDeniedError,
   MedlmNotConfiguredError,
 } from './medlm.js';
+import {
+  inferIcd10Cm,
+  inferRxNorm,
+  inferSnomedCt,
+  augmentWithComprehend,
+  detectPmhConflicts,
+  ComprehendMedicalNotConfiguredError as ComprehendNotConfigured,
+} from './comprehend-medical.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
 
@@ -237,6 +245,84 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       }
       stepTimes.icd10Ms = Date.now() - t3;
       log.info(`pipeline: step 3 icd-10 ok (${icd10Provider})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10?.icd10.length ?? 0, cpts: icd10?.cpt?.length ?? 0 });
+
+      // Optional AWS Comprehend Medical augmentation suite — runs ALL THREE
+      // purpose-built classifiers (ICD-10-CM, RxNorm, SNOMED-CT) in parallel
+      // over the SOAP text. Each contributes:
+      //   - InferICD10CM     → augments icd10.icd10[] with cross-checked codes
+      //   - InferRxNorm      → flags NEGATION traits on meds the LLM extracted
+      //                        (e.g. "stop warfarin" → mark warfarin as stopped)
+      //   - InferSNOMEDCT    → detects when an extracted PMH item is actually
+      //                        family history (PERTAINS_TO_FAMILY trait), the
+      //                        strongest hallucination-resistance signal we get
+      // Pay-per-call (~$0.06 per visit for all three). Each op fails-soft.
+      if (env.ICD10_AUGMENT_AWS) {
+        const t4 = Date.now();
+        const text = [
+          '## HPI', extract.hpi || '',
+          '## Assessment', ...extract.assessmentPlan.assessment,
+          '## Plan', ...extract.assessmentPlan.plan,
+        ].join('\n');
+
+        // Run all three Comprehend ops in parallel (allSettled — a single
+        // op failure shouldn't cancel the others).
+        const [icd10Res, rxRes, snomedRes] = await Promise.allSettled([
+          inferIcd10Cm(text),
+          inferRxNorm(text),
+          inferSnomedCt(text),
+        ]);
+
+        // — ICD-10 augment (merge into LLM codes) —
+        if (icd10 && icd10Res.status === 'fulfilled') {
+          const augmented = augmentWithComprehend(icd10.icd10, icd10Res.value, env.ICD10_AUGMENT_AWS_MIN_SCORE);
+          icd10.icd10 = augmented.merged;
+          log.info('pipeline: step 3 icd-10 augmented (aws-comprehend-medical)', {
+            visitId: ctx.visitId,
+            ms: Date.now() - t4,
+            llmCodes: augmented.onlyLlm.length + augmented.agreed.length,
+            agreed: augmented.agreed.length,
+            addedByComprehend: augmented.onlyComprehend.length,
+            comprehendOnlyAtLowScore: icd10Res.value.length - augmented.agreed.length - augmented.onlyComprehend.length,
+          });
+        } else if (icd10Res.status === 'rejected') {
+          if (icd10Res.reason instanceof ComprehendNotConfigured) {
+            log.warn('pipeline: comprehend augment skipped — unconfigured', { visitId: ctx.visitId });
+          } else {
+            log.warn('pipeline: comprehend ICD-10 augment failed — keeping LLM codes only', {
+              visitId: ctx.visitId, err: (icd10Res.reason as Error).message,
+            });
+          }
+        }
+
+        // — RxNorm: flag negated/past-history mentions the LLM may have
+        //   coded as current meds. Today we only LOG these (signals doctor
+        //   review); a future UI surface can render them as safety alerts. —
+        if (rxRes.status === 'fulfilled') {
+          const negated = rxRes.value.filter((r) => r.negated);
+          const past    = rxRes.value.filter((r) => r.pastHistory);
+          if (negated.length > 0 || past.length > 0) {
+            log.info('pipeline: comprehend rxnorm flagged trait-bearing meds', {
+              visitId: ctx.visitId,
+              negated: negated.map((r) => ({ text: r.text, rxcui: r.rxcui })),
+              pastHistory: past.map((r) => ({ text: r.text, rxcui: r.rxcui })),
+            });
+          }
+        }
+
+        // — SNOMED: detect when LLM-extracted PMH items are actually
+        //   family-history mentions Comprehend tagged PERTAINS_TO_FAMILY,
+        //   or negated, or hypothetical. Critical hallucination guard. —
+        const pmh = (extract.pmh ?? []).map((c) => ({ display: c.display }));
+        if (snomedRes.status === 'fulfilled' && pmh.length > 0) {
+          const conflicts = detectPmhConflicts(pmh, snomedRes.value);
+          if (conflicts.length > 0) {
+            log.warn('pipeline: comprehend snomed flagged PMH conflicts (review for hallucination)', {
+              visitId: ctx.visitId,
+              conflicts: conflicts.map((c) => `${c.llmDisplay} → ${c.reason} (matched "${c.comprehendText}")`),
+            });
+          }
+        }
+      } /* end ICD10_AUGMENT_AWS block */
     } catch (err) {
       if (err instanceof AnthropicNotConfigured) {
         log.warn('pipeline: step 3 skipped — Claude unconfigured', { visitId: ctx.visitId });
