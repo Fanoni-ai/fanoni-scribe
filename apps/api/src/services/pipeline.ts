@@ -231,7 +231,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         icd10 = await suggestIcd10Gemini(args);
       }
       stepTimes.icd10Ms = Date.now() - t3;
-      log.info(`pipeline: step 3 icd-10 ok (${icd10Provider})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10.icd10.length });
+      log.info(`pipeline: step 3 icd-10 ok (${icd10Provider})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10?.icd10.length ?? 0, cpts: icd10?.cpt?.length ?? 0 });
     } catch (err) {
       if (err instanceof AnthropicNotConfigured) {
         log.warn('pipeline: step 3 skipped — Claude unconfigured', { visitId: ctx.visitId });
@@ -273,7 +273,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       icd10: (icd10?.icd10 ?? []).map((c) => ({
         code: c.code, display: c.display, confidence: c.confidence,
       })),
-      cpt: [],
+      cpt: (icd10?.cpt ?? []).map((c) => ({
+        code: c.code, display: c.display, ...(c.modifier ? { modifier: c.modifier } : {}),
+      })),
       em: icd10?.em ?? '',
       // Self-contained citation manifest for the UI — full structured items
       // with their source utterance indices included.

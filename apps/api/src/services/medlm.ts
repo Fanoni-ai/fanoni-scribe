@@ -183,8 +183,16 @@ below and emit a JSON object with EXACTLY these keys:
                   {code, display, confidence: "high"|"medium"|"low", rationale}
                 Codes must match ^[A-Z][0-9]{2}(\\.[0-9A-Z]{1,4})?$ and be
                 USA ICD-10-CM (not WHO ICD-10).
-  em:           one of 99202..99205 (new patient) or 99212..99215 (established)
-  emRationale:  one-sentence justification for the E/M level
+  cpt:          up to 8 procedure / order CPTs documented in the visit.
+                Each: {code, display, modifier?, rationale}
+                Code ONLY procedures actually mentioned in the Plan as
+                ordered or done in-visit. Use official CPT 2025. Format:
+                  ^[0-9]{4}[0-9FT]$
+                DO NOT include the E/M visit code here. Omit empty array
+                if nothing was ordered.
+  em:           one of 99202..99205 (new patient), 99212..99215
+                (established), or 99281..99285 (emergency department).
+  emRationale:  one-sentence justification for the E/M level.
 
 Hard rules:
  - Only suggest a code if the note documents the underlying finding.
@@ -218,13 +226,18 @@ export async function suggestIcd10(input: {
     'Return the JSON object now.',
   ].join('\n');
 
-  const raw = await predict(prompt, { temperature: 0.1, maxOutputTokens: 2048 });
+  // 4096 matches gemini.suggestIcd10 — covers up to 5 ICD-10 + 8 CPT codes
+  // with full rationales before the JSON truncates mid-string.
+  const raw = await predict(prompt, { temperature: 0.1, maxOutputTokens: 4096 });
   const parsed = parseLooseJson<Icd10ReasoningOutput>(raw);
   // Defensive normalize — MedLM occasionally returns confidence in different case.
   parsed.icd10 = (parsed.icd10 ?? []).map((c) => ({
     ...c,
     confidence: (c.confidence?.toString().toLowerCase() as 'high'|'medium'|'low') ?? 'medium',
   }));
+  // Filter malformed CPTs.
+  const CPT_RE = /^[0-9]{4}[0-9FT]$/;
+  parsed.cpt = (parsed.cpt ?? []).filter((c) => c?.code && CPT_RE.test(c.code));
   return parsed;
 }
 

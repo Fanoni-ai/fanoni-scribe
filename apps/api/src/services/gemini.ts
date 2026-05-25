@@ -558,8 +558,22 @@ export interface Icd10Suggestion {
   rationale: string;
 }
 
+export interface CptCode {
+  code: string;
+  display: string;
+  /** Optional 2-character CPT modifier (e.g. '25' significant E/M same day,
+   *  '59' distinct service, 'LT'/'RT' laterality). Omit when not warranted. */
+  modifier?: string;
+  rationale: string;
+}
+
 export interface Icd10ReasoningOutput {
   icd10: Icd10Suggestion[];
+  /** Procedure / order CPTs found in the plan or performed in-visit.
+   *  Excludes the E/M (those are returned separately). Empty/absent when the
+   *  visit was conversation-only (common in primary care) OR when the
+   *  provider is Claude (legacy, doesn't generate CPTs). */
+  cpt?: CptCode[];
   em: '99202' | '99203' | '99204' | '99205' | '99212' | '99213' | '99214' | '99215' | string;
   emRationale: string;
 }
@@ -578,8 +592,32 @@ Produce JSON conforming to the response schema:
           Each: code (string), display (string), confidence (high|medium|low),
                 rationale (which sentence in the note supports it).
 
+  cpt   — up to 8 procedure/order CPTs documented in the visit. Code
+          ONLY procedures actually mentioned in the Plan as ordered or
+          done in-visit. Examples:
+            • imaging:   71045 CXR, 71250/71260 CT chest, 74176 CT abd/pelvis
+                         w/o contrast, 70551 brain MRI, 76700 abdomen US
+            • cardio:    93000 ECG, 93306 echo
+            • labs:      80053 CMP, 85025 CBC w diff, 80061 lipid panel,
+                         84443 TSH, 81002 UA
+            • injections / infusions: 96372 therapeutic SC/IM,
+                         96374 IV push, 90471/90472 vaccine admin,
+                         specific vaccine codes (90686 flu, 90471 admin)
+            • screenings:96127 brief behavioral assessment (PHQ-9, GAD-7,
+                         C-SSRS, AUDIT-C, PHQ-2 — any standardized
+                         psychometric scale administered in-visit).
+                         CODE THIS whenever the note mentions a numeric
+                         score from any validated screening tool, even
+                         if the doctor doesn't say "billable".
+            • procedures:10060 I&D, 11042 debridement, 12001 simple repair
+          Use the official CPT 2025 codeset. Format: ^[0-9]{4}[0-9FT]$
+          Include a modifier when clearly warranted (25, 59, LT, RT).
+          OMIT the array entirely if no procedures/orders were documented
+          — DO NOT include the E/M visit code here.
+
   em    — one of 99202..99205 (new patient) or 99212..99215 (established),
-          based on documented complexity + time.
+          based on documented complexity + time. For emergency department
+          visits, use 99281..99285 instead.
 
   emRationale — one sentence justifying the E/M level.
 
@@ -587,6 +625,7 @@ Hard rules:
  • Suggest a code ONLY if the note documents the underlying finding.
  • Never include a code unsupported by note text.
  • ICD-10 codes must match ^[A-Z][0-9]{2}(\\.[0-9A-Z]{1,4})?$
+ • CPT codes must match ^[0-9]{4}[0-9FT]$ (Cat I, II, or III).
  • Be conservative on E/M.
 
 Return ONLY the JSON object. No commentary, no markdown.`;
@@ -608,9 +647,27 @@ const icd10Schema = {
         },
       },
     },
+    cpt: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ['code', 'display', 'rationale'],
+        properties: {
+          code: { type: Type.STRING },
+          display: { type: Type.STRING },
+          modifier: { type: Type.STRING },
+          rationale: { type: Type.STRING },
+        },
+      },
+    },
     em: {
       type: Type.STRING,
-      enum: ['99202','99203','99204','99205','99212','99213','99214','99215'],
+      // Adds ED levels 99281-99285 to the outpatient set we already supported.
+      enum: [
+        '99202','99203','99204','99205',
+        '99212','99213','99214','99215',
+        '99281','99282','99283','99284','99285',
+      ],
     },
     emRationale: { type: Type.STRING },
   },
@@ -660,12 +717,25 @@ export async function suggestIcd10(input: {
 
   const text = res.text;
   if (!text) throw new Error('Gemini Flash returned no text for ICD-10');
+  let parsed: Icd10ReasoningOutput;
   try {
-    return JSON.parse(text) as Icd10ReasoningOutput;
+    parsed = JSON.parse(text) as Icd10ReasoningOutput;
   } catch (err) {
     log.error('gemini icd10 JSON parse failed', { err: (err as Error).message, sample: text.slice(0, 240) });
     throw new Error('Gemini Flash returned invalid JSON for ICD-10');
   }
+  // Filter out malformed CPTs the model may have emitted (e.g. with dashes,
+  // dots, or letters in the wrong slot). cpt is optional in the schema so a
+  // missing array is fine — coerce to [].
+  const CPT_RE = /^[0-9]{4}[0-9FT]$/;
+  parsed.cpt = (parsed.cpt ?? []).filter((c) => {
+    if (!c?.code || !CPT_RE.test(c.code)) {
+      if (c?.code) log.warn('gemini icd10: dropping invalid CPT code', { code: c.code });
+      return false;
+    }
+    return true;
+  });
+  return parsed;
 }
 
 // ────────────────────────────────────────────────────────────────────────────

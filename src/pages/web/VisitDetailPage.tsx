@@ -802,9 +802,9 @@ function TranscriptAndSoap({ visit }: { visit: ApiVisit }) {
                   </span>
                 )}
                 {soap.cpt?.map((c) => (
-                  <span key={c.code} className="icd-pill">
+                  <span key={`${c.code}-${c.modifier ?? ''}`} className="icd-pill">
                     <span className="conf-dot" />
-                    <code>{c.code}</code>
+                    <code>{c.code}{c.modifier ? `-${c.modifier}` : ''}</code>
                     {c.display}
                   </span>
                 ))}

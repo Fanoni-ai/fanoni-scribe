@@ -206,7 +206,7 @@ export interface ApiSoap {
   /** Per-plan-item sources, indexed against plan[]. */
   planSources?: number[][];
   icd10: { code: string; display: string; confidence: 'high' | 'medium' | 'low' }[];
-  cpt: { code: string; display: string }[];
+  cpt: { code: string; display: string; modifier?: string }[];
   em: string;
   /** Self-contained citation manifest with structured items + sources. */
   citations?: {

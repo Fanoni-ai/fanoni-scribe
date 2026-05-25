@@ -1,0 +1,32 @@
+import { chromium } from 'playwright';
+import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+const BASE = 'http://localhost:8088';
+const browser = await chromium.launch({ headless: true });
+const page = await (await browser.newContext()).newPage();
+await page.goto(`${BASE}/login`);
+await page.locator('#email').fill('admin@fanoni.local');
+await page.locator('#password').fill('test-admin-001');
+await page.getByRole('button', { name: /sign in|log in/i }).click();
+await page.waitForURL((u) => !/\/login(\?|$)/.test(u.pathname), { timeout: 15_000 });
+const token = await page.evaluate(async () => (await (await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })).json()).accessToken);
+const req = page.context().request;
+const auth = { Authorization: `Bearer ${token}` };
+const pat = await req.post(`${BASE}/api/patients`, { headers: auth, data: { mrn: 'PSYCH-RE-'+Math.random().toString(36).slice(2,5).toUpperCase(), name: 'Test', dob: '1990-01-01', sex: 'F' }}).then(r=>r.json());
+const visit = await req.post(`${BASE}/api/visits`, { headers: auth, data: { patientId: pat.id, chiefComplaint: 'depression follow-up' }}).then(r=>r.json());
+await req.post(`${BASE}/api/_test/sign-consent`, { headers: auth, data: { patientId: pat.id }});
+const bytes = await readFile('/tmp/scribe-audio/psych.wav');
+await req.post(`${BASE}/api/visits/${visit.id}/audio`, { headers: auth, multipart: { audio: { name: 'psych.wav', mimeType: 'audio/wav', buffer: bytes }}});
+await req.post(`${BASE}/api/visits/${visit.id}/transcribe`, { headers: auth });
+let v;
+const t0 = Date.now();
+while (Date.now() - t0 < 240000) {
+  v = await req.get(`${BASE}/api/visits/${visit.id}`, { headers: auth }).then(r=>r.json());
+  if (v.status === 'draft' || v.status === 'signed') break;
+  await sleep(2000);
+}
+console.log('Visit:', visit.id, 'in', Math.round((Date.now()-t0)/1000)+'s');
+console.log('em:', v.soap?.em);
+console.log('icd10:'); for (const c of v.soap?.icd10 ?? []) console.log(`  ${c.code.padEnd(10)} ${c.display}`);
+console.log('cpt:'); for (const c of v.soap?.cpt ?? []) console.log(`  ${c.code.padEnd(10)} ${c.display}`);
+await browser.close();
