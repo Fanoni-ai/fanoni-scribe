@@ -10,6 +10,8 @@ import { LegalPage } from './pages/web/LegalPage';
 import { ForgotPasswordPage } from './pages/web/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/web/ResetPasswordPage';
 import { AcceptInvitePage } from './pages/web/AcceptInvitePage';
+import { PreviewUntitledLogin } from './pages/preview/PreviewUntitledLogin';
+import { PreviewUntitledSignup } from './pages/preview/PreviewUntitledSignup';
 import { WorklistPage } from './pages/mobile/WorklistPage';
 import { BriefingPage } from './pages/mobile/BriefingPage';
 import { RecordingPage } from './pages/mobile/RecordingPage';
@@ -71,6 +73,10 @@ export function App() {
         <Route path="/accept-invite"   element={<AcceptInvitePage />} />
         <Route path="/baa"     element={<LegalPage doc="baa" />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
+
+        {/* Untitled UI previews — compare against /signup + /login (hand-rolled) */}
+        <Route path="/preview/uu-signup" element={<PreviewUntitledSignup />} />
+        <Route path="/preview/uu-login"  element={<PreviewUntitledLogin />} />
 
         {/* Web portal — single responsive shell that adapts at <1024px. */}
         <Route path="/web" element={<RequireAuth><WebShell /></RequireAuth>}>
