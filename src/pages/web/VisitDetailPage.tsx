@@ -877,10 +877,41 @@ function TranscriptAndSoap({ visit }: { visit: ApiVisit }) {
             {soap.icd10?.length > 0 && (
               <div className="icd-row">
                 {soap.icd10.map((c) => (
-                  <span key={c.code} className={`icd-pill ${c.confidence === 'medium' ? 'med' : c.confidence === 'low' ? 'low' : ''}`}>
+                  <span
+                    key={c.code}
+                    className={`icd-pill ${c.confidence === 'medium' ? 'med' : c.confidence === 'low' ? 'low' : ''}`}
+                    title={c.rationale ?? undefined}
+                  >
                     <span className="conf-dot" />
                     <code>{c.code}</code>
                     {c.display}
+                    {/* Provenance badge — shows ✓ when both vendors agreed
+                     *  (highest-confidence cross-vendor verification) or AWS
+                     *  badge when ONLY Comprehend caught the code. */}
+                    {c.source === 'llm+aws-comprehend-medical' && (
+                      <span
+                        title="Cross-verified by Gemini and AWS Comprehend Medical"
+                        style={{
+                          marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 8, fontSize: 9, fontWeight: 700,
+                          background: 'rgba(16, 185, 129, 0.15)',
+                          color: '#047857',
+                          letterSpacing: '0.04em',
+                        }}
+                      >✓ VERIFIED</span>
+                    )}
+                    {c.source === 'aws-comprehend-medical' && (
+                      <span
+                        title="Surfaced by AWS Comprehend Medical (LLM did not emit this code)"
+                        style={{
+                          marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 8, fontSize: 9, fontWeight: 700,
+                          background: 'rgba(255, 153, 0, 0.15)',
+                          color: '#b45309',
+                          letterSpacing: '0.04em',
+                        }}
+                      >AWS</span>
+                    )}
                   </span>
                 ))}
               </div>

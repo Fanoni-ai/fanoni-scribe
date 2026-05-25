@@ -220,7 +220,20 @@ export interface ApiSoap {
   plan: string[];
   /** Per-plan-item sources, indexed against plan[]. */
   planSources?: number[][];
-  icd10: { code: string; display: string; confidence: 'high' | 'medium' | 'low' }[];
+  icd10: {
+    code: string;
+    display: string;
+    confidence: 'high' | 'medium' | 'low';
+    /** Free-text rationale from the LLM ("this sentence supports it") or
+     *  AWS Comprehend ("InferICD10CM linked '...' (score 0.92)"). */
+    rationale?: string;
+    /** Provenance:
+     *    'llm'                              — only the LLM emitted this code
+     *    'llm+aws-comprehend-medical'       — both vendors agreed (highest conf)
+     *    'aws-comprehend-medical'           — Comprehend caught what the LLM missed
+     *    undefined                          — legacy data from before provenance tracking */
+    source?: 'llm' | 'llm+aws-comprehend-medical' | 'aws-comprehend-medical';
+  }[];
   cpt: { code: string; display: string; modifier?: string }[];
   em: string;
   /** Self-contained citation manifest with structured items + sources. */

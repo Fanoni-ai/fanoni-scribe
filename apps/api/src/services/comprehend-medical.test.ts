@@ -65,6 +65,31 @@ describe('Comprehend Medical augmenter', () => {
     expect(e.name).toBe('ComprehendMedicalNotConfiguredError');
     expect(e.message).toContain('AWS_ACCESS_KEY_ID');
   });
+
+  it('DROPS Comprehend ICD-10 additions whose evidence matches a SNOMED-negated text', () => {
+    const llm: { code: string; display: string }[] = [];
+    // Comprehend wants to add codes for "chest pain" + "palpitations" + a real finding
+    const cm = [
+      mkCm('R07.9',  'Chest pain',    0.95, 'chest pain'),
+      mkCm('R00.2',  'Palpitations',  0.92, 'palpitations'),
+      mkCm('I10',    'Hypertension',  0.94, 'hypertension'),
+    ];
+    // SNOMED detected "chest pain" + "palpitations" as NEGATED — patient denied them
+    const out = augmentWithComprehend(llm, cm, 0.7, ['chest pain', 'palpitations']);
+    expect(out.merged.map((c) => c.code)).toEqual(['I10']);
+    expect(out.droppedAsNegated).toHaveLength(2);
+    expect(out.droppedAsNegated.join(' ')).toMatch(/R07.9.*chest pain/);
+    expect(out.droppedAsNegated.join(' ')).toMatch(/R00.2.*palpitations/);
+  });
+
+  it('does NOT drop LLM-emitted codes even when SNOMED says negated — LLM has its own context', () => {
+    const llm = [{ code: 'R07.9', display: 'Chest pain' }];
+    const cm = [mkCm('R07.9', 'Chest pain', 0.95, 'chest pain')];
+    const out = augmentWithComprehend(llm, cm, 0.7, ['chest pain']);
+    // LLM had it — kept as agreed. Only Comprehend-side additions are filtered.
+    expect(out.merged.map((c) => c.code)).toEqual(['R07.9']);
+    expect(out.agreed).toEqual(['R07.9']);
+  });
 });
 
 describe('SNOMED PMH-conflict detector (hallucination guard)', () => {

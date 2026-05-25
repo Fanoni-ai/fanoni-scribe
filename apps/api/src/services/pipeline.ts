@@ -273,8 +273,14 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         ]);
 
         // — ICD-10 augment (merge into LLM codes) —
+        // First derive the list of negated entity texts from SNOMED so the
+        // augmenter can drop ICD-10 codes for things the doctor explicitly
+        // denied ("no chest pain" should NOT produce R07).
+        const negatedTexts = snomedRes.status === 'fulfilled'
+          ? snomedRes.value.filter((s) => s.negated).map((s) => s.text)
+          : [];
         if (icd10 && icd10Res.status === 'fulfilled') {
-          const augmented = augmentWithComprehend(icd10.icd10, icd10Res.value, env.ICD10_AUGMENT_AWS_MIN_SCORE);
+          const augmented = augmentWithComprehend(icd10.icd10, icd10Res.value, env.ICD10_AUGMENT_AWS_MIN_SCORE, negatedTexts);
           icd10.icd10 = augmented.merged;
           log.info('pipeline: step 3 icd-10 augmented (aws-comprehend-medical)', {
             visitId: ctx.visitId,
@@ -282,7 +288,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
             llmCodes: augmented.onlyLlm.length + augmented.agreed.length,
             agreed: augmented.agreed.length,
             addedByComprehend: augmented.onlyComprehend.length,
-            comprehendOnlyAtLowScore: icd10Res.value.length - augmented.agreed.length - augmented.onlyComprehend.length,
+            droppedAsNegated: augmented.droppedAsNegated.length,
+            droppedAsNegatedDetail: augmented.droppedAsNegated,
+            comprehendOnlyAtLowScore: icd10Res.value.length - augmented.agreed.length - augmented.onlyComprehend.length - augmented.droppedAsNegated.length,
           });
         } else if (icd10Res.status === 'rejected') {
           if (icd10Res.reason instanceof ComprehendNotConfigured) {
@@ -363,6 +371,10 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       planSources: extract.assessmentPlan.planSources ?? [],
       icd10: (icd10?.icd10 ?? []).map((c) => ({
         code: c.code, display: c.display, confidence: c.confidence,
+        // Preserve LLM rationale + Comprehend provenance for the UI badge.
+        // source: 'llm' | 'llm+aws-comprehend-medical' | 'aws-comprehend-medical'
+        ...(c.rationale ? { rationale: c.rationale } : {}),
+        ...((c as { source?: string }).source ? { source: (c as { source?: string }).source } : {}),
       })),
       cpt: (icd10?.cpt ?? []).map((c) => ({
         code: c.code, display: c.display, ...(c.modifier ? { modifier: c.modifier } : {}),

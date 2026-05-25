@@ -124,41 +124,74 @@ export interface AugmentResult<T = { code: string; display: string; confidence?:
 }
 
 /** Augment an LLM-produced ICD-10 list with high-confidence Comprehend
- *  Medical codes. Does NOT remove LLM codes; only adds and tags overlaps. */
-export function augmentWithComprehend<T extends { code: string; display: string; confidence?: string; rationale?: string }>(
+ *  Medical codes. Does NOT remove LLM codes; tags LLM codes that BOTH
+ *  vendors agreed on with `source: 'llm+aws-comprehend-medical'` (highest
+ *  confidence signal). Adds Comprehend-only codes with
+ *  `source: 'aws-comprehend-medical'`.
+ *
+ *  CRITICAL: when `negatedTexts` is supplied (derived from SNOMED's NEGATION
+ *  trait), Comprehend ICD-10 additions whose evidence matches a negated text
+ *  are DROPPED. This prevents the InferICD10CM API's known limitation of
+ *  emitting codes for symptom mentions regardless of context ("denies chest
+ *  pain" still yields R07 unless we filter). Caught live in the Anna Park
+ *  trap case where Comprehend added R00.2 / R06.02 for denied symptoms. */
+export function augmentWithComprehend<T extends { code: string; display: string; confidence?: string; rationale?: string; source?: string }>(
   llmCodes: T[],
   comprehendCodes: ComprehendIcd10Suggestion[],
   minScore: number,
-): AugmentResult<T> {
+  negatedTexts: string[] = [],
+): AugmentResult<T> & { droppedAsNegated: string[] } {
   const llmSet = new Set(llmCodes.map((c) => c.code));
   const passingComprehend = comprehendCodes.filter((c) => c.score >= minScore);
   const comprehendSet = new Set(passingComprehend.map((c) => c.code));
+  const comprehendByCode = new Map(passingComprehend.map((c) => [c.code, c]));
+  // Pre-lowercase for cheap loose-match — InferICD10CM evidence text vs
+  // InferSNOMEDCT entity text. Both come from the same source string so a
+  // simple substring containment is sufficient.
+  const negatedLower = negatedTexts.map((t) => t.toLowerCase());
+  const isNegated = (evidence: string): boolean => {
+    const e = evidence.toLowerCase();
+    return negatedLower.some((n) => e.includes(n) || n.includes(e));
+  };
 
   const agreed: string[] = [];
   const onlyLlm: string[] = [];
   const onlyComprehend: string[] = [];
-  for (const c of llmCodes) {
-    if (comprehendSet.has(c.code)) agreed.push(c.code);
-    else onlyLlm.push(c.code);
-  }
-  // Comprehend codes that the LLM didn't return (must clear minScore).
+  const droppedAsNegated: string[] = [];
+  // Tag LLM codes with source = 'llm' or 'llm+aws-comprehend-medical'
+  // when both vendors agreed. Keep original LLM rationale.
+  const taggedLlm: T[] = llmCodes.map((c) => {
+    if (comprehendSet.has(c.code)) {
+      agreed.push(c.code);
+      const cm = comprehendByCode.get(c.code)!;
+      return { ...c, source: 'llm+aws-comprehend-medical', awsScore: cm.score } as T;
+    }
+    onlyLlm.push(c.code);
+    return { ...c, source: 'llm' } as T;
+  });
+  // Comprehend codes the LLM didn't return (must clear minScore + not be negated).
   const additions: T[] = [];
   for (const s of passingComprehend) {
-    if (!llmSet.has(s.code)) {
-      onlyComprehend.push(s.code);
-      additions.push({
-        code: s.code,
-        display: s.display,
-        confidence: s.score >= 0.9 ? 'high' : s.score >= 0.75 ? 'medium' : 'low',
-        rationale: `AWS Comprehend Medical InferICD10CM linked "${s.evidence}" (score ${s.score.toFixed(2)}).`,
-      } as T);
+    if (llmSet.has(s.code)) continue;
+    if (isNegated(s.evidence)) {
+      droppedAsNegated.push(`${s.code} (evidence "${s.evidence}" matches SNOMED NEGATION)`);
+      continue;
     }
+    onlyComprehend.push(s.code);
+    additions.push({
+      code: s.code,
+      display: s.display,
+      confidence: s.score >= 0.9 ? 'high' : s.score >= 0.75 ? 'medium' : 'low',
+      rationale: `AWS Comprehend Medical InferICD10CM linked "${s.evidence}" (score ${s.score.toFixed(2)}).`,
+      source: 'aws-comprehend-medical',
+    } as T);
   }
   return {
-    merged: [...llmCodes, ...additions],
+    merged: [...taggedLlm, ...additions],
     agreed,
     onlyLlm,
     onlyComprehend,
+    droppedAsNegated,
   };
 }
 
