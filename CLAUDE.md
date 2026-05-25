@@ -132,6 +132,20 @@ After rebuilding the api image + `docker compose up -d api`, scribe's nginx may 
 ### 15. Production refuses to boot with `EMAIL_ADAPTER=log`
 `env.ts` `process.exit(1)`s if `NODE_ENV=production` and `EMAIL_ADAPTER=log` (which is the default). Deploy must set `EMAIL_ADAPTER=ses` + `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from Secret Manager + `EMAIL_FROM` + `AWS_REGION` + `AWS_SES_CONFIG_SET` + `AWS_SNS_TOPIC_ARN`. `09-deploy-api.sh` already wires these. If you see `EMAIL_ADAPTER=log is REFUSED in production` in Cloud Run logs, the secret mount or env var didn't take — re-run `16-ses-secrets.sh` + `09-deploy-api.sh`.
 
+### 16. Two design systems coexist during the Untitled UI migration
+Mid-migration from hand-rolled CSS → **Untitled UI on Tailwind v4**. Both work simultaneously:
+
+- **NEW components**: import UU primitives from `@/components/base/*` (e.g. `@/components/base/buttons/button`, `@/components/base/input/input`). Use Tailwind utility classes + UU's semantic tokens (`text-primary`, `text-tertiary`, `bg-secondary`, `bg-brand-solid`, `text-display-xs`, etc — defined in `src/styles/theme.css`). Compose with `cx` from `@/utils/cx`. Add new components via `npx untitledui@latest add <name>`.
+- **LEGACY components**: keep using `--blue-600` / `--surface-1` / `.wapp` / `.mobile-shell`. Don't touch them unless migrating the whole page.
+
+Stylesheet load order in `main.tsx`: `globals.css` (Tailwind + UU theme) → `tokens.css` → `mobile.css` → `web.css`. Legacy class names win where they're specifically targeted.
+
+**Don't mix** Tailwind utility classes with legacy class names on the same element. Pick one per element. When migrating a page, swap the whole tree at once.
+
+UU uses **React Aria Components** under the hood — props like `isInvalid`, `isRequired`, `isDisabled` (not `invalid`, `required`, `disabled`). Each Input has built-in `label`, `hint`, `tooltip`, `icon` slots — don't wrap them in a separate `<Label>` like shadcn/HTML conventions.
+
+Migration plan + checklist: see `docs/UI_OPTIONS.md`.
+
 ---
 
 ## Workflow / commit hygiene
