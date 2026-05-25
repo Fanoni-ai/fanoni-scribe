@@ -78,6 +78,15 @@ describe('CPT deterministic augmentation', () => {
     expect(cpt.map((c) => c.code)).toEqual(['74177', '96360', '96374', '81025']);
   });
 
+  it('drops duplicate serum HCG when only a generic pregnancy test is documented', () => {
+    const cpt = augmentCptFromDocumentedText({
+      ...base,
+      plan: ['Pregnancy test pending'],
+    }, [{ code: '84703', display: 'Human chorionic gonadotropin (HCG); qualitative', rationale: 'model' }]);
+
+    expect(cpt.map((c) => c.code)).toEqual(['81025']);
+  });
+
   it('adds distinct anaphylaxis interventions without duplicating IV push', () => {
     const cpt = augmentCptFromDocumentedText({
       ...base,
@@ -114,6 +123,44 @@ describe('ICD-10 deterministic normalization', () => {
     expect(icd10[0]).toMatchObject({
       code: 'R56.00',
       display: 'Simple febrile convulsions',
+    });
+  });
+
+  it('corrects simple febrile seizure when the model emits R56.01 with a generic febrile display', () => {
+    const icd10 = normalizeIcd10FromDocumentedText({
+      hpi: 'Generalized seizure lasted two minutes with fever.',
+      assessment: ['Simple febrile seizure secondary to otitis media'],
+      plan: [],
+      isEstablished: false,
+    }, [{
+      code: 'R56.01',
+      display: 'Febrile seizure',
+      confidence: 'high',
+      rationale: 'assessment',
+    }]);
+
+    expect(icd10[0]).toMatchObject({
+      code: 'R56.00',
+      display: 'Simple febrile convulsions',
+    });
+  });
+
+  it('does not rewrite documented complex febrile seizures', () => {
+    const icd10 = normalizeIcd10FromDocumentedText({
+      hpi: 'Generalized febrile seizure lasted 20 minutes.',
+      assessment: ['Complex febrile seizure'],
+      plan: [],
+      isEstablished: false,
+    }, [{
+      code: 'R56.01',
+      display: 'Complex febrile convulsions',
+      confidence: 'high',
+      rationale: 'assessment',
+    }]);
+
+    expect(icd10[0]).toMatchObject({
+      code: 'R56.01',
+      display: 'Complex febrile convulsions',
     });
   });
 

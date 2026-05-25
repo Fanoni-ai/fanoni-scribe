@@ -673,7 +673,15 @@ export function augmentCptFromDocumentedText(input: Icd10Input, cpt: CptCode[] |
   if (/\b(performed|did|got|done|today)\b[^\n.]*\b(chest\s+(x[\s-]?ray|radiograph|film)|cxr)\b|\b(chest\s+(x[\s-]?ray|radiograph)|cxr)\b[^\n.]*\b(today|performed|done)\b/.test(text)) {
     add('71045', 'Documented in-office chest X-ray, single view.');
   }
-  return ivDrugNames.size > 1 ? out : out.filter((c) => c.code !== '96375');
+  let filtered = ivDrugNames.size > 1 ? out : out.filter((c) => c.code !== '96375');
+  if (
+    filtered.some((c) => c.code === '81025') &&
+    filtered.some((c) => c.code === '84703') &&
+    !/\b(serum|blood|quantitative)\b[^\n.]*\b(hcg|pregnancy test)\b|\b(hcg|pregnancy test)\b[^\n.]*\b(serum|blood|quantitative)\b/.test(text)
+  ) {
+    filtered = filtered.filter((c) => c.code !== '84703');
+  }
+  return filtered;
 }
 
 export function normalizeIcd10FromDocumentedText(input: Icd10Input, icd10: Icd10Suggestion[] | undefined): Icd10Suggestion[] {
@@ -684,8 +692,13 @@ export function normalizeIcd10FromDocumentedText(input: Icd10Input, icd10: Icd10
     ...(input.transcript ?? []).map((u) => u.text),
   ].join('\n').toLowerCase();
   const saysSimpleFebrile = /\bsimple febrile (seizure|convulsion)/.test(text);
+  const saysComplexFebrile =
+    /\bcomplex febrile (seizure|convulsion)\b/.test(text) ||
+    /\b(focal|prolonged)\b[^\n.]*\bfebrile (seizure|convulsion)\b/.test(text) ||
+    /\bfebrile (seizure|convulsion)\b[^\n.]*\b(focal|prolonged|recurrent|recurr(ed|ence)|multiple)\b/.test(text) ||
+    /\b(1[5-9]|[2-9][0-9])\s*(minutes|min)\b[^\n.]*\b(seizure|convulsion)\b/.test(text);
   return (icd10 ?? []).map((c) => {
-    if (saysSimpleFebrile && /^R56\.?0?1$/.test(c.code) && /simple febrile/i.test(c.display)) {
+    if (saysSimpleFebrile && !saysComplexFebrile && c.code === 'R56.01') {
       return {
         ...c,
         code: 'R56.00',
@@ -769,6 +782,9 @@ Hard rules:
      - "Pneumonia" alone → J18.9, NOT J15.x (those require organism).
      - "Cough" alone → R05, NOT R05.1/R05.2 unless explicitly acute/
        chronic/productive in the note.
+     - "Simple febrile seizure/convulsion" → R56.00. Use R56.01 only
+       when the note documents complex features such as focal seizure,
+       recurrence in the same illness, or prolonged duration (15+ min).
    But DO still include all clinically-supported secondary diagnoses
    (e.g. RLQ pain R10.31 alongside K35.80 appendicitis, urticaria L50.9
    alongside T78.04XA anaphylaxis) — this rule is about NOT inventing
@@ -903,37 +919,53 @@ export async function suggestIcd10(input: {
     'Return the JSON now.',
   ].join('\n');
 
-  const res = await c.models.generateContent({
-    model: env.GEMINI_FLASH_MODEL,
-    contents: [{ role: 'user', parts: [{ text: userText }] }],
-    config: {
-      systemInstruction: ICD10_SYSTEM,
-      responseMimeType: 'application/json',
-      responseSchema: icd10Schema,
-      // 0 (vs 0.1) is required for coding determinism. With 0.1, parallel
-      // pipeline runs occasionally returned 0 CPTs for clearly-coded ED
-      // interventions ("Already gave epi/Benadryl/methylpred/nebulizer/NS")
-      // — variance roughly 25% under load. Coding is rule-following, not
-      // creative writing; randomness adds no value here.
-      temperature: 0,
-      // 4096 gives comfortable headroom for 5 codes × full rationales.
-      // Previously 2048 — Flash truncated mid-rationale on rare/long names
-      // (e.g. G90.A "Postural orthostatic tachycardia syndrome") and the
-      // JSON parse failed, returning zero codes. Caught during a live POTS
-      // simulation test.
-      maxOutputTokens: 4096,
-    },
-  });
+  let parsed: Icd10ReasoningOutput | null = null;
+  let lastText = '';
+  let lastErr: Error | null = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const res = await c.models.generateContent({
+      model: env.GEMINI_FLASH_MODEL,
+      contents: [{ role: 'user', parts: [{ text: userText }] }],
+      config: {
+        systemInstruction: attempt === 1
+          ? ICD10_SYSTEM
+          : `${ICD10_SYSTEM}\n\nRetry instruction: the previous coding response was invalid JSON. Return compact valid JSON only, with short rationales.`,
+        responseMimeType: 'application/json',
+        responseSchema: icd10Schema,
+        // 0 (vs 0.1) is required for coding determinism. With 0.1, parallel
+        // pipeline runs occasionally returned 0 CPTs for clearly-coded ED
+        // interventions ("Already gave epi/Benadryl/methylpred/nebulizer/NS")
+        // — variance roughly 25% under load. Coding is rule-following, not
+        // creative writing; randomness adds no value here.
+        temperature: 0,
+        // 8192 leaves headroom for long ICD/CPT displays and rationales under
+        // parallel load. 4096 still truncated an anaphylaxis CPT response in
+        // live regression, producing invalid JSON and an uncoded draft.
+        maxOutputTokens: 8192,
+      },
+    });
 
-  const text = res.text;
-  if (!text) throw new Error('Gemini Flash returned no text for ICD-10');
-  let parsed: Icd10ReasoningOutput;
-  try {
-    parsed = JSON.parse(text) as Icd10ReasoningOutput;
-  } catch (err) {
-    log.error('gemini icd10 JSON parse failed', { err: (err as Error).message, sample: text.slice(0, 240) });
+    const text = res.text;
+    if (!text) throw new Error('Gemini Flash returned no text for ICD-10');
+    lastText = text;
+    try {
+      parsed = JSON.parse(text) as Icd10ReasoningOutput;
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err as Error;
+      log.warn('gemini icd10 JSON parse failed', {
+        attempt,
+        err: lastErr.message,
+        sample: text.slice(0, 240),
+      });
+    }
+  }
+  if (lastErr) {
+    log.error('gemini icd10 JSON parse failed after retry', { err: lastErr.message, sample: lastText.slice(0, 240) });
     throw new Error('Gemini Flash returned invalid JSON for ICD-10');
   }
+  if (!parsed) throw new Error('Gemini Flash returned invalid JSON for ICD-10');
   parsed.icd10 = normalizeIcd10FromDocumentedText(input, parsed.icd10);
   // Filter out malformed CPTs the model may have emitted (e.g. with dashes,
   // dots, or letters in the wrong slot). cpt is optional in the schema so a

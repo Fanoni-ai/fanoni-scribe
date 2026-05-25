@@ -19,9 +19,11 @@ import { consentsRouter } from './routes/consents.js';
 import { telemedRouter } from './routes/telemed.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { adminSuppressionsRouter } from './routes/admin-suppressions.js';
+import { adminQueueRouter } from './routes/admin-queue.js';
 import { testHelpersRouter } from './routes/test-helpers.js';
 import { templatesRouter } from './routes/templates.js';
 import { log } from './log.js';
+import { getQueueStats } from './queue.js';
 
 export function createApp() {
   const app = express();
@@ -96,9 +98,14 @@ export function createApp() {
 
   app.get('/api/health', async (_req, res) => {
     const db = await healthcheck();
+    const queue = await getQueueStats().catch((err) => ({
+      enabled: env.REDIS_URL ? true : false,
+      error: (err as Error).message,
+    }));
     res.status(db ? 200 : 503).json({
       ok: db,
       db,
+      queue,
       pipeline: {
         // Step 1+2 — Gemini Pro (transcribe + structured extract)
         gemini: {
@@ -161,6 +168,7 @@ export function createApp() {
   app.use('/api/webhooks', webhooksRouter);
   // Admin endpoints — Owner-only. Mount before catch-all '/api'.
   app.use('/api/admin/suppressions', adminSuppressionsRouter);
+  app.use('/api/admin/queue', adminQueueRouter);
   // Note templates — community + per-tenant. Mount before catch-all '/api'.
   app.use('/api/templates', templatesRouter);
   // Test-only helpers — only mounted in dev/test. The boot guard in env.ts

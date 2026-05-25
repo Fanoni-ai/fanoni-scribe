@@ -10,12 +10,14 @@ set -e
 
 : "${API_BACKEND:=http://api:3001}"
 : "${API_HOST:=api}"
+: "${NGINX_RESOLVER:=$(awk '/^nameserver[[:space:]]+/ { print $2; exit }' /etc/resolv.conf)}"
+: "${NGINX_RESOLVER:=127.0.0.11}"
 
-export API_BACKEND API_HOST
+export API_BACKEND API_HOST NGINX_RESOLVER
 
 # envsubst is provided by the gettext package in the nginx:alpine image.
-envsubst '${API_BACKEND} ${API_HOST}' \
+envsubst '${API_BACKEND} ${API_HOST} ${NGINX_RESOLVER}' \
   < /etc/nginx/conf.d/default.conf.template \
   > /etc/nginx/conf.d/default.conf
 
-echo "[scribe] proxying /api/* → $API_BACKEND (Host: $API_HOST)"
+echo "[scribe] proxying /api/* → $API_BACKEND (Host: $API_HOST, resolver: $NGINX_RESOLVER)"
