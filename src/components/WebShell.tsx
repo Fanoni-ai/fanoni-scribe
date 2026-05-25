@@ -12,9 +12,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from './Icon';
+import { BrandMark } from './Brand';
 import { useAuth } from '../lib/auth-context';
 import { useFetch } from '../lib/use-fetch';
-import { visits as visitsApi } from '../lib/api';
+import { visits as visitsApi, tenant as tenantApi } from '../lib/api';
 
 interface NavItem {
   to: string;
@@ -59,6 +60,8 @@ function Sidebar() {
 
   // Unsigned-drafts count drives the badge on the Visits nav item.
   const { data: drafts } = useFetch('sidebar:drafts', () => visitsApi.list({ status: 'draft' }).then((r) => r.visits));
+  // Real tenant data for the org pill (was hardcoded to "Fanoni Health · Internal Medicine").
+  const { data: tenant } = useFetch('sidebar:tenant', () => tenantApi.get());
 
   const items: NavItem[] = [
     { to: '/web',          label: 'Dashboard', icon: <Icon.Home />, end: true },
@@ -78,22 +81,30 @@ function Sidebar() {
     navigate('/login', { replace: true });
   }
 
-  const orgInitials = (user?.tenantId ?? 'FH').slice(-2).toUpperCase();
+  // Initials derived from REAL clinic name (was using last 2 chars of tenantId).
+  const tenantName = tenant?.name ?? 'Loading…';
+  const orgInitials = tenant
+    ? tenant.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+    : '··';
+  // Subtext: state of practice (if set) or region. Empty if neither is set.
+  const orgSubtext = tenant?.stateOfPractice
+    || (tenant?.region && tenant.region !== 'United States' ? tenant.region : '')
+    || (tenant ? 'Clinic' : '');
   const userInitials = (user?.name ?? '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
   return (
     <aside className="sidebar">
-      <div className="brand">
-        <span className="glyph">F</span>
+      <div className="brand" style={{ gap: 10 }}>
+        <BrandMark size={26} />
         <span>Fanoni Scribe</span>
       </div>
 
-      {/* Org pill — uses the tenant we're signed into */}
+      {/* Org pill — real tenant name + state from GET /api/tenant. */}
       <button className="org-pill" aria-label="Switch workspace">
         <span className="org-glyph">{orgInitials}</span>
         <span className="org-info">
-          <span className="org-name">{prettyTenant(user?.tenantId)}</span>
-          <span className="org-sub">Internal Medicine</span>
+          <span className="org-name">{tenantName}</span>
+          {orgSubtext && <span className="org-sub">{orgSubtext}</span>}
         </span>
         <Icon.ChevD style={{ color: 'var(--fg-3)', width: 14, height: 14 }} />
       </button>
@@ -174,9 +185,3 @@ export function Topbar({ crumb, title, action, hideSearch }: TopbarProps) {
   );
 }
 
-/* The design seeds the tenant pill with a real clinic name; we map any
- * default-id to a friendly name and pass real tenant IDs through. */
-function prettyTenant(id?: string): string {
-  if (!id || id === 'org-default') return 'Fanoni Health';
-  return id.replace(/^org-/, '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}

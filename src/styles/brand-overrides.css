@@ -1,0 +1,40 @@
+/* Fanoni brand overrides — apply AFTER UU's globals.css.
+ *
+ * Re-themes UU's default purple brand to the Fanoni "ink" palette that
+ * matches Fanoni EHR (so the two products feel like one product). UU's
+ * theme tokens are CSS custom properties, so we just shadow them at :root
+ * — no Tailwind config edits needed.
+ *
+ * Source palette: ../../fanoni-ehr/src/components/pharmacy/SendToPharmacy.module.css
+ *   --ink:  #0F1115   primary near-black (CTAs, brand surfaces)
+ *   --ink2: #2A2D34   hover (used in EHR's btnPrimary:hover)
+ *   --ink3: #3D4350   alt darker
+ *   --ink4: #6B7280   muted
+ */
+
+:root {
+  /* Solid brand surfaces (buttons, badges, logo glyph backgrounds) */
+  --color-bg-brand-solid:       #0F1115;
+  --color-bg-brand-solid_hover: #2A2D34;
+  --color-bg-brand-section:     #0F1115;
+  --color-bg-brand-section_subtle: #2A2D34;
+
+  /* Borders + rings that derive from brand */
+  --color-border-brand-solid:       #0F1115;
+  --color-border-brand-solid_alt:   #0F1115;
+  --color-ring-brand-solid:         #0F1115;
+  --color-ring-brand-shadow:        rgba(15, 17, 21, 0.18);
+
+  /* Primary text on light surfaces — match EHR's ink */
+  --color-text-brand-primary:    #0F1115;
+  --color-text-brand-secondary:  #2A2D34;
+  --color-text-brand-tertiary:   #3D4350;
+}
+
+/* Dark mode: invert — brand surfaces stay near-black on light, near-white on dark */
+.dark-mode {
+  --color-bg-brand-solid:       #FFFFFF;
+  --color-bg-brand-solid_hover: #E5E7EB;
+  --color-text-brand-primary:   #FFFFFF;
+  --color-text-brand-secondary: #E5E7EB;
+}

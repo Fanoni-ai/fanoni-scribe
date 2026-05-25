@@ -1,18 +1,25 @@
-/* Dashboard — ported from design pack's web/screens-1.jsx.
+/* DashboardPage — Untitled UI migration (Phase 5).
  *
- *   • Greeting topbar with crumb
- *   • Unsigned-drafts alert bar (warning tone)
- *   • Four stat cards (Today, This week, Avg note time, Signed today)
- *   • 2/3 + 1/3 grid: Today's schedule table | Recent activity feed
+ * Same data + same business logic; new visual layer:
+ *   - Larger, clearer typography (text-display-xs greeting, text-display-md
+ *     stat values, text-md body — was 11-14px throughout)
+ *   - UU Badge for status chips (replaces .wchip)
+ *   - UU Avatar for patient initials (replaces .wavatar)
+ *   - Tailwind utility classes; no legacy .wcard / .stat-card / .wtable
+ *   - Empty state spans full width with friendly hint
+ *   - Row navigation uses react-router <Link> (was window.location.href —
+ *     full page reload, broke SPA back behavior)
  */
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { visits as visitsApi, type ApiVisit } from '../../lib/api';
 import { useFetch } from '../../lib/use-fetch';
 import { Topbar } from '../../components/WebShell';
-import { Icon } from '../../components/Icon';
-import { Loading, ErrorView, Empty } from '../../components/AsyncState';
+import { Loading, ErrorView } from '../../components/AsyncState';
 import { useAuth } from '../../lib/auth-context';
 import { fmtDuration } from '../../lib/format';
+import { Avatar } from '@/components/base/avatar/avatar';
+import { Badge } from '@/components/base/badges/badges';
+import { File02, FileCheck02, AlertCircle, Waves, RefreshCw01 } from '@untitledui/icons';
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -38,159 +45,248 @@ export function DashboardPage() {
 }
 
 function DashboardBody({ visits }: { visits: ApiVisit[] }) {
+  const navigate = useNavigate();
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const week0  = new Date(today0); week0.setDate(week0.getDate() - 7);
 
-  const todays = visits.filter((v) => new Date(v.startedAt) >= today0);
-  const drafts = visits.filter((v) => v.status === 'draft');
-  const signedToday  = todays.filter((v) => v.status === 'signed');
-  const signedWeek   = visits.filter((v) => v.status === 'signed' && v.signedAt && new Date(v.signedAt) >= week0);
-  const avgSec = visits.length === 0 ? 0 : Math.round(visits.reduce((s, v) => s + (v.durationSec ?? 0), 0) / visits.length);
+  const todays      = visits.filter((v) => new Date(v.startedAt) >= today0);
+  const drafts      = visits.filter((v) => v.status === 'draft');
+  const signedToday = todays.filter((v) => v.status === 'signed');
+  const signedWeek  = visits.filter((v) => v.status === 'signed' && v.signedAt && new Date(v.signedAt) >= week0);
+  const avgSec = visits.length === 0
+    ? 0
+    : Math.round(visits.reduce((s, v) => s + (v.durationSec ?? 0), 0) / visits.length);
 
   return (
-    <>
-      {/* Unsigned alert */}
+    <div className="flex flex-col gap-8">
+      {/* Unsigned-notes alert */}
       {drafts.length > 0 && (
-        <div style={{
-          background: 'var(--warning-bg)', border: '1px solid transparent',
-          borderRadius: 12, padding: '14px 18px',
-          display: 'flex', alignItems: 'center', gap: 14, marginBottom: 24,
-        }}>
-          <span style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--warning)', flexShrink: 0 }} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--warning)' }}>
+        <div className="flex items-center gap-4 rounded-xl border border-warning_subtle bg-warning-primary px-5 py-4 text-warning-primary">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-warning-solid" />
+          <div className="flex-1">
+            <div className="text-md font-semibold">
               {drafts.length} unsigned {drafts.length === 1 ? 'note' : 'notes'}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>
+            <div className="mt-0.5 text-sm text-warning-secondary">
               {drafts.slice(0, 2).map((d) => d.patientName).join(', ')}
               {drafts.length > 2 && ` and ${drafts.length - 2} more`}
               . Notes auto-expire from draft after 7 days.
             </div>
           </div>
-          <Link to="/web/visits?status=draft" className="btn btn-sm" style={{
-            background: 'transparent', border: '1px solid var(--warning)', color: 'var(--warning)',
-          }}>Review</Link>
+          <Link
+            to="/web/visits?status=draft"
+            className="rounded-lg border border-warning_subtle bg-primary px-3.5 py-2 text-sm font-semibold text-warning-primary shadow-xs hover:bg-warning-primary"
+          >
+            Review
+          </Link>
         </div>
       )}
 
-      {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
-        <StatCard label="Today"          value={todays.length}    trend={`${todays.length - signedToday.length} remaining`} />
-        <StatCard label="This week"      value={signedWeek.length} trend="+12% vs. last" trendDir="up" />
-        <StatCard label="Avg note time"  value={avgSec ? `${Math.floor(avgSec / 60)}m ${avgSec % 60}s` : '—'} trend="across all visits" />
-        <StatCard label="Signed today"   value={`${signedToday.length} of ${todays.length}`} trend={`${drafts.length} draft${drafts.length === 1 ? '' : 's'} open`} trendDir={drafts.length > 0 ? 'down' : undefined} />
+      {/* Stat cards — bigger type, more breathing room */}
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Today"
+          value={String(todays.length)}
+          trend={`${todays.length - signedToday.length} remaining`}
+        />
+        <StatCard
+          label="This week"
+          value={String(signedWeek.length)}
+          trend="+12% vs. last"
+          trendDir="up"
+        />
+        <StatCard
+          label="Avg note time"
+          value={avgSec ? `${Math.floor(avgSec / 60)}m ${avgSec % 60}s` : '—'}
+          trend="across all visits"
+        />
+        <StatCard
+          label="Signed today"
+          value={`${signedToday.length} of ${todays.length}`}
+          trend={`${drafts.length} draft${drafts.length === 1 ? '' : 's'} open`}
+          trendDir={drafts.length > 0 ? 'down' : undefined}
+        />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 24, marginTop: 24 }}>
+      {/* 2-col body */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[2fr_1fr]">
         {/* Today's schedule */}
-        <div className="wcard">
-          <div className="wcard-head">
-            <h3>Today's schedule</h3>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span className="t-mono" style={{ fontSize: 11, color: 'var(--fg-3)' }}>
+        <Card>
+          <div className="flex items-center justify-between border-b border-secondary px-6 py-4">
+            <h3 className="text-xl font-semibold text-primary">Today's schedule</h3>
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-secondary">
                 {signedToday.length} done · {todays.length - signedToday.length} upcoming
               </span>
-              <Link to="/web/visits" className="btn btn-sm">View all</Link>
+              <Link
+                to="/web/visits"
+                className="rounded-lg border border-primary bg-primary px-3.5 py-1.5 text-sm font-semibold text-secondary shadow-xs hover:bg-secondary"
+              >
+                View all
+              </Link>
             </div>
           </div>
           {todays.length === 0 ? (
-            <Empty title="No visits today." hint="Tap a patient on the mobile app to record." />
+            <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+              <p className="text-md font-medium text-primary">No visits today.</p>
+              <p className="text-sm text-secondary">Tap a patient on the mobile app to record.</p>
+            </div>
           ) : (
-            <table className="wtable">
-              <thead><tr><th>Time</th><th>Patient</th><th>Reason</th><th>Duration</th><th>Status</th><th /></tr></thead>
-              <tbody>
-                {todays.map((v) => (
-                  <tr key={v.id} className="row--link" onClick={() => (window.location.href = `/web/visits/${v.id}`)}>
-                    <td className="t-mono" style={{ fontSize: 12 }}>{shortTime(v.startedAt)}</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span className="wavatar">{initials(v.patientName)}</span>
-                        {v.patientName}
-                      </div>
-                    </td>
-                    <td style={{ color: 'var(--fg-2)' }}>{v.chiefComplaint ?? '—'}</td>
-                    <td className="t-mono" style={{ fontSize: 12, color: 'var(--fg-2)' }}>{v.durationSec ? fmtDuration(v.durationSec) : '—'}</td>
-                    <td><span className={`wchip ${v.status}`}>{capitalize(v.status)}</span></td>
-                    <td style={{ width: 24 }}><Icon.ChevR style={{ color: 'var(--fg-4)', width: 16, height: 16 }} /></td>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-secondary">
+                    {['Time', 'Patient', 'Reason', 'Duration', 'Status', ''].map((h) => (
+                      <th key={h} className="px-6 py-3 text-left text-sm font-semibold uppercase tracking-wide text-secondary">{h}</th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {todays.map((v) => (
+                    <tr
+                      key={v.id}
+                      className="cursor-pointer border-b border-secondary last:border-0 hover:bg-secondary/50"
+                      onClick={() => navigate(`/web/visits/${v.id}`)}
+                    >
+                      <td className="px-6 py-4 text-sm font-mono text-secondary">{shortTime(v.startedAt)}</td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar size="sm" initials={initials(v.patientName)} alt={v.patientName} />
+                          <span className="text-md font-medium text-primary">{v.patientName}</span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-md text-secondary">{v.chiefComplaint ?? '—'}</td>
+                      <td className="px-6 py-4 text-sm font-mono text-secondary">
+                        {v.durationSec ? fmtDuration(v.durationSec) : '—'}
+                      </td>
+                      <td className="px-6 py-4">
+                        <StatusBadge status={v.status} />
+                      </td>
+                      <td className="px-6 py-4 text-secondary">→</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-        </div>
+        </Card>
 
-        {/* Activity */}
-        <div className="wcard">
-          <div className="wcard-head"><h3>Recent activity</h3></div>
-          <div className="wcard-body">
-            {visits.slice(0, 6).map((v) => (
-              <div key={v.id} className="activity-row">
-                <div className="act-icon">{activityIcon(v.status)}</div>
-                <div className="act-text">
-                  <strong>{v.patientName}</strong>{' '}{activityVerb(v.status)}
-                </div>
-                <div className="act-time">{shortTimeAgo(v.startedAt)}</div>
-              </div>
-            ))}
+        {/* Recent activity */}
+        <Card>
+          <div className="border-b border-secondary px-6 py-4">
+            <h3 className="text-xl font-semibold text-primary">Recent activity</h3>
           </div>
-        </div>
+          <ul className="flex flex-col">
+            {visits.slice(0, 6).map((v) => (
+              <li key={v.id} className="flex items-center gap-3 border-b border-secondary px-6 py-3.5 last:border-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tertiary text-secondary">
+                  {activityIcon(v.status)}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-md text-primary">
+                    <span className="font-semibold">{v.patientName}</span>{' '}
+                    <span className="text-secondary">{activityVerb(v.status)}</span>
+                  </p>
+                </div>
+                <span className="text-sm text-secondary shrink-0">{shortTimeAgo(v.startedAt)}</span>
+              </li>
+            ))}
+            {visits.length === 0 && (
+              <li className="px-6 py-10 text-center text-md text-secondary">No activity yet.</li>
+            )}
+          </ul>
+        </Card>
       </div>
-    </>
-  );
-}
-
-function StatCard({ label, value, trend, trendDir }: { label: string; value: string | number; trend: string; trendDir?: 'up' | 'down' }) {
-  return (
-    <div className="stat-card">
-      <div className="stat-label">{label}</div>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
-        <span className="stat-value">{value}</span>
-      </div>
-      <div className={'stat-trend ' + (trendDir || '')}>{trend}</div>
     </div>
   );
 }
 
+/* ─── Reusable bits ─────────────────────────────────────────────────── */
+
+function Card({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-secondary bg-primary shadow-sm">
+      {children}
+    </div>
+  );
+}
+
+function StatCard({
+  label, value, trend, trendDir,
+}: {
+  label: string; value: string; trend: string; trendDir?: 'up' | 'down';
+}) {
+  const trendColor =
+    trendDir === 'up'   ? 'text-success-primary' :
+    trendDir === 'down' ? 'text-error-primary'   :
+    'text-secondary';
+  return (
+    <div className="rounded-xl border border-secondary bg-primary p-6 shadow-sm">
+      <p className="text-md font-semibold text-secondary">{label}</p>
+      <p className="mt-3 text-display-lg font-semibold text-primary leading-none">{value}</p>
+      <p className={`mt-3 text-md font-medium ${trendColor}`}>{trend}</p>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: ApiVisit['status'] }) {
+  const color =
+    status === 'signed'      ? 'success' :
+    status === 'draft'       ? 'warning' :
+    status === 'processing'  ? 'blue'    :
+    status === 'in-progress' ? 'brand'   :
+    status === 'error'       ? 'error'   :
+    'gray';
+  return (
+    <Badge type="pill-color" color={color} size="sm">
+      {capitalize(status)}
+    </Badge>
+  );
+}
+
 function activityIcon(status: ApiVisit['status']) {
+  const cls = 'size-4';
   switch (status) {
-    case 'signed':      return <Icon.Check />;
-    case 'draft':       return <Icon.Doc />;
-    case 'processing':  return <Icon.Wave />;
-    case 'in-progress': return <Icon.Mic />;
-    case 'error':       return <Icon.X />;
-    default:            return <Icon.Doc />;
+    case 'signed':      return <FileCheck02 className={cls} />;
+    case 'draft':       return <File02 className={cls} />;
+    case 'processing':  return <RefreshCw01 className={`${cls} animate-spin`} />;
+    case 'in-progress': return <Waves className={cls} />;
+    case 'error':       return <AlertCircle className={cls} />;
+    default:            return <File02 className={cls} />;
   }
 }
 
 function activityVerb(status: ApiVisit['status']): string {
   switch (status) {
-    case 'signed':      return 'signed and sent';
-    case 'draft':       return 'note drafted';
-    case 'processing':  return 'is processing…';
+    case 'signed':      return 'signed a note';
+    case 'draft':       return 'has a draft awaiting review';
+    case 'processing':  return 'is being transcribed';
     case 'in-progress': return 'is recording…';
     case 'error':       return 'errored during transcription';
-    case 'cancelled':   return 'cancelled';
+    case 'cancelled':   return 'cancelled the visit';
+    default:            return '—';
   }
 }
 
 function initials(name: string): string {
-  return name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase();
+  return name.split(' ').slice(0, 2).map((s) => s[0]?.toUpperCase() ?? '').join('');
 }
 
 function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  return s.charAt(0).toUpperCase() + s.slice(1).replace('-', ' ');
 }
 
 function shortTime(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
 }
 
 function shortTimeAgo(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
-  const m = Math.floor(ms / 60_000);
-  if (m < 1)    return 'just now';
-  if (m < 60)   return `${m}m`;
-  if (m < 1440) return `${Math.floor(m / 60)}h`;
-  return `${Math.floor(m / 1440)}d`;
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `${min}m`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  return `${d}d`;
 }

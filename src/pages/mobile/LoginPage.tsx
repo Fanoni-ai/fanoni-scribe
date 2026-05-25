@@ -21,6 +21,7 @@ import { useAuth } from '../../lib/auth-context';
 import { auth, ApiError } from '../../lib/api';
 import { isGoogleConfigured, preloadGoogleSignIn, signInWithGoogle } from '../../lib/google-oauth';
 import { Button } from '@/components/base/buttons/button';
+import { BrandMark } from '../../components/Brand';
 
 /* Everyone goes to /web — the responsive shell adapts to viewport width. */
 function destAfterLogin(): string {
@@ -98,12 +99,10 @@ export function LoginPage() {
       <div className="w-full max-w-sm">
         {/* Brand */}
         <div className="mb-8 flex flex-col items-center gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-solid text-white text-lg font-semibold">
-            F
-          </div>
+          <BrandMark size={56} />
           <div className="text-center">
-            <h1 className="text-display-xs font-semibold text-primary">Welcome back</h1>
-            <p className="mt-2 text-md text-tertiary">Sign in to start a visit.</p>
+            <h1 className="text-display-sm font-semibold text-primary">Welcome back</h1>
+            <p className="mt-2 text-lg text-secondary">Sign in to start a visit.</p>
           </div>
         </div>
 
