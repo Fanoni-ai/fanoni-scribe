@@ -18,6 +18,7 @@ import { clinicalRouter } from './routes/clinical.js';
 import { consentsRouter } from './routes/consents.js';
 import { telemedRouter } from './routes/telemed.js';
 import { webhooksRouter } from './routes/webhooks.js';
+import { adminSuppressionsRouter } from './routes/admin-suppressions.js';
 import { log } from './log.js';
 
 export function createApp() {
@@ -146,6 +147,8 @@ export function createApp() {
   // MOUNTED BEFORE the catch-all '/api' routers below — clinicalRouter applies
   // requireAuth to anything entering it, which would 401 webhook requests.
   app.use('/api/webhooks', webhooksRouter);
+  // Admin endpoints — Owner-only. Mount before catch-all '/api'.
+  app.use('/api/admin/suppressions', adminSuppressionsRouter);
   // Telehealth — Daily.co room creation
   app.use('/api/telemed',  telemedRouter);
   // Clinical resource endpoints — /api/patients/:id/* and /api/visits/:id/clinical
