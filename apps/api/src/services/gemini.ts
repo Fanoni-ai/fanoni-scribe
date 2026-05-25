@@ -578,6 +578,138 @@ export interface Icd10ReasoningOutput {
   emRationale: string;
 }
 
+type Icd10Input = {
+  hpi: string;
+  assessment: string[];
+  plan: string[];
+  patientAge?: number | null;
+  patientSex?: string | null;
+  isEstablished: boolean;
+  /** Raw transcript utterances (verbatim). Optional — when supplied,
+   *  the model sees the full visit and can code procedures that were
+   *  PERFORMED DURING THE VISIT (e.g. ED interventions like IM epi)
+   *  that don't show up in the discharge Plan. */
+  transcript?: { speaker: string; text: string }[];
+};
+
+const CPT_DISPLAY: Record<string, string> = {
+  '74177': 'CT abdomen and pelvis with contrast',
+  '96360': 'Intravenous infusion, hydration; initial, 31 minutes to 1 hour',
+  '96372': 'Therapeutic, prophylactic, or diagnostic injection; subcutaneous or intramuscular',
+  '96374': 'Therapeutic, prophylactic, or diagnostic intravenous push, single or initial substance/drug',
+  '96375': 'Therapeutic, prophylactic, or diagnostic intravenous push, each additional sequential intravenous push of a new substance/drug',
+  '94640': 'Pressurized or nonpressurized inhalation treatment for acute airway obstruction',
+  '81025': 'Urine pregnancy test, by visual color comparison methods',
+  '96127': 'Brief emotional/behavioral assessment, with scoring and documentation, per standardized instrument',
+  '93000': 'Electrocardiogram, routine ECG with at least 12 leads; with interpretation and report',
+  '94010': 'Spirometry, including graphic record, total and timed vital capacity, expiratory flow rate measurement(s), with or without maximal voluntary ventilation',
+  '71045': 'Radiologic examination, chest; single view',
+};
+
+function normalizeCpt(cpt: CptCode[] | undefined): CptCode[] {
+  const seen = new Set<string>();
+  const out: CptCode[] = [];
+  for (const c of cpt ?? []) {
+    const key = `${c.code}${c.modifier ? `-${c.modifier}` : ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
+}
+
+export function augmentCptFromDocumentedText(input: Icd10Input, cpt: CptCode[] | undefined): CptCode[] {
+  const out = normalizeCpt(cpt);
+  const has = (code: string) => out.some((c) => c.code === code);
+  const add = (code: keyof typeof CPT_DISPLAY, rationale: string) => {
+    if (!has(code)) out.push({ code, display: CPT_DISPLAY[code], rationale });
+  };
+  const text = [
+    input.hpi,
+    ...input.assessment,
+    ...input.plan,
+    ...(input.transcript ?? []).map((u) => u.text),
+  ].join('\n').toLowerCase();
+
+  if (/ct\s+(abdomen|abd|a\/p|abdominal).*pelvis.*contrast|ct\s+abdomen\s+and\s+pelvis\s+with\s+contrast/.test(text)) {
+    add('74177', 'Documented CT abdomen and pelvis with contrast.');
+  }
+  if (/\b(iv|intravenous)\s+(fluids?|normal saline|ns\b|hydration)|normal saline.*\b(iv|intravenous|bolus)|\b(iv|intravenous).*\bbolus\b/.test(text)) {
+    add('96360', 'Documented IV hydration/normal saline bolus or infusion.');
+  }
+  if (/\b(im|intramuscular|subcutaneous|sc)\s+(epinephrine|epi\b)|\b(epinephrine|epi\b).*\b(im|intramuscular|subcutaneous|sc)\b/.test(text)) {
+    add('96372', 'Documented therapeutic IM/SC medication administration.');
+  }
+  const ivDrugNames = new Set<string>();
+  for (const match of text.matchAll(/\b(iv|intravenous)\s+(morphine|diphenhydramine|benadryl|methylprednisolone|solu-medrol|ondansetron|zofran|ketorolac|toradol)\b/g)) {
+    ivDrugNames.add(match[2]);
+  }
+  for (const match of text.matchAll(/\b(morphine|diphenhydramine|benadryl|methylprednisolone|solu-medrol|ondansetron|zofran|ketorolac|toradol)\b[^\n.]*\b(iv|intravenous)\b/g)) {
+    ivDrugNames.add(match[1]);
+  }
+  if (ivDrugNames.size > 0) add('96374', 'Documented IV push medication administration.');
+  if (ivDrugNames.size > 1) add('96375', 'Documented additional sequential IV push medication administration.');
+  if (/\b(nebulized|nebulizer|neb\b|inhalation treatment|albuterol neb|duoneb)\b/.test(text)) {
+    add('94640', 'Documented nebulized/inhalation treatment.');
+  }
+  if (/\b(urine\s+)?pregnancy test\b|\bua pregnancy\b|\bupreg\b|\bhcg\b/.test(text)) {
+    add('81025', 'Documented pregnancy test.');
+  }
+  if (/\b(phq-?9|gad-?7|c-ssrs|cssrs|audit-c|phq-?2|epds|mdq)\b.*\b(score|scored|positive|of\s+\d+|\d+)\b/.test(text)) {
+    add('96127', 'Documented standardized behavioral-health screener with score/result.');
+  }
+  // ECG performed in-office. "Twelve-lead ECG today", "12-lead EKG",
+  // "electrocardiogram done in office" all qualify. Excludes ECG ordered
+  // for the future ("order an ECG next week").
+  if (/\b(performed|did|got|done|today|in[\s-]?office)\b[^\n.]*\b(12[\s-]?lead\s+)?(ecg|ekg|electrocardiogram)\b|\b(12[\s-]?lead\s+)?(ecg|ekg|electrocardiogram)\b[^\n.]*\b(today|in[\s-]?office|performed|done|results?)\b/.test(text)) {
+    add('93000', 'Documented in-office 12-lead ECG with interpretation.');
+  }
+  // Spirometry done in-office. Trigger phrases: "performed spirometry",
+  // "spirometry in office", or numeric FEV1/FVC results announced live.
+  if (/\b(performed|did|got|done|today|in[\s-]?office)\b[^\n.]*\bspirometry\b|\bspirometry\b[^\n.]*\b(today|in[\s-]?office|performed|done|fev1|fvc|results?)\b/.test(text)) {
+    add('94010', 'Documented in-office spirometry with FEV1/FVC measurement.');
+  }
+  // Chest X-ray done in-office today (not ordered for later).
+  if (/\b(performed|did|got|done|today)\b[^\n.]*\b(chest\s+(x[\s-]?ray|radiograph|film)|cxr)\b|\b(chest\s+(x[\s-]?ray|radiograph)|cxr)\b[^\n.]*\b(today|performed|done)\b/.test(text)) {
+    add('71045', 'Documented in-office chest X-ray, single view.');
+  }
+  return ivDrugNames.size > 1 ? out : out.filter((c) => c.code !== '96375');
+}
+
+export function normalizeIcd10FromDocumentedText(input: Icd10Input, icd10: Icd10Suggestion[] | undefined): Icd10Suggestion[] {
+  const text = [
+    input.hpi,
+    ...input.assessment,
+    ...input.plan,
+    ...(input.transcript ?? []).map((u) => u.text),
+  ].join('\n').toLowerCase();
+  const saysSimpleFebrile = /\bsimple febrile (seizure|convulsion)/.test(text);
+  return (icd10 ?? []).map((c) => {
+    if (saysSimpleFebrile && /^R56\.?0?1$/.test(c.code) && /simple febrile/i.test(c.display)) {
+      return {
+        ...c,
+        code: 'R56.00',
+        display: 'Simple febrile convulsions',
+      };
+    }
+    if (saysSimpleFebrile && c.code === 'R56.0' && /febrile/i.test(c.display)) {
+      return {
+        ...c,
+        code: 'R56.00',
+        display: 'Simple febrile convulsions',
+      };
+    }
+    if (c.code === 'R06.81' && /\b(rhinorrhea|runny nose|nasal congestion)\b/i.test(c.display)) {
+      return {
+        ...c,
+        code: 'R09.81',
+        display: 'Nasal congestion',
+      };
+    }
+    return c;
+  });
+}
+
 const ICD10_SYSTEM = `You are an expert medical coder reasoning over a clinical note.
 
 You receive:
@@ -593,15 +725,16 @@ Produce JSON conforming to the response schema:
                 rationale (which sentence in the note supports it).
 
   cpt   — up to 8 procedure/order CPTs documented in the visit. Code
-          ONLY procedures actually mentioned in the Plan as ordered or
-          done in-visit. Examples:
+          ONLY procedures actually mentioned in the HPI, Assessment, Plan,
+          or Full Transcript as ordered or done in-visit. Examples:
             • imaging:   71045 CXR, 71250/71260 CT chest, 74176 CT abd/pelvis
                          w/o contrast, 70551 brain MRI, 76700 abdomen US
             • cardio:    93000 ECG, 93306 echo
             • labs:      80053 CMP, 85025 CBC w diff, 80061 lipid panel,
                          84443 TSH, 81002 UA
             • injections / infusions: 96372 therapeutic SC/IM,
-                         96374 IV push, 90471/90472 vaccine admin,
+                         96374 initial IV push, 96375 each additional
+                         sequential IV push, 90471/90472 vaccine admin,
                          specific vaccine codes (90686 flu, 90471 admin)
             • screenings:96127 brief behavioral assessment (PHQ-9, GAD-7,
                          C-SSRS, AUDIT-C, PHQ-2 — any standardized
@@ -625,6 +758,9 @@ Hard rules:
  • Suggest a code ONLY if the note documents the underlying finding.
  • Never include a code unsupported by note text.
  • ICD-10 codes must match ^[A-Z][0-9]{2}(\\.[0-9A-Z]{1,4})?$
+ • The display text MUST describe the emitted code, not a nearby clinical
+   concept. Example: R06.1 is stridor; R06.2 is wheezing. If the note says
+   stridor, emit R06.1 with display "Stridor", NOT R06.2.
  • SPECIFICITY DISCIPLINE (4th/5th/6th character only):
    For the code you ARE emitting, never invent character-level detail
    that the note does not document. Examples of forbidden invention:
@@ -638,16 +774,36 @@ Hard rules:
    alongside T78.04XA anaphylaxis) — this rule is about NOT inventing
    sub-categories of one code, NOT about pruning the list.
  • CPT codes must match ^[0-9]{4}[0-9FT]$ (Cat I, II, or III).
+ • Do not duplicate CPT codes to represent distinct IV push medications.
+   Use 96374 for the first IV push substance/drug and 96375 for each
+   additional sequential IV push substance/drug documented during the same
+   encounter (e.g. IV diphenhydramine followed by IV methylprednisolone).
  • Be conservative on E/M.
- • IN-VISIT INTERVENTIONS MUST BE CODED. When the Assessment narrative
-   or Full Transcript contains language like "Already gave …",
-   "Administered …", "Performed …", "Treated with …", or describes
-   medications/procedures given DURING the visit (e.g. IM epinephrine,
-   IV push, nebulizer, IV fluids, electrocardiogram, splinting, joint
-   injection), those are CPT-billable events and MUST appear in cpt[].
-   The Plan list usually only contains discharge/follow-up actions —
-   procedures performed IN-VISIT often live in the Assessment narrative.
-   Look there too.
+ • IN-VISIT INTERVENTIONS MUST BE CODED. Look in ALL sections (HPI,
+   Assessment, Plan, Full Transcript) for procedures PERFORMED or
+   SERVICES RENDERED during the visit — even when they appear in the
+   Plan list. Plan items often mix FUTURE orders ("Refer to X", "Follow
+   up in 2 weeks") with COMPLETED in-visit services ("Performed ECG
+   today", "Chest X-ray today", "Vaccines given today"). Code the
+   completed services as CPTs.
+   Trigger language patterns:
+     - "Performed ___ [in office | today]"        → CPT
+     - "Given today" / "Administered" / "Already gave"  → CPT
+     - "[Vaccine name] given today" / "vaccines today" → 90471 admin + product code
+     - "Smoking cessation counseling"             → 99406 (3-10 min) or 99407 (>10 min)
+     - "X-ray today" / "ECG today" / "EKG today" / "spirometry"  → 71045 / 93000 / 94010
+   Concrete plan-item examples that MUST yield CPTs:
+     "Performed 12-lead ECG today"                → 93000
+     "Chest x-ray today"                          → 71045 (1 view) or 71046 (2 view)
+     "Spirometry in office"                       → 94010
+     "Influenza vaccine today"                    → 90471 admin + 90686 product
+     "Pneumococcal vaccine today"                 → 90471 admin + 90732 product
+     "Both vaccines today"                        → 90471 + 90472 admins + 2 product codes
+     "Smoking cessation counseling"               → 99406 or 99407
+     "IM epi 0.3 mg given today"                  → 96372
+     "IV diphenhydramine 50 mg today"             → 96374
+     "Nebulized albuterol given"                  → 94640
+     "1 L NS bolus given"                         → 96360
 
  • Suicidal ideation (R45.851), homicidal ideation (R45.850), and
    self-harm behaviors should be coded SEPARATELY as secondary diagnoses
@@ -778,6 +934,7 @@ export async function suggestIcd10(input: {
     log.error('gemini icd10 JSON parse failed', { err: (err as Error).message, sample: text.slice(0, 240) });
     throw new Error('Gemini Flash returned invalid JSON for ICD-10');
   }
+  parsed.icd10 = normalizeIcd10FromDocumentedText(input, parsed.icd10);
   // Filter out malformed CPTs the model may have emitted (e.g. with dashes,
   // dots, or letters in the wrong slot). cpt is optional in the schema so a
   // missing array is fine — coerce to [].
@@ -789,6 +946,7 @@ export async function suggestIcd10(input: {
     }
     return true;
   });
+  parsed.cpt = augmentCptFromDocumentedText(input, parsed.cpt);
   return parsed;
 }
 

@@ -26,6 +26,7 @@ import { GoogleAuth } from 'google-auth-library';
 import { env } from '../env.js';
 import { log } from '../log.js';
 import type { ClinicalExtract, TranscriptUtterance, PatientContext, Icd10ReasoningOutput } from './gemini.js';
+import { augmentCptFromDocumentedText, normalizeIcd10FromDocumentedText } from './gemini.js';
 
 export class MedlmNotConfiguredError extends Error {
   constructor() {
@@ -182,12 +183,17 @@ below and emit a JSON object with EXACTLY these keys:
   icd10:        up to 5 codes ranked by clinical relevance. Each:
                   {code, display, confidence: "high"|"medium"|"low", rationale}
                 Codes must match ^[A-Z][0-9]{2}(\\.[0-9A-Z]{1,4})?$ and be
-                USA ICD-10-CM (not WHO ICD-10).
+                USA ICD-10-CM (not WHO ICD-10). The display text must
+                describe the exact emitted code.
   cpt:          up to 8 procedure / order CPTs documented in the visit.
                 Each: {code, display, modifier?, rationale}
-                Code ONLY procedures actually mentioned in the Plan as
-                ordered or done in-visit. Use official CPT 2025. Format:
+                Code ONLY procedures actually mentioned in the HPI,
+                Assessment, Plan, or Full Transcript as ordered or done
+                in-visit. Use official CPT 2025. Format:
                   ^[0-9]{4}[0-9FT]$
+                For IV push drugs, use 96374 for the first IV push and
+                96375 for each additional sequential IV push; do not
+                duplicate 96374 for distinct IV push medications.
                 DO NOT include the E/M visit code here. Omit empty array
                 if nothing was ordered.
   em:           one of 99202..99205 (new patient), 99212..99215
@@ -197,6 +203,9 @@ below and emit a JSON object with EXACTLY these keys:
 Hard rules:
  - Only suggest a code if the note documents the underlying finding.
  - Never include a code unsupported by the note text.
+ - The display text must describe the emitted code, not a nearby clinical
+   concept. Example: R06.1 is stridor; R06.2 is wheezing. If the note says
+   stridor, emit R06.1 with display "Stridor", NOT R06.2.
  - SPECIFICITY DISCIPLINE: for the code you ARE emitting, do not invent
    4th/5th/6th character detail the note doesn't document. E.g.
    "MDD severe" → F33.2 (NOT F33.41/F33.42 which require remission to be
@@ -210,10 +219,14 @@ Hard rules:
    risk stratification + billing.
 
  - IN-VISIT INTERVENTIONS MUST BE CODED. Phrases like "Already gave",
-   "Administered", "Performed", "Treated with" describe procedures done
-   DURING the visit — they MUST appear in cpt[]. The Plan often only
-   covers discharge/follow-up; performed procedures often live in the
-   Assessment narrative. Look in both places.
+   "Administered", "Performed", "Treated with", "treated in the ED with"
+   describe procedures done DURING the visit — they MUST appear in cpt[].
+   The Plan often only covers discharge/follow-up; performed procedures
+   often live in the HPI or Assessment narrative. Look in all inputs.
+   Example: "treated in the ED with intramuscular epinephrine, IV
+   diphenhydramine, IV methylprednisolone, nebulized albuterol, and an
+   IV normal saline bolus" MUST produce CPTs 96372, 96374, 96375, 94640,
+   and 96360.
 
  - MUST CODE 96127 whenever the note mentions a numeric score from ANY
    validated behavioral-health screener (PHQ-9, GAD-7, C-SSRS, AUDIT-C,
@@ -263,9 +276,11 @@ export async function suggestIcd10(input: {
     ...c,
     confidence: (c.confidence?.toString().toLowerCase() as 'high'|'medium'|'low') ?? 'medium',
   }));
+  parsed.icd10 = normalizeIcd10FromDocumentedText(input, parsed.icd10);
   // Filter malformed CPTs.
   const CPT_RE = /^[0-9]{4}[0-9FT]$/;
   parsed.cpt = (parsed.cpt ?? []).filter((c) => c?.code && CPT_RE.test(c.code));
+  parsed.cpt = augmentCptFromDocumentedText(input, parsed.cpt);
   return parsed;
 }
 
