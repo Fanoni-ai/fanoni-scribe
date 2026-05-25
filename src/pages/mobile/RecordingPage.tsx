@@ -5,6 +5,7 @@ import { useFetch } from '../../lib/use-fetch';
 import { fmtRecordingTime, useRecorder } from '../../lib/recorder';
 import { useLivePreview, type LivePreviewState } from '../../lib/use-live-preview';
 import { Loading, ErrorView, Empty } from '../../components/AsyncState';
+import { AudioUploadZone } from '../../components/AudioUploadZone';
 
 type Phase =
   | 'idle'           // waiting for user to tap the mic
@@ -163,7 +164,21 @@ function Recording({ visitId }: { visitId: string }) {
       </header>
 
       <section className="mobile-content record__body">
-        {phase === 'idle' && <IdleView onStart={onStartTap} requesting={rec.state === 'requesting'} visit={visit.data} />}
+        {phase === 'idle' && (
+          <IdleView
+            onStart={onStartTap}
+            requesting={rec.state === 'requesting'}
+            visit={visit.data}
+            onFileUpload={async (file) => {
+              // Jump straight from Idle → processing; reuse the same
+              // upload+poll+navigate pipeline the live recorder uses.
+              setPhase('uploading');
+              setProgress(20);
+              setStatusMsg(`Uploading ${file.name}…`);
+              await uploadAndTranscribe(file, file.type || 'audio/mpeg', 0);
+            }}
+          />
+        )}
         {(phase === 'recording' || phase === 'confirming') && (
           <ActiveView
             recorder={rec}
@@ -183,25 +198,98 @@ function Recording({ visitId }: { visitId: string }) {
   );
 }
 
-function IdleView({ onStart, requesting, visit }: { onStart(): void; requesting: boolean; visit: ApiVisit }) {
+type RecordSource = 'record' | 'upload';
+
+function IdleView({ onStart, requesting, visit, onFileUpload }: {
+  onStart(): void;
+  requesting: boolean;
+  visit: ApiVisit;
+  /** Called when the user picks a file from the Upload source. */
+  onFileUpload: (file: File) => void;
+}) {
+  const [source, setSource] = useState<RecordSource>('record');
+
   return (
     <div className="record__stage">
       <div className="t-micro text-3">Ready when you are</div>
       <p className="record__cc">{visit.chiefComplaint || 'Tap to start the visit.'}</p>
 
-      <button
-        className="record__mic record__mic--idle"
-        onClick={onStart}
-        disabled={requesting}
-        aria-label="Start recording"
+      {/* Source picker — Record (live mic) | Upload (existing audio file).
+          Dictate + Telehealth land in follow-up PRs. */}
+      <div
+        role="tablist"
+        aria-label="Audio source"
+        data-testid="source-picker"
+        style={{
+          display: 'inline-flex',
+          background: 'var(--surface)',
+          border: '1px solid var(--border)',
+          borderRadius: 10,
+          padding: 4,
+          margin: '8px 0 20px',
+          gap: 4,
+        }}
       >
-        <MicIcon />
-      </button>
+        <SourceTab id="record" active={source} onSelect={setSource} label="Record" sublabel="Use the microphone" />
+        <SourceTab id="upload" active={source} onSelect={setSource} label="Upload"  sublabel="MP3 / WAV / MP4" />
+      </div>
 
-      <p className="text-3 t-small record__hint">
-        {requesting ? 'Requesting microphone…' : 'Tap to start recording'}
-      </p>
+      {source === 'record' && (
+        <>
+          <button
+            className="record__mic record__mic--idle"
+            onClick={onStart}
+            disabled={requesting}
+            aria-label="Start recording"
+            data-testid="record-start"
+          >
+            <MicIcon />
+          </button>
+          <p className="text-3 t-small record__hint">
+            {requesting ? 'Requesting microphone…' : 'Tap to start recording'}
+          </p>
+        </>
+      )}
+
+      {source === 'upload' && (
+        <AudioUploadZone onFile={onFileUpload} />
+      )}
     </div>
+  );
+}
+
+function SourceTab({
+  id, active, onSelect, label, sublabel,
+}: {
+  id: RecordSource;
+  active: RecordSource;
+  onSelect: (id: RecordSource) => void;
+  label: string;
+  sublabel: string;
+}) {
+  const isActive = active === id;
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={isActive}
+      onClick={() => onSelect(id)}
+      data-testid={`source-tab-${id}`}
+      style={{
+        background: isActive ? 'var(--bg)' : 'transparent',
+        border: 0,
+        borderRadius: 8,
+        padding: '8px 14px',
+        cursor: 'pointer',
+        color: isActive ? 'var(--fg)' : 'var(--fg-3)',
+        fontFamily: 'inherit',
+        textAlign: 'left',
+        boxShadow: isActive ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+      }}
+    >
+      <div style={{ fontWeight: 500, fontSize: 14 }}>{label}</div>
+      <div style={{ fontSize: 11, color: isActive ? 'var(--fg-3)' : 'var(--fg-4, #9ca3af)' }}>{sublabel}</div>
+    </button>
   );
 }
 
