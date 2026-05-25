@@ -197,7 +197,28 @@ below and emit a JSON object with EXACTLY these keys:
 Hard rules:
  - Only suggest a code if the note documents the underlying finding.
  - Never include a code unsupported by the note text.
+ - SPECIFICITY DISCIPLINE: for the code you ARE emitting, do not invent
+   4th/5th/6th character detail the note doesn't document. E.g.
+   "MDD severe" → F33.2 (NOT F33.41/F33.42 which require remission to be
+   explicitly stated). But still include all clinically-supported
+   secondary diagnoses — this rule is about NOT inventing sub-categories
+   of one code, NOT about pruning the list.
  - Be conservative on E/M; under-bill rather than over-bill.
+ - Suicidal ideation (R45.851), homicidal ideation (R45.850), and
+   self-harm behaviors should be coded SEPARATELY as secondary dx
+   IN ADDITION to the underlying psych dx (F32.x/F33.x). Required for
+   risk stratification + billing.
+
+ - IN-VISIT INTERVENTIONS MUST BE CODED. Phrases like "Already gave",
+   "Administered", "Performed", "Treated with" describe procedures done
+   DURING the visit — they MUST appear in cpt[]. The Plan often only
+   covers discharge/follow-up; performed procedures often live in the
+   Assessment narrative. Look in both places.
+
+ - MUST CODE 96127 whenever the note mentions a numeric score from ANY
+   validated behavioral-health screener (PHQ-9, GAD-7, C-SSRS, AUDIT-C,
+   PHQ-2, EPDS, MDQ, etc). The score itself proves administration.
+   Trigger phrases: "PHQ-9 scored 22", "GAD-7 was 15", "C-SSRS positive".
 
 Return JSON only, no markdown.`;
 
@@ -208,7 +229,13 @@ export async function suggestIcd10(input: {
   patientAge?: number | null;
   patientSex?: string | null;
   isEstablished: boolean;
+  transcript?: { speaker: string; text: string }[];
 }): Promise<Icd10ReasoningOutput> {
+  const transcriptBlock = input.transcript?.length
+    ? '\n## Full Transcript (use to find IN-VISIT procedures the Plan may omit)\n' +
+      input.transcript.map((u, i) => `[${i}] ${u.speaker}: ${u.text}`).join('\n') + '\n'
+    : '';
+
   const prompt = [
     ICD10_SYSTEM,
     '',
@@ -222,13 +249,14 @@ export async function suggestIcd10(input: {
     '',
     '## Plan',
     input.plan.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none)',
-    '',
+    transcriptBlock,
     'Return the JSON object now.',
   ].join('\n');
 
   // 4096 matches gemini.suggestIcd10 — covers up to 5 ICD-10 + 8 CPT codes
   // with full rationales before the JSON truncates mid-string.
-  const raw = await predict(prompt, { temperature: 0.1, maxOutputTokens: 4096 });
+  // temperature=0 for coding determinism (variance hurts coding consistency).
+  const raw = await predict(prompt, { temperature: 0, maxOutputTokens: 4096 });
   const parsed = parseLooseJson<Icd10ReasoningOutput>(raw);
   // Defensive normalize — MedLM occasionally returns confidence in different case.
   parsed.icd10 = (parsed.icd10 ?? []).map((c) => ({

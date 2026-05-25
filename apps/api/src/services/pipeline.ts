@@ -206,6 +206,11 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         plan: extract.assessmentPlan.plan,
         patientAge: age, patientSex: v.patient_sex,
         isEstablished: v.prior_visit_count > 0,
+        // Pass the raw transcript so step 3 can find IN-VISIT procedures
+        // (e.g. ED interventions) that don't appear in the discharge Plan list.
+        // Caught during anaphylaxis live test — step 2 puts "Already gave epi…"
+        // into the Assessment narrative, not the Plan array, so CPTs were lost.
+        transcript: transcript.map((u) => ({ speaker: String(u.speaker), text: u.text })),
       };
       // Provider precedence:
       //   1. ICD10_PROVIDER=claude wins (explicit override for the icd10 step).

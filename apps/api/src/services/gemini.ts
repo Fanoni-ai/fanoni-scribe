@@ -625,8 +625,46 @@ Hard rules:
  • Suggest a code ONLY if the note documents the underlying finding.
  • Never include a code unsupported by note text.
  • ICD-10 codes must match ^[A-Z][0-9]{2}(\\.[0-9A-Z]{1,4})?$
+ • SPECIFICITY DISCIPLINE (4th/5th/6th character only):
+   For the code you ARE emitting, never invent character-level detail
+   that the note does not document. Examples of forbidden invention:
+     - "MDD, severe" → F33.2, NOT F33.41/F33.42 (those require
+       documented "in partial remission" / "in full remission").
+     - "Pneumonia" alone → J18.9, NOT J15.x (those require organism).
+     - "Cough" alone → R05, NOT R05.1/R05.2 unless explicitly acute/
+       chronic/productive in the note.
+   But DO still include all clinically-supported secondary diagnoses
+   (e.g. RLQ pain R10.31 alongside K35.80 appendicitis, urticaria L50.9
+   alongside T78.04XA anaphylaxis) — this rule is about NOT inventing
+   sub-categories of one code, NOT about pruning the list.
  • CPT codes must match ^[0-9]{4}[0-9FT]$ (Cat I, II, or III).
  • Be conservative on E/M.
+ • IN-VISIT INTERVENTIONS MUST BE CODED. When the Assessment narrative
+   or Full Transcript contains language like "Already gave …",
+   "Administered …", "Performed …", "Treated with …", or describes
+   medications/procedures given DURING the visit (e.g. IM epinephrine,
+   IV push, nebulizer, IV fluids, electrocardiogram, splinting, joint
+   injection), those are CPT-billable events and MUST appear in cpt[].
+   The Plan list usually only contains discharge/follow-up actions —
+   procedures performed IN-VISIT often live in the Assessment narrative.
+   Look there too.
+
+ • Suicidal ideation (R45.851), homicidal ideation (R45.850), and
+   self-harm behaviors should be coded SEPARATELY as secondary diagnoses
+   IN ADDITION to the underlying psych dx (e.g. F32.x/F33.x). The
+   underlying disorder code does NOT include SI/HI as a modifier in
+   ICD-10-CM. Coding them separately is required for proper risk
+   stratification and billing for safety-planning services.
+
+ • MUST CODE 96127 whenever the note mentions a numeric score from ANY
+   validated behavioral-health screener — PHQ-9, GAD-7, C-SSRS,
+   AUDIT-C, PHQ-2, EPDS, MDQ, etc. The score itself proves the screener
+   was administered. Trigger language patterns include:
+     "PHQ-9 today scored …", "PHQ-9 of 22", "GAD-7 was 15",
+     "C-SSRS positive", "AUDIT-C of 8", "screen positive for …".
+   Code ONE 96127 per encounter regardless of how many screeners were
+   given (per CMS — units are per administration of any single tool, but
+   downstream billing handles the unit count).
 
 Return ONLY the JSON object. No commentary, no markdown.`;
 
@@ -680,8 +718,18 @@ export async function suggestIcd10(input: {
   patientAge?: number | null;
   patientSex?: string | null;
   isEstablished: boolean;
+  /** Raw transcript utterances (verbatim). Optional — when supplied,
+   *  the model sees the full visit and can code procedures that were
+   *  PERFORMED DURING THE VISIT (e.g. ED interventions like IM epi)
+   *  that don't show up in the discharge Plan. */
+  transcript?: { speaker: string; text: string }[];
 }): Promise<Icd10ReasoningOutput> {
   const c = getClient();
+
+  const transcriptBlock = input.transcript?.length
+    ? '\n\n## Full Transcript (use this to find IN-VISIT procedures the Plan list may omit)\n' +
+      input.transcript.map((u, i) => `[${i}] ${u.speaker}: ${u.text}`).join('\n')
+    : '';
 
   const userText = [
     `Patient: ${input.patientAge ?? '?'}${input.patientSex ?? '?'} (${input.isEstablished ? 'established' : 'new'} patient)`,
@@ -694,6 +742,7 @@ export async function suggestIcd10(input: {
     '',
     '## Plan',
     input.plan.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none documented)',
+    transcriptBlock,
     '',
     'Return the JSON now.',
   ].join('\n');
@@ -705,7 +754,12 @@ export async function suggestIcd10(input: {
       systemInstruction: ICD10_SYSTEM,
       responseMimeType: 'application/json',
       responseSchema: icd10Schema,
-      temperature: 0.1,
+      // 0 (vs 0.1) is required for coding determinism. With 0.1, parallel
+      // pipeline runs occasionally returned 0 CPTs for clearly-coded ED
+      // interventions ("Already gave epi/Benadryl/methylpred/nebulizer/NS")
+      // — variance roughly 25% under load. Coding is rule-following, not
+      // creative writing; randomness adds no value here.
+      temperature: 0,
       // 4096 gives comfortable headroom for 5 codes × full rationales.
       // Previously 2048 — Flash truncated mid-rationale on rare/long names
       // (e.g. G90.A "Postural orthostatic tachycardia syndrome") and the
