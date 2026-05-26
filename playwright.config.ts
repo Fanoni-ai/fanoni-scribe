@@ -41,6 +41,16 @@ export default defineConfig({
         storageState: EHR_AUTH_FILE,
       },
     },
-    { name: 'mobile-safari', use: { ...devices['iPhone 13'] } },
+    {
+      name: 'mobile-safari',
+      use: { ...devices['iPhone 13'] },
+      // WebKit on GitHub Actions runners is dramatically slower than the
+      // local mobile-safari run. The post-login route transition alone
+      // can exceed the 30s default TEST timeout (test dies before
+      // waitForURL even finishes). Local same-suite runs in <10s. Bump
+      // test timeout to 90s for THIS PROJECT ONLY — desktop-chrome stays
+      // at 30s so a real auth regression still fails fast there.
+      timeout: 90_000,
+    },
   ],
 });

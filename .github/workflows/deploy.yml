@@ -174,7 +174,21 @@ jobs:
   migrate:
     name: Run DB migrations
     needs: [changes, build]
-    if: needs.changes.outputs.migrations == 'true'
+    # ALWAYS run on every main deploy. Migrations are idempotent (the runner
+    # in db/migrate.js only applies unapplied files), so the ~40s cost is
+    # cheap insurance against the race condition described below.
+    #
+    # Why NOT path-filter-gated:
+    # When stacked PRs are squash-merged in rapid succession (e.g. PRs
+    # #22→#25 on 2026-05-26), each new squash commit's paths-filter only
+    # diffs against the IMMEDIATELY-PREVIOUS commit on main. So a migration
+    # that landed in an earlier squash commit gets classified as
+    # "no migration change" on the next deploy — and the migrate job is
+    # skipped. Production then runs code that expects a column that
+    # doesn't exist yet. Caught + fixed by hand on 2026-05-26 (migration
+    # 020 visit_mode was missed; applied manually via `gcloud run jobs
+    # execute fanoni-scribe-migrate --wait`). NEVER AGAIN.
+    if: needs.changes.outputs.anything == 'true' || github.event.inputs.force == 'true'
     runs-on: ubuntu-latest
     env:
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}

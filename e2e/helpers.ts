@@ -27,7 +27,17 @@ export async function loginAsOwner(page: Page): Promise<void> {
   // responsive shell may then push /web → /web/today on mobile widths).
   // Wait for either landing — and surface a real error if we stay on
   // /login because credentials were rejected.
-  await page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), { timeout: 15_000 });
+  //
+  // waitUntil:'commit' fires when the new URL is committed (history
+  // entry created), NOT when 'load' event completes. WebKit on GitHub
+  // Actions had load events on the /web route exceeding 30s due to
+  // lazy chunk loading + service worker registration. The URL change
+  // happens long before that. We only care that the route actually
+  // moved off /login — commit is the right signal.
+  await page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), {
+    timeout: 30_000,
+    waitUntil: 'commit',
+  });
 }
 
 /** Get an access token piggybacking on the page's existing session.
