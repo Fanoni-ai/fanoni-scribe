@@ -50,10 +50,16 @@ export function createApp() {
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false }));
 
-  // Tight rate limit on auth endpoints — login is the highest-value attack surface.
+  // Tight rate limit on auth endpoints in PRODUCTION — login is the
+  // highest-value attack surface. In non-production environments (dev,
+  // test, CI) the limit is loosened to 200/min so Playwright workers
+  // can hammer it during e2e runs without tripping the limiter.
+  // Caught 2026-05-26: CI's mobile-safari + desktop-chrome workers
+  // collectively issued >10 logins/min, all blocked with 429 — looked
+  // like a WebKit navigation timeout but was a rate-limit response.
   app.use('/api/auth/login', rateLimit({
     windowMs: 60_000,
-    max: 10,
+    max: env.NODE_ENV === 'production' ? 10 : 200,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'rate-limited', message: 'Too many attempts. Try again in a minute.' },
