@@ -30,19 +30,43 @@ function asTextList(value: unknown): string[] {
   return [];
 }
 
-function soapText(soap: unknown): string {
+/** Text we use to evaluate clinical red flags. Excludes the Plan list
+ *  because the Plan typically contains "return precautions for chest pain,
+ *  focal weakness" — language about future hypothetical symptoms that
+ *  triggered false-positive critical alerts. The Plan IS still inspected
+ *  for the allergy-conflict check (where the medication actually appears). */
+function diagnosticSoapText(soap: unknown): string {
   const s = (soap ?? {}) as SoapLike;
   return [
     ...asTextList(s.hpi),
     ...asTextList(s.assessment),
-    ...asTextList(s.plan),
     ...asTextList(s.icd10),
   ].join('\n');
 }
 
+/** Strip sentences that are clearly negated ("denies chest pain",
+ *  "no shortness of breath", "patient has no neurological deficits").
+ *  Targeted at the same false-positive class — symptoms the doctor
+ *  explicitly documented as ABSENT should not trigger red flags. */
+function stripNegatedSentences(text: string): string {
+  const negationPrefixes = /^(?:patient\s+)?(?:denies|denied|no\s|without\s|negative for|no history of|no longer)/i;
+  return text
+    .split(/[.;\n]+/)
+    .filter((sentence) => {
+      const s = sentence.trim();
+      return s.length === 0 || !negationPrefixes.test(s);
+    })
+    .join('. ');
+}
+
 export function evaluateSafety(soap: unknown, patientAllergies: string[] = []): SafetyAlert[] {
   const alerts: SafetyAlert[] = [];
-  const text = soapText(soap);
+  const rawDxText = diagnosticSoapText(soap);
+  // For red-flag checks, drop negated sentences. False positives caught
+  // live: Anna Park visit had "denies chest pain, denies shortness of
+  // breath" plus "return precautions for focal weakness" — both regexes
+  // fired despite the patient having neither condition.
+  const text = stripNegatedSentences(rawDxText);
 
   if (/\b(suicidal ideation|suicide|self[-\s]?harm|R45\.851)\b/i.test(text)) {
     alerts.push({
