@@ -69,9 +69,65 @@ export interface ComprehendIcd10Suggestion {
   evidence: string;
 }
 
+/** When an entity has DIRECTION or QUALITY attributes (left/right/acute/
+ *  chronic/etc.), the LATERALIZED or ACUITY-SPECIFIC code in the candidate
+ *  list is clinically correct even if it scores lower than the unspecified
+ *  top-1. Example from live AWS:
+ *    entity: "left flank pain" with DIRECTION="left"
+ *    top-1:   R10.9   "Unspecified abdominal pain"      score 0.35  ← top by score
+ *    rank-5:  R10.A2  "Flank pain, left side"           score 0.08  ← clinically right
+ *  Without this boost, the augmenter would use R10.9 (laterality lost).
+ *  With this boost, R10.A2 wins because its display matches DIRECTION="left"
+ *  AND "flank" from the entity text. */
+export function preferAttributeMatchedCode(
+  entity: ICD10CMEntity,
+  concepts: NonNullable<ICD10CMEntity['ICD10CMConcepts']>,
+): NonNullable<ICD10CMEntity['ICD10CMConcepts']>[number] {
+  const top = concepts[0];
+  const attrs = entity.Attributes ?? [];
+  const direction = attrs.find((a) => a.Type === 'DIRECTION')?.Text?.toLowerCase();
+  const quality = attrs.find((a) => a.Type === 'QUALITY')?.Text?.toLowerCase();
+  // Bail when no relevant attributes — top-1 is fine.
+  if (!direction && !quality) return top;
+
+  // Search the FULL candidate list for a code whose display matches BOTH
+  // the entity text stem AND the attribute. Direction is the strongest
+  // signal — laterality matters most for billing accuracy.
+  const entityTextLower = (entity.Text ?? '').toLowerCase();
+  const entityWords = entityTextLower.split(/\s+/).filter((w) => w.length > 3);
+
+  // Rank by word-overlap quality, not "first match wins" — for
+  // "left flank pain" we want R10.A2 (Flank pain, left side — overlap=2)
+  // to beat R10.32 (Left lower quadrant pain — overlap=1 just "pain").
+  function bestByOverlap(must: string): NonNullable<ICD10CMEntity['ICD10CMConcepts']>[number] | undefined {
+    let best: typeof concepts[number] | undefined;
+    let bestOverlap = 0;
+    for (const c of concepts) {
+      const display = (c.Description ?? '').toLowerCase();
+      if (!display.includes(must)) continue;
+      const overlap = entityWords.filter((w) => display.includes(w)).length;
+      if (overlap > bestOverlap) { best = c; bestOverlap = overlap; }
+    }
+    return bestOverlap > 0 ? best : undefined;
+  }
+
+  if (direction) {
+    const m = bestByOverlap(direction);
+    if (m) return m;
+  }
+  // Acuity-specific code (acute/chronic) — same idea, weaker signal so only
+  // apply when QUALITY is one of these clinically-binding acuity terms.
+  if (quality && /\b(acute|chronic|subacute|recurrent)\b/.test(quality)) {
+    const m = bestByOverlap(quality);
+    if (m) return m;
+  }
+  return top;
+}
+
 /** Call InferICD10CM and flatten its entities[]→ICD10CMConcepts[][] tree
  *  into a single ranked list. The API returns multiple candidate concepts
- *  per entity; we keep the top-scored concept per entity. */
+ *  per entity; we pick the BEST clinical match via preferAttributeMatchedCode
+ *  (top-1 unless an attribute-boost beats it). */
 export async function inferIcd10Cm(text: string): Promise<ComprehendIcd10Suggestion[]> {
   const c = getClient();
   // Comprehend Medical InferICD10CM input limit is 20000 UTF-8 bytes per call.
@@ -89,13 +145,18 @@ export async function inferIcd10Cm(text: string): Promise<ComprehendIcd10Suggest
   for (const entity of entities) {
     const concepts = entity.ICD10CMConcepts ?? [];
     if (concepts.length === 0) continue;
-    // Concepts are returned ranked by score descending; take the top.
-    const top = concepts[0];
+    // Pick the best match via attribute-aware boost. Falls back to top-1.
+    const top = preferAttributeMatchedCode(entity, concepts);
     if (!top.Code || !top.Description) continue;
+    // When the boost picked a non-top-1, use the entity's own confidence
+    // score (Comprehend's confidence in the entity itself) as a proxy
+    // rather than the low concept-level score — the attribute match IS
+    // the signal that this is the right code, not the concept score.
+    const isBoosted = top !== concepts[0];
     out.push({
       code: top.Code,
       display: top.Description,
-      score: top.Score ?? 0,
+      score: isBoosted ? Math.max(top.Score ?? 0, entity.Score ?? 0) : (top.Score ?? 0),
       entityScore: entity.Score ?? 0,
       evidence: entity.Text ?? '',
     });

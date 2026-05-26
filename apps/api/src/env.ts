@@ -76,11 +76,18 @@ const Env = z.object({
   // us-east-1/2, us-west-2, eu-west-2, ap-southeast-2, ca-central-1.
   ICD10_AUGMENT_AWS:   z.string().optional().transform((v) => v === 'true' || v === '1'),
   /* Minimum InferICD10CM confidence to merge or count as agreement. Range
-   * 0-1. Empirically 0.5 produces useful cross-vendor agreement on standard
-   * conditions (HTN, T2DM, CHF, etc.) while staying conservative enough to
-   * avoid Comprehend's noisier low-score candidates. 0.7 was too strict —
-   * Comprehend rarely scored above it even on clear matches. */
-  ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.5),
+   * 0-1. Empirically:
+   *   0.7 — too strict. Comprehend rarely scored above this even on clear
+   *         matches; cross-vendor agreement almost never registered.
+   *   0.5 — better. Caught common chronic conditions but missed I10/I48 at
+   *         0.48 in real clinical text.
+   *   0.45 (current default) — catches the long-tail of common diagnoses
+   *         (HTN, afib, CAD) that score in the 0.45-0.55 range while still
+   *         excluding the truly noisy candidates Comprehend ranks below 0.4.
+   *   With the attribute-boost in inferIcd10Cm (laterality / acuity), even
+   *   low-score candidates can be promoted if they match the entity's
+   *   DIRECTION or QUALITY attributes — see preferAttributeMatchedCode. */
+  ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.45),
 
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
   // 'fhir-store' or 'both', the pipeline writes resources to:

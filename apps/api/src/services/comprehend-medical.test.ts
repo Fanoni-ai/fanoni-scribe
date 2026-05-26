@@ -2,9 +2,11 @@
  * only, no AWS calls. Network paths (inferIcd10Cm) are exercised by the
  * live e2e against a real AWS account. */
 import { describe, expect, it } from 'vitest';
+import type { ICD10CMEntity } from '@aws-sdk/client-comprehendmedical';
 import {
   augmentWithComprehend,
   detectPmhConflicts,
+  preferAttributeMatchedCode,
   ComprehendMedicalNotConfiguredError,
   type ComprehendIcd10Suggestion,
   type ComprehendSnomedCondition,
@@ -141,5 +143,75 @@ describe('SNOMED PMH-conflict detector (hallucination guard)', () => {
     // "the" / "and" type short words must not anchor matches
     const snomed = [mkSnomed('something the patient said', { pertainsToFamily: true })];
     expect(detectPmhConflicts(llmPmh, snomed)).toEqual([]);
+  });
+});
+
+describe('preferAttributeMatchedCode — laterality / acuity boost', () => {
+  const mkEntity = (text: string, attrs: { Type: string; Text: string }[], concepts: { Code: string; Description: string; Score: number }[]): ICD10CMEntity => ({
+    Id: 1, Text: text, Category: 'MEDICAL_CONDITION', Type: 'DX_NAME',
+    Score: 0.92, BeginOffset: 0, EndOffset: text.length,
+    Attributes: attrs.map((a) => ({ Type: a.Type, Text: a.Text, Score: 0.9, RelationshipScore: 0.9, Id: 99, BeginOffset: 0, EndOffset: 0, Traits: [] })),
+    Traits: [],
+    ICD10CMConcepts: concepts,
+  });
+
+  it('promotes the lateralized code when entity has DIRECTION attribute', () => {
+    // Real example from live AWS — left flank pain
+    const entity = mkEntity('left flank pain',
+      [{ Type: 'DIRECTION', Text: 'left' }, { Type: 'SYSTEM_ORGAN_SITE', Text: 'left flank' }],
+      [
+        { Code: 'R10.9',  Description: 'Unspecified abdominal pain', Score: 0.35 }, // top-1 by score
+        { Code: 'R10.32', Description: 'Left lower quadrant pain',   Score: 0.22 },
+        { Code: 'R10.A2', Description: 'Flank pain, left side',      Score: 0.08 }, // clinically right
+      ]);
+    const picked = preferAttributeMatchedCode(entity, entity.ICD10CMConcepts!);
+    expect(picked.Code).toBe('R10.A2');
+    expect(picked.Description).toBe('Flank pain, left side');
+  });
+
+  it('promotes the acute-specific code when entity has QUALITY="acute"', () => {
+    const entity = mkEntity('cough',
+      [{ Type: 'QUALITY', Text: 'acute' }],
+      [
+        { Code: 'R05',   Description: 'Cough',                    Score: 0.55 }, // top-1
+        { Code: 'R05.1', Description: 'Acute cough',              Score: 0.20 }, // matches acuity
+        { Code: 'R05.3', Description: 'Chronic cough',            Score: 0.05 },
+      ]);
+    const picked = preferAttributeMatchedCode(entity, entity.ICD10CMConcepts!);
+    expect(picked.Code).toBe('R05.1');
+  });
+
+  it('falls back to top-1 when no relevant attributes present', () => {
+    const entity = mkEntity('hypertension', [],
+      [
+        { Code: 'I10',   Description: 'Essential (primary) hypertension', Score: 0.80 },
+        { Code: 'I15.2', Description: 'Hypertension secondary to ...',    Score: 0.51 },
+      ]);
+    const picked = preferAttributeMatchedCode(entity, entity.ICD10CMConcepts!);
+    expect(picked.Code).toBe('I10');
+  });
+
+  it('falls back to top-1 when no candidate matches the attribute', () => {
+    const entity = mkEntity('flank pain',
+      [{ Type: 'DIRECTION', Text: 'right' }],   // looking for right
+      [
+        { Code: 'R10.9',  Description: 'Unspecified abdominal pain', Score: 0.30 },
+        { Code: 'R10.32', Description: 'Left lower quadrant pain',   Score: 0.20 }, // wrong side
+      ]);
+    const picked = preferAttributeMatchedCode(entity, entity.ICD10CMConcepts!);
+    expect(picked.Code).toBe('R10.9'); // no right-side match, keep top-1
+  });
+
+  it('does NOT match when direction is in display but no word overlap with entity', () => {
+    // "left" appears in display but nothing else relates — guards against
+    // matching "Left ventricular hypertrophy" for "left flank pain"
+    const entity = mkEntity('flank pain',
+      [{ Type: 'DIRECTION', Text: 'left' }],
+      [
+        { Code: 'R10.9', Description: 'Unspecified abdominal pain',   Score: 0.30 },
+        { Code: 'I51.7', Description: 'Left ventricular hypertrophy', Score: 0.20 }, // "left" but unrelated
+      ]);
+    const picked = preferAttributeMatchedCode(entity, entity.ICD10CMConcepts!);
+    expect(picked.Code).toBe('R10.9'); // top-1 because hypertrophy share no words with flank
   });
 });
