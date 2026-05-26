@@ -78,6 +78,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       audio_bytes: number | null;
       audio_sha256: string | null;
       chief_complaint: string | null;
+      mode: 'record' | 'upload' | 'dictate' | 'telehealth';
       patient_id: string;
       patient_problems: string[];
       patient_meds: string[];
@@ -87,7 +88,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       prior_visit_count: number;
     }>(
       `SELECT v.audio_path, v.audio_mime, v.audio_bytes, v.audio_sha256,
-              v.chief_complaint, v.patient_id,
+              v.chief_complaint, v.mode, v.patient_id,
               p.problems  AS patient_problems,
               p.meds      AS patient_meds,
               p.allergies AS patient_allergies,
@@ -151,7 +152,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Step 1
     const audioBuf = await storage.read(v.audio_path);
     const t1 = Date.now();
-    const transcript = await transcribe(audioBuf, v.audio_mime ?? 'audio/webm', participants);
+    const transcript = await transcribe(audioBuf, v.audio_mime ?? 'audio/webm', participants, v.mode ?? 'record');
     stepTimes.transcribeMs = Date.now() - t1;
     log.info('pipeline: step 1 transcribe ok', { visitId: ctx.visitId, utterances: transcript.length, ms: stepTimes.transcribeMs });
 

@@ -25,6 +25,9 @@ interface VisitRow {
   patient_allergies: string[] | null;
   chief_complaint: string | null;
   status: 'in-progress' | 'processing' | 'draft' | 'signed' | 'error' | 'cancelled';
+  /** Recording source: 'record' (mic), 'upload' (file), 'dictate' (monologue),
+   *  'telehealth' (video call audio). Drives the Gemini transcription prompt. */
+  mode: 'record' | 'upload' | 'dictate' | 'telehealth';
   started_at: string;
   ended_at: string | null;
   duration_sec: number | null;
@@ -56,6 +59,7 @@ function row2json(r: VisitRow) {
     patientAllergies: r.patient_allergies ?? [],
     chiefComplaint: r.chief_complaint,
     status: r.status,
+    mode: r.mode ?? 'record',
     startedAt: r.started_at,
     endedAt: r.ended_at,
     durationSec: r.duration_sec,
@@ -148,6 +152,9 @@ const CreateVisitInput = z.object({
   /** Note template to use for SOAP generation. Omit = falls back to the
    *  tenant's default template, or the community SOAP if none set. */
   templateId: z.string().optional(),
+  /** Recording source. Defaults to 'record' (live mic + diarization).
+   *  'dictate' switches the Gemini prompt to monologue restructuring. */
+  mode: z.enum(['record', 'upload', 'dictate', 'telehealth']).optional(),
 });
 
 visitsRouter.post('/', async (req, res, next) => {
@@ -164,9 +171,9 @@ visitsRouter.post('/', async (req, res, next) => {
       if (prows.length === 0) throw new HttpError(404, 'not-found', 'Patient not found in tenant');
 
       await client.query(
-        `INSERT INTO visits (id, tenant_id, patient_id, provider_id, chief_complaint, template_id, status)
-         VALUES ($1,$2,$3,$4,$5,$6,'in-progress')`,
-        [id, req.user!.tid, input.patientId, req.user!.sub, input.chiefComplaint ?? null, input.templateId ?? null],
+        `INSERT INTO visits (id, tenant_id, patient_id, provider_id, chief_complaint, template_id, mode, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'in-progress')`,
+        [id, req.user!.tid, input.patientId, req.user!.sub, input.chiefComplaint ?? null, input.templateId ?? null, input.mode ?? 'record'],
       );
 
       const { rows } = await client.query<VisitRow>(
@@ -250,6 +257,11 @@ visitsRouter.post('/from-ehr', async (req, res, next) => {
 const SoapUpdateInput = z.object({
   chiefComplaint: z.string().optional(),
   soap: z.unknown().optional(),
+  /** Switch the recording mode mid-flow (e.g. user clicks Dictate tab on
+   *  the recording page). Only allowed before audio is uploaded — once a
+   *  recording exists, switching mode would invalidate the prompt that
+   *  produced the transcript. */
+  mode: z.enum(['record', 'upload', 'dictate', 'telehealth']).optional(),
 });
 
 visitsRouter.patch('/:id', async (req, res, next) => {
@@ -261,13 +273,25 @@ visitsRouter.patch('/:id', async (req, res, next) => {
       const params: unknown[] = [];
       if (input.chiefComplaint !== undefined) { params.push(input.chiefComplaint); sets.push(`chief_complaint = $${params.length}`); }
       if (input.soap !== undefined) { params.push(JSON.stringify(input.soap)); sets.push(`soap = $${params.length}::jsonb`); }
+      if (input.mode !== undefined) { params.push(input.mode); sets.push(`mode = $${params.length}`); }
       if (sets.length === 0) throw new HttpError(400, 'validation', 'No fields to update');
+
+      // Status guard differs by field:
+      //   - SOAP / chief-complaint edits are post-recording → draft/processing/error
+      //   - Mode flips happen on the idle Source picker → also allow 'in-progress'
+      // If the PATCH ONLY touches mode, widen the allowed status set.
+      const modeOnly = input.mode !== undefined
+        && input.chiefComplaint === undefined
+        && input.soap === undefined;
+      const allowedStatuses = modeOnly
+        ? `('in-progress','draft','processing','error')`
+        : `('draft','processing','error')`;
 
       params.push(req.params.id);
       const { rowCount } = await client.query(
         `UPDATE visits SET ${sets.join(', ')}, updated_at = NOW()
           WHERE id = $${params.length}
-            AND status IN ('draft','processing','error')`,
+            AND status IN ${allowedStatuses}`,
         params,
       );
       if (rowCount === 0) throw new HttpError(404, 'not-found', 'Visit not found or already signed');

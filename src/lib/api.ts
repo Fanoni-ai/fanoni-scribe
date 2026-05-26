@@ -156,6 +156,9 @@ export interface ApiVisit {
   patientAllergies: string[];
   chiefComplaint: string | null;
   status: 'in-progress' | 'processing' | 'draft' | 'signed' | 'error' | 'cancelled';
+  /** Recording source. 'dictate' uses a monologue Gemini prompt;
+   *  the others use the diarized-conversation prompt. */
+  mode: 'record' | 'upload' | 'dictate' | 'telehealth';
   startedAt: string;
   endedAt: string | null;
   durationSec: number | null;
@@ -387,7 +390,7 @@ export const visits = {
     api<{ visits: ApiVisit[] }>(`/visits${qs(params)}`),
   get:    (id: string) => api<ApiVisit>(`/visits/${id}`),
   create: (patientId: string, chiefComplaint?: string) => api<ApiVisit>('/visits', { method: 'POST', body: { patientId, chiefComplaint } }),
-  edit:   (id: string, body: { chiefComplaint?: string; soap?: ApiSoap }) => api<ApiVisit>(`/visits/${id}`, { method: 'PATCH', body }),
+  edit:   (id: string, body: { chiefComplaint?: string; soap?: ApiSoap; mode?: ApiVisit['mode'] }) => api<ApiVisit>(`/visits/${id}`, { method: 'PATCH', body }),
   sign:   (id: string) => api<ApiVisit>(`/visits/${id}/sign`, { method: 'POST' }),
   cancel: (id: string) => api<{ ok: true }>(`/visits/${id}/cancel`, { method: 'POST' }),
   /** Amend a SIGNED visit. Reason is required (>=5 chars) and goes into
