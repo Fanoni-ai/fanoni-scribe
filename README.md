@@ -395,7 +395,7 @@ fanoni-scribe/
 | 3.1 Hallucination eval harness | ✅ shipped — `eval/clinical-eval.mjs` + 24-case JSONL fixture; `npm run eval:clinical` asserts required/forbidden terms + citation grounding |
 | 3.2 Red-flag detection (chest pain + dyspnea / SI / focal weakness) | ✅ shipped — `services/safety-checks.ts`; per-sentence negation filter (handles "ROS negative for chest pain"); UI renders alerts above audio scrubber |
 | 3.3 Allergy ↔ prescription conflict (PCN/sulfa/NSAID classes) | ✅ shipped — sign API returns 409 `safety-blocked` on critical conflict; UI auto-disables Sign button |
-| 3.4 Drug interaction check (OpenFDA / DrugBank) | 🟡 partial — AWS Comprehend Medical `InferRxNorm` returns RxCUI codes + NEGATION/PAST_HISTORY traits (worker logs flag stopped meds the LLM may have coded as current); a true interaction matrix is still pending |
+| 3.4 Drug interaction check | ✅ shipped — `services/drug-interactions.ts` runs after Comprehend RxNorm. Curated catalogue of major + moderate drug-drug interactions (warfarin / DOAC + NSAID, SSRI + tramadol/MAOI, ACE + K+/spironolactone, PDE5 + nitrate, statin + macrolide, lithium combos, methotrexate combos, theophylline + cipro, metformin + IV contrast, etc.) grounded in FDA labeling. Matched on ingredient regex over Comprehend's active-meds list (negated + past-history excluded). Surfaces via `soap.medicationInteractions` and as `drug-interaction` safety alerts — warns but does not block signing (clinical judgment, same as Epic/Cerner). |
 | 3.5 Note revision history (versioned PATCH) | ✅ shipped — `visit_amendments` table, `/amend` route, AmendModal UI, full audit trail |
 | 3.6 Co-signing for residents | 🔴 |
 | 3.7 Right-to-be-forgotten | 🔴 |

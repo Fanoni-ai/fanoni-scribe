@@ -52,6 +52,11 @@ import {
   detectPmhConflicts,
   ComprehendMedicalNotConfiguredError as ComprehendNotConfigured,
 } from './comprehend-medical.js';
+import {
+  findInteractions,
+  activeMedsFromComprehend,
+  type DrugInteractionAlert,
+} from './drug-interactions.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
 
@@ -206,6 +211,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
 
     // Step 3 (best-effort)
     let icd10: Icd10ReasoningOutput | null = null;
+    // Populated by the Comprehend RxNorm branch below when ICD10_AUGMENT_AWS
+    // is on. Empty array (not undefined) keeps the SOAP shape stable.
+    let medicationInteractions: DrugInteractionAlert[] = [];
     try {
       const t3 = Date.now();
       const args = {
@@ -303,8 +311,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         }
 
         // — RxNorm: flag negated/past-history mentions the LLM may have
-        //   coded as current meds. Today we only LOG these (signals doctor
-        //   review); a future UI surface can render them as safety alerts. —
+        //   coded as current meds, AND run the drug-drug interaction
+        //   matrix over the remaining active meds. Interactions are
+        //   persisted in the SOAP and rendered as UI safety alerts.
         if (rxRes.status === 'fulfilled') {
           const negated = rxRes.value.filter((r) => r.negated);
           const past    = rxRes.value.filter((r) => r.pastHistory);
@@ -313,6 +322,15 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
               visitId: ctx.visitId,
               negated: negated.map((r) => ({ text: r.text, rxcui: r.rxcui })),
               pastHistory: past.map((r) => ({ text: r.text, rxcui: r.rxcui })),
+            });
+          }
+          const active = activeMedsFromComprehend(rxRes.value);
+          medicationInteractions = findInteractions(active);
+          if (medicationInteractions.length > 0) {
+            log.info('pipeline: drug-drug interactions detected', {
+              visitId: ctx.visitId,
+              count: medicationInteractions.length,
+              pairs: medicationInteractions.map((i) => `${i.drugA}+${i.drugB} (${i.severity})`),
             });
           }
         }
@@ -380,6 +398,11 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         code: c.code, display: c.display, ...(c.modifier ? { modifier: c.modifier } : {}),
       })),
       em: icd10?.em ?? '',
+      // Drug-drug interactions derived from active meds (Comprehend RxNorm
+      // post-filter). Empty array when no augment or no matches. The UI
+      // renders these as amber/red chips above the audio scrubber alongside
+      // the existing red-flag/allergy safety alerts.
+      medicationInteractions,
       // Self-contained citation manifest for the UI — full structured items
       // with their source utterance indices included.
       citations: {

@@ -1,5 +1,5 @@
 export type SafetyAlertSeverity = 'info' | 'warning' | 'critical';
-export type SafetyAlertKind = 'red-flag' | 'allergy-conflict';
+export type SafetyAlertKind = 'red-flag' | 'allergy-conflict' | 'drug-interaction';
 
 export interface SafetyAlert {
   kind: SafetyAlertKind;
@@ -10,11 +10,21 @@ export interface SafetyAlert {
   evidence?: string;
 }
 
+interface DrugInteractionLike {
+  id: string;
+  severity: 'major' | 'moderate';
+  drugA: string;
+  drugB: string;
+  mechanism: string;
+  recommendation: string;
+}
+
 interface SoapLike {
   hpi?: unknown;
   assessment?: unknown;
   plan?: unknown;
   icd10?: unknown;
+  medicationInteractions?: DrugInteractionLike[];
 }
 
 const ALLERGY_MED_CONFLICTS: Array<{ allergy: RegExp; med: RegExp; label: string }> = [
@@ -118,6 +128,22 @@ export function evaluateSafety(soap: unknown, patientAllergies: string[] = []): 
         });
       }
     }
+  }
+
+  // Drug-drug interactions — pre-computed by the pipeline (services/
+  // drug-interactions.ts runs over the Comprehend RxNorm active-meds list)
+  // and persisted into soap.medicationInteractions. Surface each one as a
+  // safety alert so the UI badge/banner stack uses one rendering path.
+  const interactions = (soap as SoapLike | null)?.medicationInteractions ?? [];
+  for (const i of interactions) {
+    alerts.push({
+      kind: 'drug-interaction',
+      severity: i.severity === 'major' ? 'critical' : 'warning',
+      code: `DDI_${i.id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`,
+      title: `${i.severity === 'major' ? 'Major' : 'Moderate'} interaction: ${i.drugA} + ${i.drugB}`,
+      message: i.recommendation,
+      evidence: i.mechanism,
+    });
   }
 
   return alerts;

@@ -182,14 +182,15 @@ export interface ApiVisit {
 }
 
 export interface ApiSafetyAlert {
-  kind: 'red-flag' | 'allergy-conflict';
+  kind: 'red-flag' | 'allergy-conflict' | 'drug-interaction';
   severity: 'info' | 'warning' | 'critical';
   code: string;
   title: string;
   message: string;
   /** Free-text excerpt from the SOAP that triggered the alert. May contain
    *  newlines (the backend joins multi-line plan items). The UI splits on
-   *  newlines for display — do not call .join() directly. */
+   *  newlines for display — do not call .join() directly. For
+   *  drug-interaction alerts, this carries the mechanism summary. */
   evidence?: string;
 }
 

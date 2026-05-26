@@ -80,5 +80,40 @@ describe('evaluateSafety', () => {
 
     expect(alerts).toEqual([]);
   });
+
+  it('surfaces a major drug-interaction from soap.medicationInteractions as a critical alert', () => {
+    const alerts = evaluateSafety({
+      plan: ['Continue warfarin', 'Add ibuprofen prn'],
+      medicationInteractions: [{
+        id: 'nsaid+warfarin',
+        severity: 'major',
+        drugA: 'NSAID',
+        drugB: 'warfarin',
+        mechanism: 'Additive bleeding risk.',
+        recommendation: 'Avoid the combination if possible.',
+      }],
+    });
+    const ddi = alerts.find((a) => a.kind === 'drug-interaction');
+    expect(ddi).toBeDefined();
+    expect(ddi?.severity).toBe('critical');
+    expect(ddi?.title).toMatch(/Major interaction/);
+    expect(ddi?.evidence).toMatch(/bleeding/);
+  });
+
+  it('renders a moderate interaction as a warning, not a blocker', () => {
+    const alerts = evaluateSafety({
+      plan: ['Continue clopidogrel and omeprazole'],
+      medicationInteractions: [{
+        id: 'clopidogrel+omeprazole',
+        severity: 'moderate',
+        drugA: 'clopidogrel',
+        drugB: 'omeprazole',
+        mechanism: 'CYP2C19 inhibition.',
+        recommendation: 'Use pantoprazole instead.',
+      }],
+    });
+    const ddi = alerts.find((a) => a.kind === 'drug-interaction');
+    expect(ddi?.severity).toBe('warning');
+  });
 });
 
