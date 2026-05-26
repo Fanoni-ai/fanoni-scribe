@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { query, withTenant } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
+import { suggestTemplates } from '../services/template-suggest.js';
 
 export const templatesRouter = Router();
 templatesRouter.use(requireAuth);
@@ -106,6 +107,46 @@ templatesRouter.get('/:id', async (req, res, next) => {
     });
     if (!row) throw new HttpError(404, 'not-found', 'Template not found');
     res.json(row2json(row));
+  } catch (err) { next(err); }
+});
+
+/* POST /api/templates/suggest — Gemini Flash ranks visible templates by
+ * fit for a given chief complaint. Read-only, no template state changes.
+ * Returns top suggestions with confidence + one-line rationale. */
+const SuggestInput = z.object({
+  chiefComplaint: z.string().min(1).max(500),
+  patientContext: z.string().max(2000).optional(),
+  limit: z.number().int().min(1).max(6).optional(),
+});
+
+templatesRouter.post('/suggest', async (req, res, next) => {
+  try {
+    const input = SuggestInput.parse(req.body);
+    // Templates visible to this tenant (community + own). Reuse the same
+    // visibility query as GET / so suggestions never leak templates that
+    // belong to other tenants.
+    const rows = await withTenant(req.user!.tid, async (client) => {
+      const r = await client.query<TemplateRow>(
+        `SELECT ${COLS} FROM note_templates WHERE archived_at IS NULL`,
+      );
+      return r.rows;
+    });
+    if (rows.length === 0) {
+      res.json({ suggestions: [] });
+      return;
+    }
+    const suggestions = await suggestTemplates({
+      chiefComplaint: input.chiefComplaint,
+      patientContext: input.patientContext,
+      templates: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        category: r.category,
+      })),
+      limit: input.limit ?? 3,
+    });
+    res.json({ suggestions });
   } catch (err) { next(err); }
 });
 

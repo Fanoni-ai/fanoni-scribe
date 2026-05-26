@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { patients as patientsApi, visits as visitsApi, ApiError } from '../../lib/api';
+import {
+  patients as patientsApi,
+  visits as visitsApi,
+  templates as templatesApi,
+  ApiError,
+  type ApiPatient,
+  type ApiTemplateSuggestion,
+} from '../../lib/api';
 import { useFetch } from '../../lib/use-fetch';
 import { fmtDate, fmtDateTime, fmtDuration } from '../../lib/format';
 import { Loading, ErrorView, Empty } from '../../components/AsyncState';
@@ -28,12 +35,17 @@ function Briefing({ patientId }: { patientId: string }) {
   const [reason, setReason]   = useState('');
   const [starting, setStarting] = useState(false);
   const [error, setError]     = useState<string | null>(null);
+  const [pickedTemplateId, setPickedTemplateId] = useState<string | null>(null);
 
   async function startRecording() {
     setStarting(true);
     setError(null);
     try {
-      const visit = await visitsApi.create(patientId, reason || undefined);
+      const visit = await visitsApi.create(
+        patientId,
+        reason || undefined,
+        pickedTemplateId ?? undefined,
+      );
       // Pre-visit setup: declare additional voices (guardian, interpreter,
       // nurse, family member). Doctor + Patient are implicit — the setup
       // page lets the provider skip straight to consent if it's a standard
@@ -89,6 +101,13 @@ function Briefing({ patientId }: { patientId: string }) {
             Helps the AI focus the note. You can leave this blank.
           </p>
         </div>
+
+        <TemplateSuggestPanel
+          reason={reason}
+          patient={p}
+          pickedTemplateId={pickedTemplateId}
+          onPick={setPickedTemplateId}
+        />
 
         <section className="briefing__group">
           <h2 className="t-micro text-3">Active problems</h2>
@@ -149,5 +168,144 @@ function Briefing({ patientId }: { patientId: string }) {
         </button>
       </footer>
     </div>
+  );
+}
+
+/* AI-suggested templates. Debounces on the reason input — when the doctor
+ * has typed >= 3 characters, hits POST /api/templates/suggest and renders
+ * the top 3 picks. Picking a card stores the templateId, which startRecording
+ * threads into POST /api/visits so the Gemini pipeline uses that template's
+ * sections.
+ *
+ * Hidden until reason is long enough — empty panels would be noise. */
+function TemplateSuggestPanel({
+  reason, patient, pickedTemplateId, onPick,
+}: {
+  reason: string;
+  patient: ApiPatient;
+  pickedTemplateId: string | null;
+  onPick: (id: string | null) => void;
+}) {
+  const [suggestions, setSuggestions] = useState<ApiTemplateSuggestion[]>([]);
+  const [loading, setLoading] = useState(false);
+  // Track the latest request so a slow earlier one can't clobber a faster
+  // later one (race condition when the doctor types quickly).
+  const reqId = useRef(0);
+
+  useEffect(() => {
+    const trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      setSuggestions([]);
+      setLoading(false);
+      return;
+    }
+    const myId = ++reqId.current;
+    setLoading(true);
+    const ctxBits = [
+      patient.age != null ? `${patient.age}${patient.sex ?? ''}` : null,
+      patient.problems.length ? `known problems: ${patient.problems.slice(0, 6).join(', ')}` : null,
+    ].filter(Boolean).join(' · ');
+
+    const t = setTimeout(() => {
+      templatesApi.suggest({
+        chiefComplaint: trimmed,
+        patientContext: ctxBits || undefined,
+        limit: 3,
+      }).then((res) => {
+        if (myId !== reqId.current) return; // a newer request superseded us
+        setSuggestions(res.suggestions);
+      }).catch(() => {
+        if (myId !== reqId.current) return;
+        setSuggestions([]);
+      }).finally(() => {
+        if (myId !== reqId.current) return;
+        setLoading(false);
+      });
+    }, 450); // debounce so we don't fire on every keystroke
+    return () => clearTimeout(t);
+  }, [reason, patient.age, patient.sex, patient.problems]);
+
+  if (reason.trim().length < 3) return null;
+
+  return (
+    <section
+      className="briefing__group"
+      data-testid="template-suggest-panel"
+      style={{ marginTop: 'var(--s-4)' }}
+    >
+      <h2 className="t-micro text-3">Suggested templates</h2>
+      {loading && suggestions.length === 0 ? (
+        <div className="briefing__empty" data-testid="template-suggest-loading">
+          Asking the AI for the best fit…
+        </div>
+      ) : suggestions.length === 0 ? (
+        <div className="briefing__empty">
+          No suggestions yet — default SOAP will be used.
+        </div>
+      ) : (
+        <ul
+          className="briefing__list"
+          data-testid="template-suggest-list"
+          style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 'var(--s-2)' }}
+        >
+          {suggestions.map((s) => {
+            const picked = pickedTemplateId === s.templateId;
+            return (
+              <li key={s.templateId}>
+                <button
+                  type="button"
+                  data-testid={`template-suggest-pick-${s.templateId}`}
+                  onClick={() => onPick(picked ? null : s.templateId)}
+                  aria-pressed={picked}
+                  style={{
+                    width: '100%', textAlign: 'left',
+                    padding: 'var(--s-3)',
+                    borderRadius: 'var(--r-2)',
+                    border: picked
+                      ? '2px solid var(--brand-blue)'
+                      : '1px solid var(--border)',
+                    // Subtle tint of the brand blue when picked. Use a low-alpha
+                    // overlay rather than a new token so it works in light + dark.
+                    background: picked
+                      ? 'color-mix(in srgb, var(--brand-blue) 10%, var(--surface))'
+                      : 'var(--surface)',
+                    boxShadow: picked
+                      ? '0 0 0 3px color-mix(in srgb, var(--brand-blue) 18%, transparent)'
+                      : 'none',
+                    cursor: 'pointer',
+                    transition: 'border-color 120ms, background 120ms, box-shadow 120ms',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)' }}>
+                    {/* Always-on checkbox-style affordance — readable even when
+                     *  color contrast isn't (color-blind a11y). Filled when picked. */}
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 18, height: 18, borderRadius: 4, flexShrink: 0,
+                        border: `2px solid ${picked ? 'var(--brand-blue)' : 'var(--border-strong)'}`,
+                        background: picked ? 'var(--brand-blue)' : 'transparent',
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        color: '#fff', fontSize: 12, lineHeight: 1, fontWeight: 700,
+                      }}
+                    >{picked ? '✓' : ''}</span>
+                    <strong>{s.templateName}</strong>
+                    <span
+                      className={`tag tag--${s.confidence === 'high' ? 'signed' : s.confidence === 'medium' ? 'draft' : 'processing'}`}
+                      style={{ marginLeft: 'auto' }}
+                    >
+                      {s.confidence}
+                    </span>
+                  </div>
+                  <div className="text-3 t-small" style={{ marginTop: 'var(--s-1)', paddingLeft: 26 }}>
+                    {s.rationale}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
