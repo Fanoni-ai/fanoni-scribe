@@ -330,29 +330,69 @@ function PipelineTab() {
  * the built-in Fanoni FHIR is wired up; the others list a "Coming soon"
  * status until tenant operators wire each vendor's SMART-on-FHIR
  * launch URL + OAuth credentials. */
+/* EHR vendor logos use Clearbit's free Logo API (https://logo.clearbit.com/{domain}).
+ * It's the de-facto standard for SaaS company logos — no API key, no rate limit
+ * for reasonable use, returns a clean PNG. If a logo fails to load (vendor
+ * deindexed, network error, etc.) we fall back to a brand-colored letter
+ * tile via the <VendorLogo> onError handler — so the UI never looks broken. */
+function VendorLogo({ name, domain, color }: { name: string; domain?: string; color: string }) {
+  const [errored, setErrored] = useState(false);
+  const initial = name.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() || '?';
+  const showFallback = errored || !domain;
+  return (
+    <div style={{
+      width: 44, height: 44, borderRadius: 10,
+      background: showFallback ? color : '#fff',
+      border: '1px solid var(--hairline)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      flexShrink: 0, overflow: 'hidden',
+    }}>
+      {showFallback ? (
+        <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: -0.5 }}>{initial}</span>
+      ) : (
+        <img
+          src={`https://logo.clearbit.com/${domain}`}
+          alt={`${name} logo`}
+          width={36}
+          height={36}
+          style={{ objectFit: 'contain', maxWidth: '80%', maxHeight: '80%' }}
+          onError={() => setErrored(true)}
+          loading="lazy"
+        />
+      )}
+    </div>
+  );
+}
+
+interface Vendor {
+  id: string;
+  name: string;
+  status: 'connected' | 'available' | 'planned';
+  note: string;
+  domain?: string;   // Clearbit logo lookup; omit for non-company entries (custom endpoint)
+  color: string;     // Brand color used by the letter-mark fallback
+}
+
 function EhrTab() {
-  const vendors: { id: string; name: string; status: 'connected' | 'available' | 'planned'; note: string }[] = [
-    { id: 'fanoni',           name: 'Fanoni EHR',                  status: 'connected', note: 'Built-in. Reads FHIR R4 from FANONI_EHR_FHIR_BASE_URL; SSO auto-provisions provider accounts.' },
-    { id: 'gcp-healthcare',   name: 'Google Cloud Healthcare API', status: 'connected', note: 'Dual-write of every signed visit to FHIR R4 store (BAA-eligible). Backend: postgres + fhir-store.' },
-    { id: 'epic',             name: 'Epic',                        status: 'available', note: 'SMART on FHIR launch + OAuth 2.0. Needs Epic AppOrchard registration + client ID per tenant.' },
-    { id: 'cerner-oracle',    name: 'Cerner / Oracle Health',      status: 'available', note: 'SMART on FHIR launch. Needs Oracle Health Developer Console app registration.' },
-    { id: 'athenahealth',     name: 'Athenahealth',                status: 'available', note: 'Athena More Disruption Please (MDP) API + OAuth. Needs Athena partner credentials.' },
-    { id: 'allscripts',       name: 'Allscripts (Veradigm)',       status: 'available', note: 'FHIR R4 + dbMotion. Needs Veradigm Developer Program credentials.' },
-    { id: 'nextgen',          name: 'NextGen Healthcare',          status: 'available', note: 'NextGen FHIR API + OAuth. Practice-level credentials.' },
-    { id: 'ecw',              name: 'eClinicalWorks',              status: 'available', note: 'eCW Developer Portal + FHIR R4 endpoint.' },
-    { id: 'practice-fusion',  name: 'Practice Fusion',             status: 'available', note: 'Veradigm-owned. FHIR R4 + OAuth.' },
-    { id: 'openemr',          name: 'OpenEMR',                     status: 'planned',   note: 'Self-hosted open-source EHR with FHIR R4 module.' },
-    { id: 'openmrs',          name: 'OpenMRS',                     status: 'planned',   note: 'Open-source EHR with FHIR R4 module (LMIC-focused).' },
-    { id: 'custom',           name: 'Custom FHIR endpoint',        status: 'available', note: 'Bring your own FHIR R4 base URL + bearer token. For tenants on home-grown EHRs.' },
+  const vendors: Vendor[] = [
+    { id: 'fanoni',           name: 'Fanoni EHR',                  status: 'connected', note: 'Built-in. Reads FHIR R4 from FANONI_EHR_FHIR_BASE_URL; SSO auto-provisions provider accounts.', domain: 'fanoni.ai',          color: '#0ea5e9' },
+    { id: 'gcp-healthcare',   name: 'Google Cloud Healthcare API', status: 'connected', note: 'Dual-write of every signed visit to FHIR R4 store (BAA-eligible). Backend: postgres + fhir-store.', domain: 'cloud.google.com', color: '#4285f4' },
+    { id: 'epic',             name: 'Epic',                        status: 'available', note: 'SMART on FHIR launch + OAuth 2.0. Needs Epic AppOrchard registration + client ID per tenant.', domain: 'epic.com',            color: '#c8102e' },
+    { id: 'cerner-oracle',    name: 'Cerner / Oracle Health',      status: 'available', note: 'SMART on FHIR launch. Needs Oracle Health Developer Console app registration.',                    domain: 'oracle.com',          color: '#c74634' },
+    { id: 'athenahealth',     name: 'Athenahealth',                status: 'available', note: 'Athena More Disruption Please (MDP) API + OAuth. Needs Athena partner credentials.',                domain: 'athenahealth.com',    color: '#7e2e8c' },
+    { id: 'allscripts',       name: 'Allscripts (Veradigm)',       status: 'available', note: 'FHIR R4 + dbMotion. Needs Veradigm Developer Program credentials.',                                  domain: 'veradigm.com',        color: '#005eb8' },
+    { id: 'nextgen',          name: 'NextGen Healthcare',          status: 'available', note: 'NextGen FHIR API + OAuth. Practice-level credentials.',                                              domain: 'nextgen.com',         color: '#f47920' },
+    { id: 'ecw',              name: 'eClinicalWorks',              status: 'available', note: 'eCW Developer Portal + FHIR R4 endpoint.',                                                           domain: 'eclinicalworks.com',  color: '#0078c7' },
+    { id: 'practice-fusion',  name: 'Practice Fusion',             status: 'available', note: 'Veradigm-owned. FHIR R4 + OAuth.',                                                                   domain: 'practicefusion.com',  color: '#00a98f' },
+    { id: 'openemr',          name: 'OpenEMR',                     status: 'planned',   note: 'Self-hosted open-source EHR with FHIR R4 module.',                                                   domain: 'open-emr.org',        color: '#0a5ea4' },
+    { id: 'openmrs',          name: 'OpenMRS',                     status: 'planned',   note: 'Open-source EHR with FHIR R4 module (LMIC-focused).',                                                domain: 'openmrs.org',         color: '#1a936f' },
+    { id: 'custom',           name: 'Custom FHIR endpoint',        status: 'available', note: 'Bring your own FHIR R4 base URL + bearer token. For tenants on home-grown EHRs.',                    color: '#6b7280' },
   ];
-  const dot = (s: string) =>
-    s === 'connected' ? 'var(--success)' :
-    s === 'available' ? '#f59e0b' :
-    'var(--fg-3)';
-  const label = (s: string) =>
-    s === 'connected' ? 'Connected' :
-    s === 'available' ? 'Available — needs vendor credentials' :
-    'Planned';
+  const pill = (s: Vendor['status']) => {
+    if (s === 'connected') return { bg: 'rgba(16,185,129,0.12)', fg: '#059669', text: 'Connected' };
+    if (s === 'available') return { bg: 'rgba(245,158,11,0.12)', fg: '#b45309', text: 'Available' };
+    return { bg: 'rgba(107,114,128,0.12)', fg: '#4b5563', text: 'Planned' };
+  };
   return (
     <>
       <Row label="FHIR destination" sub="Where signed notes get pushed when the provider clicks Sign.">
@@ -371,32 +411,50 @@ function EhrTab() {
       </Row>
       <div style={{ padding: 20, borderTop: '1px solid var(--hairline)' }}>
         <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Available EHR integrations</div>
-        <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 14 }}>
-          Each row below is a vendor Fanoni Scribe can connect to. To enable an "Available" vendor,
+        <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 16 }}>
+          Each card below is a vendor Fanoni Scribe can connect to. To enable an "Available" vendor,
           register Scribe as an app in the vendor's developer portal and add the resulting client
           credentials to Secret Manager (one secret per tenant). Engineering can wire them in a follow-up PR.
         </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ textAlign: 'left', color: 'var(--fg-3)', borderBottom: '1px solid var(--hairline)' }}>
-              <th style={{ padding: '8px 0', width: 240, fontWeight: 600 }}>Vendor</th>
-              <th style={{ padding: '8px 0', width: 220, fontWeight: 600 }}>Status</th>
-              <th style={{ padding: '8px 0', fontWeight: 600 }}>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {vendors.map((v) => (
-              <tr key={v.id} style={{ borderBottom: '1px solid var(--hairline)' }}>
-                <td style={{ padding: '10px 0', fontWeight: 600 }}>{v.name}</td>
-                <td style={{ padding: '10px 0', color: 'var(--fg-2)' }}>
-                  <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: dot(v.status), marginRight: 8, verticalAlign: 'middle' }} />
-                  {label(v.status)}
-                </td>
-                <td style={{ padding: '10px 0', color: 'var(--fg-3)' }}>{v.note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+          gap: 12,
+        }}>
+          {vendors.map((v) => {
+            const p = pill(v.status);
+            return (
+              <div key={v.id} style={{
+                border: '1px solid var(--hairline)',
+                borderRadius: 12,
+                padding: 14,
+                background: 'var(--surface-1, #fff)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                minHeight: 132,
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <VendorLogo name={v.name} domain={v.domain} color={v.color} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.name}</div>
+                    <span style={{
+                      display: 'inline-block',
+                      marginTop: 4,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      background: p.bg,
+                      color: p.fg,
+                    }}>{p.text}</span>
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--fg-3)', lineHeight: 1.45 }}>{v.note}</div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </>
   );
