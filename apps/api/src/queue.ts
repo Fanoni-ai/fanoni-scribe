@@ -46,6 +46,41 @@ export function getQueue(): Queue<TranscribeJobData> | null {
   return queue;
 }
 
+export async function getQueueStats() {
+  const q = getQueue();
+  if (!q) return { enabled: false };
+  const counts = await q.getJobCounts('waiting', 'active', 'delayed', 'failed', 'completed');
+  return { enabled: true, name: TRANSCRIBE_QUEUE, counts };
+}
+
+export async function listFailedJobs(limit = 25) {
+  const q = getQueue();
+  if (!q) return [];
+  const jobs = await q.getJobs(['failed'], 0, Math.max(0, limit - 1), false);
+  return jobs.map((job) => ({
+    id: job.id,
+    name: job.name,
+    visitId: job.data.visitId,
+    attemptsMade: job.attemptsMade,
+    failedReason: job.failedReason,
+    timestamp: job.timestamp,
+    processedOn: job.processedOn,
+    finishedOn: job.finishedOn,
+  }));
+}
+
+export async function retryFailedJobs(limit = 25) {
+  const q = getQueue();
+  if (!q) return { retried: 0 };
+  const jobs = await q.getJobs(['failed'], 0, Math.max(0, limit - 1), false);
+  let retried = 0;
+  for (const job of jobs) {
+    await job.retry('failed');
+    retried++;
+  }
+  return { retried };
+}
+
 /* Submit a transcribe job. Returns the job id; visits.status will move from
  * processing → draft / error when the worker finishes. */
 export async function enqueueTranscribe(data: TranscribeJobData, opts?: JobsOptions): Promise<string> {

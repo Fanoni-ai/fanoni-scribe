@@ -52,6 +52,43 @@ const Env = z.object({
   ANTHROPIC_API_KEY:   z.string().optional(),
   ANTHROPIC_MODEL:     z.string().default('claude-sonnet-4-5'),
 
+  // Medical LLM provider for clinical extraction (step 2) and ICD-10 (step 3).
+  //  • 'gemini' (default) — general-purpose Gemini 2.5. What we've shipped on.
+  //  • 'medlm'  — Google's managed clinically-tuned PaLM-based model on Vertex
+  //               AI. Pay-per-call, BAA-covered, requires Vertex AI MedLM
+  //               access to be enabled on GOOGLE_CLOUD_PROJECT (request via
+  //               the Vertex AI console — first call 403s otherwise).
+  //
+  // When 'medlm' fails (403/access-denied or transient), the pipeline falls
+  // back to the gemini path so a missed grant doesn't break the pipeline.
+  MED_PROVIDER:        z.enum(['gemini', 'medlm']).default('gemini'),
+  /* Vertex AI model id to use when MED_PROVIDER=medlm. */
+  MEDLM_MODEL:         z.string().default('medlm-large'),
+
+  // AWS Comprehend Medical augment for step 3 ICD-10. When enabled, the
+  // pipeline runs InferICD10CM on the HPI+assessment+plan text and merges
+  // its high-confidence codes into the SOAP alongside the LLM's codes.
+  // Codes already returned by the LLM are deduplicated; new high-confidence
+  // codes from Comprehend are added. Cross-vendor agreement is a stronger
+  // signal than either alone — and Comprehend is purpose-built for ICD-10.
+  // Requires: AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY + AWS_REGION on a
+  // HIPAA-eligible AWS account. Comprehend Medical is HIPAA-eligible in
+  // us-east-1/2, us-west-2, eu-west-2, ap-southeast-2, ca-central-1.
+  ICD10_AUGMENT_AWS:   z.string().optional().transform((v) => v === 'true' || v === '1'),
+  /* Minimum InferICD10CM confidence to merge or count as agreement. Range
+   * 0-1. Empirically:
+   *   0.7 — too strict. Comprehend rarely scored above this even on clear
+   *         matches; cross-vendor agreement almost never registered.
+   *   0.5 — better. Caught common chronic conditions but missed I10/I48 at
+   *         0.48 in real clinical text.
+   *   0.45 (current default) — catches the long-tail of common diagnoses
+   *         (HTN, afib, CAD) that score in the 0.45-0.55 range while still
+   *         excluding the truly noisy candidates Comprehend ranks below 0.4.
+   *   With the attribute-boost in inferIcd10Cm (laterality / acuity), even
+   *   low-score candidates can be promoted if they match the entity's
+   *   DIRECTION or QUALITY attributes — see preferAttributeMatchedCode. */
+  ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.45),
+
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
   // 'fhir-store' or 'both', the pipeline writes resources to:
   //   projects/{GOOGLE_CLOUD_PROJECT}/locations/{GOOGLE_CLOUD_LOCATION}

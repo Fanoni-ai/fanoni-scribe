@@ -27,7 +27,7 @@ import { writeAudit } from '../audit.js';
 import { writeClinicalResources } from './clinical-writer.js';
 import {
   transcribe,
-  extractClinical,
+  extractClinical as extractClinicalGemini,
   suggestIcd10 as suggestIcd10Gemini,
   NotConfiguredError as GeminiNotConfigured,
   type Icd10ReasoningOutput,
@@ -38,6 +38,20 @@ import {
   suggestIcd10 as suggestIcd10Claude,
   NotConfiguredError as AnthropicNotConfigured,
 } from './anthropic.js';
+import {
+  extractClinical as extractClinicalMedlm,
+  suggestIcd10 as suggestIcd10Medlm,
+  MedlmAccessDeniedError,
+  MedlmNotConfiguredError,
+} from './medlm.js';
+import {
+  inferIcd10Cm,
+  inferRxNorm,
+  inferSnomedCt,
+  augmentWithComprehend,
+  detectPmhConflicts,
+  ComprehendMedicalNotConfiguredError as ComprehendNotConfigured,
+} from './comprehend-medical.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
 
@@ -159,7 +173,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Step 2
     const age = v.patient_dob ? Math.floor((Date.now() - new Date(v.patient_dob).getTime()) / (365.25 * 86_400_000)) : null;
     const t2 = Date.now();
-    const extract = await extractClinical(transcript, {
+    const extractArgs = {
       age, sex: v.patient_sex,
       knownProblems: v.patient_problems ?? [],
       knownMeds: v.patient_meds ?? [],
@@ -167,9 +181,24 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       reasonForVisit: v.chief_complaint,
       documentationLanguage: docLang,
       participants,
-    });
+    };
+    let extractProvider = env.MED_PROVIDER;
+    let extract;
+    if (extractProvider === 'medlm') {
+      try {
+        extract = await extractClinicalMedlm(transcript, extractArgs);
+      } catch (err) {
+        if (err instanceof MedlmAccessDeniedError || err instanceof MedlmNotConfiguredError) {
+          log.warn('pipeline: step 2 medlm unavailable, falling back to gemini', { visitId: ctx.visitId, reason: err.message });
+          extractProvider = 'gemini';
+          extract = await extractClinicalGemini(transcript, extractArgs);
+        } else throw err;
+      }
+    } else {
+      extract = await extractClinicalGemini(transcript, extractArgs);
+    }
     stepTimes.extractMs = Date.now() - t2;
-    log.info('pipeline: step 2 extract ok', {
+    log.info(`pipeline: step 2 extract ok (${extractProvider})`, {
       visitId: ctx.visitId, ms: stepTimes.extractMs,
       pmh: extract.pmh.length, meds: extract.medications.length, allergies: extract.allergies.length,
       familyHistory: extract.familyHistory.length, vitals: extract.vitals.length,
@@ -185,12 +214,123 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         plan: extract.assessmentPlan.plan,
         patientAge: age, patientSex: v.patient_sex,
         isEstablished: v.prior_visit_count > 0,
+        // Pass the raw transcript so step 3 can find IN-VISIT procedures
+        // (e.g. ED interventions) that don't appear in the discharge Plan list.
+        // Caught during anaphylaxis live test — step 2 puts "Already gave epi…"
+        // into the Assessment narrative, not the Plan array, so CPTs were lost.
+        transcript: transcript.map((u) => ({ speaker: String(u.speaker), text: u.text })),
       };
-      icd10 = env.ICD10_PROVIDER === 'claude'
-        ? await suggestIcd10Claude(args)
-        : await suggestIcd10Gemini(args);
+      // Provider precedence:
+      //   1. ICD10_PROVIDER=claude wins (explicit override for the icd10 step).
+      //   2. Otherwise MED_PROVIDER drives it: 'medlm' or 'gemini'.
+      //   3. MedLM access-denied fallbacks to gemini transparently.
+      let icd10Provider: 'gemini' | 'medlm' | 'claude';
+      if (env.ICD10_PROVIDER === 'claude') {
+        icd10Provider = 'claude';
+        icd10 = await suggestIcd10Claude(args);
+      } else if (env.MED_PROVIDER === 'medlm') {
+        icd10Provider = 'medlm';
+        try {
+          icd10 = await suggestIcd10Medlm(args);
+        } catch (err) {
+          if (err instanceof MedlmAccessDeniedError || err instanceof MedlmNotConfiguredError) {
+            log.warn('pipeline: step 3 medlm unavailable, falling back to gemini', { visitId: ctx.visitId, reason: err.message });
+            icd10Provider = 'gemini';
+            icd10 = await suggestIcd10Gemini(args);
+          } else throw err;
+        }
+      } else {
+        icd10Provider = 'gemini';
+        icd10 = await suggestIcd10Gemini(args);
+      }
       stepTimes.icd10Ms = Date.now() - t3;
-      log.info(`pipeline: step 3 icd-10 ok (${env.ICD10_PROVIDER})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10.icd10.length });
+      log.info(`pipeline: step 3 icd-10 ok (${icd10Provider})`, { visitId: ctx.visitId, ms: stepTimes.icd10Ms, codes: icd10?.icd10.length ?? 0, cpts: icd10?.cpt?.length ?? 0 });
+
+      // Optional AWS Comprehend Medical augmentation suite — runs ALL THREE
+      // purpose-built classifiers (ICD-10-CM, RxNorm, SNOMED-CT) in parallel
+      // over the SOAP text. Each contributes:
+      //   - InferICD10CM     → augments icd10.icd10[] with cross-checked codes
+      //   - InferRxNorm      → flags NEGATION traits on meds the LLM extracted
+      //                        (e.g. "stop warfarin" → mark warfarin as stopped)
+      //   - InferSNOMEDCT    → detects when an extracted PMH item is actually
+      //                        family history (PERTAINS_TO_FAMILY trait), the
+      //                        strongest hallucination-resistance signal we get
+      // Pay-per-call (~$0.06 per visit for all three). Each op fails-soft.
+      if (env.ICD10_AUGMENT_AWS) {
+        const t4 = Date.now();
+        const text = [
+          '## HPI', extract.hpi || '',
+          '## Assessment', ...extract.assessmentPlan.assessment,
+          '## Plan', ...extract.assessmentPlan.plan,
+        ].join('\n');
+
+        // Run all three Comprehend ops in parallel (allSettled — a single
+        // op failure shouldn't cancel the others).
+        const [icd10Res, rxRes, snomedRes] = await Promise.allSettled([
+          inferIcd10Cm(text),
+          inferRxNorm(text),
+          inferSnomedCt(text),
+        ]);
+
+        // — ICD-10 augment (merge into LLM codes) —
+        // First derive the list of negated entity texts from SNOMED so the
+        // augmenter can drop ICD-10 codes for things the doctor explicitly
+        // denied ("no chest pain" should NOT produce R07).
+        const negatedTexts = snomedRes.status === 'fulfilled'
+          ? snomedRes.value.filter((s) => s.negated).map((s) => s.text)
+          : [];
+        if (icd10 && icd10Res.status === 'fulfilled') {
+          const augmented = augmentWithComprehend(icd10.icd10, icd10Res.value, env.ICD10_AUGMENT_AWS_MIN_SCORE, negatedTexts);
+          icd10.icd10 = augmented.merged;
+          log.info('pipeline: step 3 icd-10 augmented (aws-comprehend-medical)', {
+            visitId: ctx.visitId,
+            ms: Date.now() - t4,
+            llmCodes: augmented.onlyLlm.length + augmented.agreed.length,
+            agreed: augmented.agreed.length,
+            addedByComprehend: augmented.onlyComprehend.length,
+            droppedAsNegated: augmented.droppedAsNegated.length,
+            droppedAsNegatedDetail: augmented.droppedAsNegated,
+            comprehendOnlyAtLowScore: icd10Res.value.length - augmented.agreed.length - augmented.onlyComprehend.length - augmented.droppedAsNegated.length,
+          });
+        } else if (icd10Res.status === 'rejected') {
+          if (icd10Res.reason instanceof ComprehendNotConfigured) {
+            log.warn('pipeline: comprehend augment skipped — unconfigured', { visitId: ctx.visitId });
+          } else {
+            log.warn('pipeline: comprehend ICD-10 augment failed — keeping LLM codes only', {
+              visitId: ctx.visitId, err: (icd10Res.reason as Error).message,
+            });
+          }
+        }
+
+        // — RxNorm: flag negated/past-history mentions the LLM may have
+        //   coded as current meds. Today we only LOG these (signals doctor
+        //   review); a future UI surface can render them as safety alerts. —
+        if (rxRes.status === 'fulfilled') {
+          const negated = rxRes.value.filter((r) => r.negated);
+          const past    = rxRes.value.filter((r) => r.pastHistory);
+          if (negated.length > 0 || past.length > 0) {
+            log.info('pipeline: comprehend rxnorm flagged trait-bearing meds', {
+              visitId: ctx.visitId,
+              negated: negated.map((r) => ({ text: r.text, rxcui: r.rxcui })),
+              pastHistory: past.map((r) => ({ text: r.text, rxcui: r.rxcui })),
+            });
+          }
+        }
+
+        // — SNOMED: detect when LLM-extracted PMH items are actually
+        //   family-history mentions Comprehend tagged PERTAINS_TO_FAMILY,
+        //   or negated, or hypothetical. Critical hallucination guard. —
+        const pmh = (extract.pmh ?? []).map((c) => ({ display: c.display }));
+        if (snomedRes.status === 'fulfilled' && pmh.length > 0) {
+          const conflicts = detectPmhConflicts(pmh, snomedRes.value);
+          if (conflicts.length > 0) {
+            log.warn('pipeline: comprehend snomed flagged PMH conflicts (review for hallucination)', {
+              visitId: ctx.visitId,
+              conflicts: conflicts.map((c) => `${c.llmDisplay} → ${c.reason} (matched "${c.comprehendText}")`),
+            });
+          }
+        }
+      } /* end ICD10_AUGMENT_AWS block */
     } catch (err) {
       if (err instanceof AnthropicNotConfigured) {
         log.warn('pipeline: step 3 skipped — Claude unconfigured', { visitId: ctx.visitId });
@@ -231,8 +371,14 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       planSources: extract.assessmentPlan.planSources ?? [],
       icd10: (icd10?.icd10 ?? []).map((c) => ({
         code: c.code, display: c.display, confidence: c.confidence,
+        // Preserve LLM rationale + Comprehend provenance for the UI badge.
+        // source: 'llm' | 'llm+aws-comprehend-medical' | 'aws-comprehend-medical'
+        ...(c.rationale ? { rationale: c.rationale } : {}),
+        ...((c as { source?: string }).source ? { source: (c as { source?: string }).source } : {}),
       })),
-      cpt: [],
+      cpt: (icd10?.cpt ?? []).map((c) => ({
+        code: c.code, display: c.display, ...(c.modifier ? { modifier: c.modifier } : {}),
+      })),
       em: icd10?.em ?? '',
       // Self-contained citation manifest for the UI — full structured items
       // with their source utterance indices included.

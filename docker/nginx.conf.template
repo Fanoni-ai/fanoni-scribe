@@ -27,6 +27,12 @@ server {
   server_name  _;
   root         /usr/share/nginx/html;
   index        index.html;
+  resolver     ${NGINX_RESOLVER} valid=10s ipv6=off;
+
+  # Variable-backed proxy_pass forces nginx to re-resolve the Docker/Cloud Run
+  # upstream instead of pinning api's IP at worker startup. This prevents stale
+  # /api/* routing after the api container is recreated.
+  set $api_backend "${API_BACKEND}";
 
   # Healthcheck (used by docker compose + Cloud Run startup probe).
   location = /healthz {
@@ -38,7 +44,7 @@ server {
   # API reverse-proxy. `proxy_pass` is substituted via envsubst at boot.
   location /api/ {
     include /etc/nginx/snippets/security.conf;
-    proxy_pass         ${API_BACKEND};
+    proxy_pass         $api_backend;
     proxy_http_version 1.1;
     # Cloud Run routes by Host header — must point at the api service's URL.
     proxy_set_header   Host              ${API_HOST};

@@ -8,6 +8,7 @@ import { newId } from '../lib/id.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { recordConsent, requiredSignersForVisit } from '../services/consent-store.js';
+import { evaluateSafety } from '../services/safety-checks.js';
 
 export const visitsRouter = Router();
 visitsRouter.use(requireAuth);
@@ -68,6 +69,7 @@ function row2json(r: VisitRow) {
     audioBytes: r.audio_bytes,
     transcript: r.transcript,
     soap: r.soap,
+    safetyAlerts: evaluateSafety(r.soap, r.patient_allergies ?? []),
     providerName: r.provider_name,
     signedByName: r.signed_by_name,
     signedAt: r.signed_at,
@@ -313,14 +315,23 @@ visitsRouter.patch('/:id', async (req, res, next) => {
 visitsRouter.post('/:id/sign', async (req, res, next) => {
   try {
     const visit = await withTenant(req.user!.tid, async (client) => {
-      const cur = await client.query<{ status: string }>(
-        'SELECT status FROM visits WHERE id = $1 FOR UPDATE',
+      const cur = await client.query<{ status: string; soap: unknown; patient_allergies: string[] | null }>(
+        `SELECT v.status, v.soap, p.allergies AS patient_allergies
+           FROM visits v
+           JOIN patients p ON p.id = v.patient_id
+          WHERE v.id = $1
+          FOR UPDATE`,
         [req.params.id],
       );
       const v = cur.rows[0];
       if (!v) throw new HttpError(404, 'not-found', 'Visit not found');
       if (v.status === 'signed') throw new HttpError(409, 'conflict', 'Visit already signed');
       if (v.status !== 'draft') throw new HttpError(409, 'conflict', `Cannot sign a visit in status "${v.status}"`);
+      const blocking = evaluateSafety(v.soap, v.patient_allergies ?? [])
+        .filter((a) => a.kind === 'allergy-conflict' && a.severity === 'critical');
+      if (blocking.length > 0) {
+        throw new HttpError(409, 'safety-blocked', 'Resolve medication/allergy conflicts before signing', { alerts: blocking });
+      }
 
       await client.query(
         `UPDATE visits

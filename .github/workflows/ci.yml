@@ -22,7 +22,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    # Stacked PRs target claude/* feature branches before they eventually
+    # merge to main. Run CI there too so open stack branches report checks.
+    branches: [main, 'claude/**']
   push:
     branches: [main]
   workflow_dispatch:

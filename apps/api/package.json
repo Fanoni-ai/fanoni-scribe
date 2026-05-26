@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",
+    "@aws-sdk/client-comprehendmedical": "^3.1053.0",
     "@aws-sdk/client-sesv2": "^3.1053.0",
     "@google-cloud/storage": "^7.14.0",
     "@google/genai": "^2.6.0",

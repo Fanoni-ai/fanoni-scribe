@@ -176,6 +176,21 @@ export interface ApiVisit {
   lastAmendedAt: string | null;
   /** Display name of the user who most recently amended. */
   lastAmendedByName: string | null;
+  /** Safety checks derived from the note and patient chart. Critical allergy
+   *  conflicts block signing on the API. */
+  safetyAlerts: ApiSafetyAlert[];
+}
+
+export interface ApiSafetyAlert {
+  kind: 'red-flag' | 'allergy-conflict';
+  severity: 'info' | 'warning' | 'critical';
+  code: string;
+  title: string;
+  message: string;
+  /** Free-text excerpt from the SOAP that triggered the alert. May contain
+   *  newlines (the backend joins multi-line plan items). The UI splits on
+   *  newlines for display — do not call .join() directly. */
+  evidence?: string;
 }
 
 /** One row from /api/visits/:id/amendments. Newest first. */
@@ -205,8 +220,21 @@ export interface ApiSoap {
   plan: string[];
   /** Per-plan-item sources, indexed against plan[]. */
   planSources?: number[][];
-  icd10: { code: string; display: string; confidence: 'high' | 'medium' | 'low' }[];
-  cpt: { code: string; display: string }[];
+  icd10: {
+    code: string;
+    display: string;
+    confidence: 'high' | 'medium' | 'low';
+    /** Free-text rationale from the LLM ("this sentence supports it") or
+     *  AWS Comprehend ("InferICD10CM linked '...' (score 0.92)"). */
+    rationale?: string;
+    /** Provenance:
+     *    'llm'                              — only the LLM emitted this code
+     *    'llm+aws-comprehend-medical'       — both vendors agreed (highest conf)
+     *    'aws-comprehend-medical'           — Comprehend caught what the LLM missed
+     *    undefined                          — legacy data from before provenance tracking */
+    source?: 'llm' | 'llm+aws-comprehend-medical' | 'aws-comprehend-medical';
+  }[];
+  cpt: { code: string; display: string; modifier?: string }[];
   em: string;
   /** Self-contained citation manifest with structured items + sources. */
   citations?: {

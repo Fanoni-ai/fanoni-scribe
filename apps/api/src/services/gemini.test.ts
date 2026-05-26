@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_SPEAKER_ROLES, type Participant, type SpeakerRole } from './gemini.js';
+import {
+  ALL_SPEAKER_ROLES,
+  augmentCptFromDocumentedText,
+  normalizeIcd10FromDocumentedText,
+  type Participant,
+  type SpeakerRole,
+} from './gemini.js';
 
 // We import buildTranscribeSchema + participantsLine via the module record so
 // they can be exercised without hitting the live Vertex AI client.
@@ -46,5 +52,134 @@ describe('Multi-party diarization contract (Tier 3.8)', () => {
     expect(guardian.role).toBe('LEGAL_GUARDIAN');
     expect(interpreter.lang).toBe('es');
     expect(bare.name).toBeUndefined();
+  });
+});
+
+describe('CPT deterministic augmentation', () => {
+  const base = {
+    hpi: '',
+    assessment: [],
+    plan: [],
+    isEstablished: false,
+  };
+
+  it('adds documented surgical orders that the model may omit', () => {
+    const cpt = augmentCptFromDocumentedText({
+      ...base,
+      plan: [
+        'Urgent CT abdomen and pelvis with contrast',
+        'IV fluids normal saline at 125 milliliters per hour',
+        'IV morphine 4 milligrams for pain',
+        'Pregnancy test pending',
+      ],
+      transcript: [{ speaker: 'DOCTOR', text: 'Plan, urgent CT abdomen and pelvis with contrast. IV fluids normal saline at 125 milliliters per hour. IV morphine 4 milligrams for pain. Pregnancy test pending.' }],
+    }, []);
+
+    expect(cpt.map((c) => c.code)).toEqual(['74177', '96360', '96374', '81025']);
+  });
+
+  it('drops duplicate serum HCG when only a generic pregnancy test is documented', () => {
+    const cpt = augmentCptFromDocumentedText({
+      ...base,
+      plan: ['Pregnancy test pending'],
+    }, [{ code: '84703', display: 'Human chorionic gonadotropin (HCG); qualitative', rationale: 'model' }]);
+
+    expect(cpt.map((c) => c.code)).toEqual(['81025']);
+  });
+
+  it('adds distinct anaphylaxis interventions without duplicating IV push', () => {
+    const cpt = augmentCptFromDocumentedText({
+      ...base,
+      hpi: 'Treated in the ED with IM epinephrine, IV diphenhydramine, IV methylprednisolone, nebulized albuterol, and an IV normal saline bolus.',
+    }, [{ code: '96374', display: 'IV push', rationale: 'model' }, { code: '96374', display: 'IV push', rationale: 'duplicate' }]);
+
+    expect(cpt.map((c) => c.code)).toEqual(['96374', '96360', '96372', '96375', '94640']);
+  });
+
+  it('adds 96127 from screener results in the transcript', () => {
+    const cpt = augmentCptFromDocumentedText({
+      ...base,
+      transcript: [{ speaker: 'DOCTOR', text: 'PHQ-9 today scored 22 and C-SSRS is positive.' }],
+    }, []);
+
+    expect(cpt.map((c) => c.code)).toEqual(['96127']);
+  });
+});
+
+describe('ICD-10 deterministic normalization', () => {
+  it('corrects simple febrile seizure when the model emits the complex code with a simple display', () => {
+    const icd10 = normalizeIcd10FromDocumentedText({
+      hpi: 'First seizure, lasted 30 seconds.',
+      assessment: ['Simple febrile seizure'],
+      plan: [],
+      isEstablished: false,
+    }, [{
+      code: 'R56.01',
+      display: 'Simple febrile convulsion',
+      confidence: 'high',
+      rationale: 'assessment',
+    }]);
+
+    expect(icd10[0]).toMatchObject({
+      code: 'R56.00',
+      display: 'Simple febrile convulsions',
+    });
+  });
+
+  it('corrects simple febrile seizure when the model emits R56.01 with a generic febrile display', () => {
+    const icd10 = normalizeIcd10FromDocumentedText({
+      hpi: 'Generalized seizure lasted two minutes with fever.',
+      assessment: ['Simple febrile seizure secondary to otitis media'],
+      plan: [],
+      isEstablished: false,
+    }, [{
+      code: 'R56.01',
+      display: 'Febrile seizure',
+      confidence: 'high',
+      rationale: 'assessment',
+    }]);
+
+    expect(icd10[0]).toMatchObject({
+      code: 'R56.00',
+      display: 'Simple febrile convulsions',
+    });
+  });
+
+  it('does not rewrite documented complex febrile seizures', () => {
+    const icd10 = normalizeIcd10FromDocumentedText({
+      hpi: 'Generalized febrile seizure lasted 20 minutes.',
+      assessment: ['Complex febrile seizure'],
+      plan: [],
+      isEstablished: false,
+    }, [{
+      code: 'R56.01',
+      display: 'Complex febrile convulsions',
+      confidence: 'high',
+      rationale: 'assessment',
+    }]);
+
+    expect(icd10[0]).toMatchObject({
+      code: 'R56.01',
+      display: 'Complex febrile convulsions',
+    });
+  });
+
+  it('corrects observed respiratory-code mismatch for rhinorrhea/nasal congestion', () => {
+    const icd10 = normalizeIcd10FromDocumentedText({
+      hpi: 'Runny nose for two days.',
+      assessment: ['Simple febrile seizure'],
+      plan: [],
+      isEstablished: false,
+    }, [{
+      code: 'R06.81',
+      display: 'Rhinorrhea',
+      confidence: 'high',
+      rationale: 'hpi',
+    }]);
+
+    expect(icd10[0]).toMatchObject({
+      code: 'R09.81',
+      display: 'Nasal congestion',
+    });
   });
 });

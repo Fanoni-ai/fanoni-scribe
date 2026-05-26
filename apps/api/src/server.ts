@@ -19,9 +19,11 @@ import { consentsRouter } from './routes/consents.js';
 import { telemedRouter } from './routes/telemed.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { adminSuppressionsRouter } from './routes/admin-suppressions.js';
+import { adminQueueRouter } from './routes/admin-queue.js';
 import { testHelpersRouter } from './routes/test-helpers.js';
 import { templatesRouter } from './routes/templates.js';
 import { log } from './log.js';
+import { getQueueStats } from './queue.js';
 
 export function createApp() {
   const app = express();
@@ -96,9 +98,14 @@ export function createApp() {
 
   app.get('/api/health', async (_req, res) => {
     const db = await healthcheck();
+    const queue = await getQueueStats().catch((err) => ({
+      enabled: env.REDIS_URL ? true : false,
+      error: (err as Error).message,
+    }));
     res.status(db ? 200 : 503).json({
       ok: db,
       db,
+      queue,
       pipeline: {
         // Step 1+2 — Gemini Pro (transcribe + structured extract)
         gemini: {
@@ -115,6 +122,27 @@ export function createApp() {
             ? (!!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX)
             : !!env.ANTHROPIC_API_KEY,
           model: env.ICD10_PROVIDER === 'gemini' ? env.GEMINI_FLASH_MODEL : env.ANTHROPIC_MODEL,
+        },
+        // Medical LLM (steps 2 + 3, when MED_PROVIDER=medlm). Falls back to
+        // Gemini transparently if MedLM access isn't granted on this project.
+        medlm: {
+          active: env.MED_PROVIDER === 'medlm',
+          model: env.MEDLM_MODEL,
+          configured: env.GOOGLE_GENAI_VERTEX && !!env.GOOGLE_CLOUD_PROJECT,
+          note: env.MED_PROVIDER === 'medlm'
+            ? 'NOTE: MedLM was deprecated by Google on 2025-09-29 and is no longer available; the pipeline will 404 and fall back to Gemini. Recommend MED_PROVIDER=gemini.'
+            : 'Inactive — Google deprecated MedLM 2025-09-29; keep default MED_PROVIDER=gemini.',
+        },
+        // AWS Comprehend Medical augment for step 3 ICD-10. Cross-checks
+        // the LLM's codes against a purpose-built classifier.
+        comprehendMedicalAugment: {
+          active: env.ICD10_AUGMENT_AWS,
+          configured: !!env.AWS_ACCESS_KEY_ID && !!env.AWS_SECRET_ACCESS_KEY,
+          region: env.AWS_REGION,
+          minScore: env.ICD10_AUGMENT_AWS_MIN_SCORE,
+          note: env.ICD10_AUGMENT_AWS
+            ? 'Runs InferICD10CM on every visit and merges high-confidence codes alongside the LLM codes.'
+            : 'Inactive — set ICD10_AUGMENT_AWS=true to enable ICD-10 cross-check.',
         },
         // FHIR Store mirror — written alongside Postgres when enabled.
         fhirStore: {
@@ -151,6 +179,7 @@ export function createApp() {
   app.use('/api/webhooks', webhooksRouter);
   // Admin endpoints — Owner-only. Mount before catch-all '/api'.
   app.use('/api/admin/suppressions', adminSuppressionsRouter);
+  app.use('/api/admin/queue', adminQueueRouter);
   // Note templates — community + per-tenant. Mount before catch-all '/api'.
   app.use('/api/templates', templatesRouter);
   // Test-only helpers — only mounted in dev/test. The boot guard in env.ts

@@ -10,8 +10,10 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
   visits as visitsApi,
   clinical as clinicalApi,
+  ApiError,
   getAccessToken,
   type ApiVisit,
+  type ApiSafetyAlert,
   type ApiVisitClinicalBundle,
 } from '../../lib/api';
 import { useFetch } from '../../lib/use-fetch';
@@ -37,15 +39,25 @@ function VisitDetail({ id }: { id: string }) {
   const [signing, setSigning] = useState(false);
   const [amendOpen, setAmendOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
+  const [signErrorAlerts, setSignErrorAlerts] = useState<ApiSafetyAlert[]>([]);
 
   async function onSign() {
     if (!visit) return;
     setSigning(true);
+    setSignError(null);
+    setSignErrorAlerts([]);
     try {
       await visitsApi.sign(visit.id);
       refetch();
     } catch (e) {
-      alert((e as Error).message);
+      if (e instanceof ApiError) {
+        const details = e.details as { alerts?: ApiSafetyAlert[] } | undefined;
+        setSignError(e.message);
+        setSignErrorAlerts(details?.alerts ?? []);
+      } else {
+        setSignError((e as Error).message);
+      }
     } finally {
       setSigning(false);
     }
@@ -57,6 +69,8 @@ function VisitDetail({ id }: { id: string }) {
 
   const isDraft = visit.status === 'draft';
   const isSigned = visit.status === 'signed';
+  const safetyAlerts = visit.safetyAlerts ?? [];
+  const blockingSafety = safetyAlerts.some((a) => a.kind === 'allergy-conflict' && a.severity === 'critical');
 
   const action = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -78,7 +92,12 @@ function VisitDetail({ id }: { id: string }) {
           <button className="btn btn-sm" onClick={() => navigate(`/web/visits/${visit.id}/review`)}>
             <Icon.Edit style={{ width: 13, height: 13 }} /> Edit
           </button>
-          <button className="btn btn-blue btn-sm" onClick={onSign} disabled={signing}>
+          <button
+            className="btn btn-blue btn-sm"
+            onClick={onSign}
+            disabled={signing || blockingSafety}
+            title={blockingSafety ? 'Resolve critical allergy conflicts before signing' : undefined}
+          >
             <Icon.Send style={{ width: 14, height: 14 }} />
             {signing ? 'Signing…' : 'Sign & send'}
           </button>
@@ -140,6 +159,15 @@ function VisitDetail({ id }: { id: string }) {
           <Banner label="Duration"   value={visit.durationSec ? fmtDuration(visit.durationSec) : '—'} mono />
         </div>
 
+        <SafetyAlertsPanel alerts={safetyAlerts} />
+        {signError && (
+          <SafetyAlertsPanel
+            alerts={signErrorAlerts}
+            fallbackTitle="Signing blocked"
+            fallbackMessage={signError}
+          />
+        )}
+
         {/* Audio scrubber */}
         <AudioScrubberRow visit={visit} />
 
@@ -196,6 +224,71 @@ function VisitDetail({ id }: { id: string }) {
         />
       )}
     </>
+  );
+}
+
+function SafetyAlertsPanel({
+  alerts,
+  fallbackTitle,
+  fallbackMessage,
+}: {
+  alerts: ApiSafetyAlert[];
+  fallbackTitle?: string;
+  fallbackMessage?: string;
+}) {
+  if (alerts.length === 0 && !fallbackMessage) return null;
+  const highest = alerts.some((a) => a.severity === 'critical')
+    ? 'critical'
+    : alerts.some((a) => a.severity === 'warning') ? 'warning' : 'info';
+  const tone = highest === 'critical'
+    ? { bg: 'var(--danger-bg)', fg: 'var(--danger)', border: 'rgba(198,54,44,0.28)' }
+    : highest === 'warning'
+      ? { bg: 'var(--warning-bg)', fg: 'var(--warning)', border: 'rgba(179,106,26,0.28)' }
+      : { bg: 'var(--surface-2)', fg: 'var(--fg-2)', border: 'var(--border)' };
+
+  return (
+    <div
+      role={highest === 'critical' ? 'alert' : 'status'}
+      style={{
+        marginTop: 14,
+        padding: '14px 16px',
+        borderRadius: 12,
+        background: tone.bg,
+        color: tone.fg,
+        border: `1px solid ${tone.border}`,
+        display: 'grid',
+        gap: 10,
+      }}
+    >
+      {fallbackMessage && alerts.length === 0 && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <Icon.Shield style={{ width: 16, height: 16, marginTop: 1, flexShrink: 0 }} />
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>{fallbackTitle ?? 'Safety check'}</div>
+            <div style={{ fontSize: 13, lineHeight: 1.45, marginTop: 2 }}>{fallbackMessage}</div>
+          </div>
+        </div>
+      )}
+      {alerts.map((alert) => (
+        <div key={`${alert.kind}-${alert.code}-${alert.message}`} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <Icon.Shield style={{ width: 16, height: 16, marginTop: 1, flexShrink: 0 }} />
+          <div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, fontWeight: 700 }}>{alert.title}</span>
+              <span className="t-mono" style={{ fontSize: 10, textTransform: 'uppercase', opacity: 0.78 }}>
+                {alert.severity}
+              </span>
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.45, marginTop: 2 }}>{alert.message}</div>
+            {alert.evidence && alert.evidence.length > 0 && (
+              <div style={{ fontSize: 12, lineHeight: 1.45, marginTop: 4, opacity: 0.82, whiteSpace: 'pre-line' }}>
+                Evidence: {alert.evidence}
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -784,10 +877,41 @@ function TranscriptAndSoap({ visit }: { visit: ApiVisit }) {
             {soap.icd10?.length > 0 && (
               <div className="icd-row">
                 {soap.icd10.map((c) => (
-                  <span key={c.code} className={`icd-pill ${c.confidence === 'medium' ? 'med' : c.confidence === 'low' ? 'low' : ''}`}>
+                  <span
+                    key={c.code}
+                    className={`icd-pill ${c.confidence === 'medium' ? 'med' : c.confidence === 'low' ? 'low' : ''}`}
+                    title={c.rationale ?? undefined}
+                  >
                     <span className="conf-dot" />
                     <code>{c.code}</code>
                     {c.display}
+                    {/* Provenance badge — shows ✓ when both vendors agreed
+                     *  (highest-confidence cross-vendor verification) or AWS
+                     *  badge when ONLY Comprehend caught the code. */}
+                    {c.source === 'llm+aws-comprehend-medical' && (
+                      <span
+                        title="Cross-verified by Gemini and AWS Comprehend Medical"
+                        style={{
+                          marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 8, fontSize: 9, fontWeight: 700,
+                          background: 'rgba(16, 185, 129, 0.15)',
+                          color: '#047857',
+                          letterSpacing: '0.04em',
+                        }}
+                      >✓ VERIFIED</span>
+                    )}
+                    {c.source === 'aws-comprehend-medical' && (
+                      <span
+                        title="Surfaced by AWS Comprehend Medical (LLM did not emit this code)"
+                        style={{
+                          marginLeft: 6, padding: '1px 6px',
+                          borderRadius: 8, fontSize: 9, fontWeight: 700,
+                          background: 'rgba(255, 153, 0, 0.15)',
+                          color: '#b45309',
+                          letterSpacing: '0.04em',
+                        }}
+                      >AWS</span>
+                    )}
                   </span>
                 ))}
               </div>
@@ -802,9 +926,9 @@ function TranscriptAndSoap({ visit }: { visit: ApiVisit }) {
                   </span>
                 )}
                 {soap.cpt?.map((c) => (
-                  <span key={c.code} className="icd-pill">
+                  <span key={`${c.code}-${c.modifier ?? ''}`} className="icd-pill">
                     <span className="conf-dot" />
-                    <code>{c.code}</code>
+                    <code>{c.code}{c.modifier ? `-${c.modifier}` : ''}</code>
                     {c.display}
                   </span>
                 ))}
