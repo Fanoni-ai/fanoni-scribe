@@ -696,9 +696,19 @@ export interface ApiHealth {
       baaEligible: boolean;
       proModel: string;
     };
-    claude: {
+    claude?: {
       configured: boolean;
       model: string;
+    };
+    /** AWS Comprehend Medical augment status (added 2026-05). When `active`
+     *  is true the pipeline runs InferICD10CM/RxNorm/SNOMEDCT on every visit
+     *  and merges high-confidence codes alongside the LLM output. */
+    comprehendMedicalAugment?: {
+      active: boolean;
+      configured: boolean;
+      region: string;
+      minScore: number;
+      note?: string;
     };
   };
   llm: {  // legacy shape
