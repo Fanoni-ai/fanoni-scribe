@@ -82,3 +82,51 @@ testHelpersRouter.post('/visit-as-signed', async (req, res, next) => {
     res.status(201).json(visit);
   } catch (err) { next(err); }
 });
+
+/* POST /api/_test/sign-consent
+ *
+ * Records a patient consent (annual evergreen) for the given patientId so
+ * the recording page's consent-gate passes. The real consent flow goes
+ * through services/consent-store.ts with a base64 PNG signature; we bypass
+ * that and seed person_consents directly. Tenant-scoped via withTenant().
+ */
+const SeedConsentInput = z.object({
+  patientId: z.string().min(1),
+});
+
+testHelpersRouter.post('/sign-consent', async (req, res, next) => {
+  try {
+    const input = SeedConsentInput.parse(req.body);
+    const id = 'pc_' + Math.random().toString(36).slice(2, 14);
+
+    await withTenant(req.user!.tid, async (client) => {
+      // Fetch the patient name — requiredSignersForVisit() builds the patient
+      // slot with `signerName = patient.name`, and the active-consent lookup
+      // does `signer_name IS NOT DISTINCT FROM <slot.signerName>`. The seeded
+      // consent must use the same name or the gate stays closed.
+      const p = await client.query<{ id: string; name: string }>(
+        'SELECT id, name FROM patients WHERE id = $1',
+        [input.patientId],
+      );
+      if (p.rows.length === 0) throw new HttpError(404, 'not-found', 'Patient not found in tenant');
+
+      // Insert a person_consents row valid for 1 year. Columns per migration 009:
+      //   signer_role / signer_name / signature_png_b64 / signature_bytes /
+      //   template_text / signed_at / valid_until.
+      await client.query(
+        `INSERT INTO person_consents
+           (id, tenant_id, patient_id,
+            signer_role, signer_name,
+            signature_png_b64, signature_bytes, template_text,
+            signed_at, valid_until)
+         VALUES ($1, $2, $3,
+                 'PATIENT', $4,
+                 'iVBORw0KGgo=', 8, 'Auto-signed by test helper.',
+                 NOW(), NOW() + INTERVAL '365 days')`,
+        [id, req.user!.tid, input.patientId, p.rows[0].name],
+      );
+    });
+
+    res.status(201).json({ id });
+  } catch (err) { next(err); }
+});
