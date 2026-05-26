@@ -392,14 +392,20 @@ fanoni-scribe/
 | 2.3 Cloud LB + custom domain + TLS | ✅ live — https://scribe.fanoni.ai (Google managed cert, valid through Aug 2026) |
 | 2.6 Cloud Monitoring alerts | 🔴 pending |
 | 2.7 GitHub Actions CI/CD with Workload Identity Federation | ✅ shipped — path-gated CI (`ci.yml`) skips full pipeline on doc-only PRs; deploy workflow (`deploy.yml`) only rebuilds + redeploys the Cloud Run services whose source changed; Vitest unit + Playwright smoke E2E; bootstrap via `deploy/scripts/13-github-wif.sh` |
-| 3.1 Hallucination eval harness | 🔴 |
-| 3.2 Red-flag detection (chest pain / SI / focal weakness) | 🔴 |
-| 3.3 Allergy ↔ prescription conflict (RxNav) | 🔴 |
-| 3.4 Drug interaction check (OpenFDA / DrugBank) | 🔴 |
-| 3.5 Note revision history (versioned PATCH) | 🔴 |
+| 3.1 Hallucination eval harness | ✅ shipped — `eval/clinical-eval.mjs` + 24-case JSONL fixture; `npm run eval:clinical` asserts required/forbidden terms + citation grounding |
+| 3.2 Red-flag detection (chest pain + dyspnea / SI / focal weakness) | ✅ shipped — `services/safety-checks.ts`; per-sentence negation filter (handles "ROS negative for chest pain"); UI renders alerts above audio scrubber |
+| 3.3 Allergy ↔ prescription conflict (PCN/sulfa/NSAID classes) | ✅ shipped — sign API returns 409 `safety-blocked` on critical conflict; UI auto-disables Sign button |
+| 3.4 Drug interaction check (OpenFDA / DrugBank) | 🟡 partial — AWS Comprehend Medical `InferRxNorm` returns RxCUI codes + NEGATION/PAST_HISTORY traits (worker logs flag stopped meds the LLM may have coded as current); a true interaction matrix is still pending |
+| 3.5 Note revision history (versioned PATCH) | ✅ shipped — `visit_amendments` table, `/amend` route, AmendModal UI, full audit trail |
 | 3.6 Co-signing for residents | 🔴 |
 | 3.7 Right-to-be-forgotten | 🔴 |
-| 3.x **Citations (transcript-anchored claims)** | ✅ shipped early — unlocks eval harness scoring |
+| 3.x **Citations (transcript-anchored claims)** | ✅ shipped — every claim carries source utterance indices; UI renders `CitationBadge` per claim |
+| **NEW — AWS Comprehend Medical augment** (3-op parallel: InferICD10CM + InferRxNorm + InferSNOMEDCT) | ✅ shipped — cross-vendor ICD-10 verification with `✓ VERIFIED`/`AWS` UI badges; SNOMED-aware NEGATION filter drops AWS additions for denied symptoms; `PERTAINS_TO_FAMILY` trait detects when LLM coded family-hx as patient PMH. Enable: `ICD10_AUGMENT_AWS=true` |
+| **NEW — Hybrid LLM + deterministic regex augmenter** (11 commonly-missed CPT codes) | ✅ shipped — 93000 ECG, 94010 spirometry, 71045 CXR, 96360/96372/96374/96375 IV ops, 94640 nebulizer, 81025 UA preg, 96127 behavioral screener, 74177 CT abd/pelvis. ICD-10 normalizer for known LLM drifts (R56.01→R56.00, R06.81→R09.81). |
+| **NEW — ICD-10 laterality/acuity attribute boost** | ✅ shipped — when AWS Comprehend returns a DIRECTION/QUALITY attribute, the augmenter promotes the candidate code whose display matches (e.g. "left flank pain" → R10.A2 instead of R10.9). |
+| **NEW — Source picker** (Record / Upload / Dictate + Telehealth schema) | ✅ shipped — Phase 2/3/4 of original roadmap |
+| **NEW — AI-suggested templates** | ✅ shipped — Phase 4/5 |
+| **NEW — Telehealth audio capture** | 🟡 Daily.co schema/route shipped, end-to-end audio capture pending (Phase 5/5) |
 
 See [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) for the full plan.
 
