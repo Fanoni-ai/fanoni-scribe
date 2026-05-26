@@ -27,7 +27,12 @@ export async function loginAsOwner(page: Page): Promise<void> {
   // responsive shell may then push /web → /web/today on mobile widths).
   // Wait for either landing — and surface a real error if we stay on
   // /login because credentials were rejected.
-  await page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), { timeout: 15_000 });
+  //
+  // 30s timeout (was 15s) — WebKit/mobile-safari in GitHub Actions
+  // consistently exceeded 15s on the post-login route transition. Local
+  // mobile-safari runs comfortably under 5s; the CI runner is the slow
+  // path. 30s gives comfortable headroom without masking real auth bugs.
+  await page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), { timeout: 30_000 });
 }
 
 /** Get an access token piggybacking on the page's existing session.
