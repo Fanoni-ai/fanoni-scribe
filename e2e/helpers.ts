@@ -22,22 +22,36 @@ export async function loginAsOwner(page: Page): Promise<void> {
   await page.goto('/login');
   await page.locator('#email').fill(SEED_EMAIL);
   await page.locator('#password').fill(SEED_PASSWORD);
-  await page.getByRole('button', { name: /sign in|log in/i }).click();
-  // After successful sign-in LoginPage navigates to /web (and the
-  // responsive shell may then push /web → /web/today on mobile widths).
-  // Wait for either landing — and surface a real error if we stay on
-  // /login because credentials were rejected.
-  //
-  // waitUntil:'commit' fires when the new URL is committed (history
-  // entry created), NOT when 'load' event completes. WebKit on GitHub
-  // Actions had load events on the /web route exceeding 30s due to
-  // lazy chunk loading + service worker registration. The URL change
-  // happens long before that. We only care that the route actually
-  // moved off /login — commit is the right signal.
-  await page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), {
-    timeout: 30_000,
-    waitUntil: 'commit',
-  });
+
+  // Defensive multi-signal wait. WebKit on GitHub Actions runners has
+  // been flaky on every navigation-event-based wait (load, commit,
+  // even domcontentloaded). The robust strategy is:
+  //   1. couple the click with waitForResponse on POST /api/auth/login
+  //      — proves auth succeeded at the API layer, independent of any
+  //      client-side routing or page-rendering timing
+  //   2. THEN race a URL-change wait against a sentinel-element wait —
+  //      whichever fires first wins
+  const submit = page.getByRole('button', { name: /sign in|log in/i });
+  const [loginRes] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/api/auth/login') && r.request().method() === 'POST',
+      { timeout: 30_000 },
+    ),
+    submit.click(),
+  ]);
+  if (loginRes.status() >= 400) {
+    throw new Error(`/api/auth/login failed (${loginRes.status()}): credentials likely rejected.`);
+  }
+  // Auth succeeded. Wait for the SPA to either move the URL off /login
+  // OR render a known post-login element. Whichever fires first wins —
+  // protects against WebKit-GHA's occasional commit-event-never-fires.
+  await Promise.race([
+    page.waitForURL((url) => !/\/login(\?|$)/.test(url.pathname), {
+      timeout: 30_000,
+      waitUntil: 'commit',
+    }),
+    page.locator('text=/dashboard|today|patients|visits/i').first().waitFor({ timeout: 30_000 }),
+  ]);
 }
 
 /** Get an access token piggybacking on the page's existing session.
