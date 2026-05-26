@@ -11,6 +11,15 @@ describe('evaluateSafety — false-positive guards (Anna Park regression)', () =
     expect(alerts.find((a) => a.code === 'RED_FLAG_CHEST_PAIN_DYSPNEA')).toBeUndefined();
   });
 
+  it('does NOT flag chest-pain+dyspnea when ROS-style mid-sentence negation appears', () => {
+    const alerts = evaluateSafety({
+      hpi: 'A review of systems is negative for chest pain, shortness of breath, or palpitations.',
+      assessment: ['Stable'],
+      plan: ['Routine follow-up'],
+    });
+    expect(alerts.find((a) => a.code === 'RED_FLAG_CHEST_PAIN_DYSPNEA')).toBeUndefined();
+  });
+
   it('does NOT flag focal neuro deficit when only mentioned as a return-precaution in Plan', () => {
     const alerts = evaluateSafety({
       hpi: 'Patient with hand stiffness, no acute findings.',

@@ -75,8 +75,12 @@ const Env = z.object({
   // HIPAA-eligible AWS account. Comprehend Medical is HIPAA-eligible in
   // us-east-1/2, us-west-2, eu-west-2, ap-southeast-2, ca-central-1.
   ICD10_AUGMENT_AWS:   z.string().optional().transform((v) => v === 'true' || v === '1'),
-  /* Minimum InferICD10CM confidence to merge. Range 0-1. Defaults conservative. */
-  ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.7),
+  /* Minimum InferICD10CM confidence to merge or count as agreement. Range
+   * 0-1. Empirically 0.5 produces useful cross-vendor agreement on standard
+   * conditions (HTN, T2DM, CHF, etc.) while staying conservative enough to
+   * avoid Comprehend's noisier low-score candidates. 0.7 was too strict —
+   * Comprehend rarely scored above it even on clear matches. */
+  ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.5),
 
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
   // 'fhir-store' or 'both', the pipeline writes resources to:

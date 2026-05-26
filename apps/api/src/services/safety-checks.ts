@@ -44,31 +44,37 @@ function diagnosticSoapText(soap: unknown): string {
   ].join('\n');
 }
 
-/** Strip sentences that are clearly negated ("denies chest pain",
- *  "no shortness of breath", "patient has no neurological deficits").
- *  Targeted at the same false-positive class — symptoms the doctor
- *  explicitly documented as ABSENT should not trigger red flags. */
-function stripNegatedSentences(text: string): string {
-  const negationPrefixes = /^(?:patient\s+)?(?:denies|denied|no\s|without\s|negative for|no history of|no longer)/i;
-  return text
-    .split(/[.;\n]+/)
-    .filter((sentence) => {
-      const s = sentence.trim();
-      return s.length === 0 || !negationPrefixes.test(s);
-    })
-    .join('. ');
+/** Negation markers that, when present anywhere in a sentence, mean the
+ *  symptom mentioned in that sentence is documented as ABSENT. Covers
+ *  both sentence-leading ("denies X") and mid-sentence ("ROS is negative
+ *  for X", "reports no X") phrasings. */
+const NEGATION_IN_SENTENCE = /\b(denies?|denied|no\s|without|negative for|no history of|no longer|absent|ruled? out|reports? no|status post)\b/i;
+
+/** True iff `symptomRegex` matches in at least one sentence that contains
+ *  NO negation marker. Catches the false-positive class where "A review of
+ *  systems is negative for chest pain, shortness of breath" matches the
+ *  raw text but the symptom is actually documented as ABSENT. */
+function symptomActivelyPresent(text: string, symptomRegex: RegExp): boolean {
+  const sentences = text.split(/[.;\n]+/);
+  for (const raw of sentences) {
+    const s = raw.trim();
+    if (s.length === 0) continue;
+    if (!symptomRegex.test(s)) continue;
+    if (NEGATION_IN_SENTENCE.test(s)) continue;
+    return true;
+  }
+  return false;
 }
 
 export function evaluateSafety(soap: unknown, patientAllergies: string[] = []): SafetyAlert[] {
   const alerts: SafetyAlert[] = [];
-  const rawDxText = diagnosticSoapText(soap);
-  // For red-flag checks, drop negated sentences. False positives caught
-  // live: Anna Park visit had "denies chest pain, denies shortness of
-  // breath" plus "return precautions for focal weakness" — both regexes
-  // fired despite the patient having neither condition.
-  const text = stripNegatedSentences(rawDxText);
+  // For red-flag checks, look in HPI + Assessment + ICD-10 only (NOT Plan,
+  // which routinely contains return-precaution language about hypothetical
+  // future symptoms). Per-sentence negation check then filters mentions
+  // documented as ABSENT (denies/no/negative for/etc).
+  const text = diagnosticSoapText(soap);
 
-  if (/\b(suicidal ideation|suicide|self[-\s]?harm|R45\.851)\b/i.test(text)) {
+  if (symptomActivelyPresent(text, /\b(suicidal ideation|suicide|self[-\s]?harm|R45\.851)\b/i)) {
     alerts.push({
       kind: 'red-flag',
       severity: 'critical',
@@ -78,7 +84,8 @@ export function evaluateSafety(soap: unknown, patientAllergies: string[] = []): 
       evidence: 'SOAP/codes mention suicidal ideation or R45.851.',
     });
   }
-  if (/\b(chest pain|pressure in (my )?chest)\b/i.test(text) && /\b(shortness of breath|dyspnea|sob\b|diaphoretic|radiating)\b/i.test(text)) {
+  if (symptomActivelyPresent(text, /\b(chest pain|pressure in (my )?chest)\b/i) &&
+      symptomActivelyPresent(text, /\b(shortness of breath|dyspnea|sob\b|diaphoretic|radiating)\b/i)) {
     alerts.push({
       kind: 'red-flag',
       severity: 'critical',
@@ -87,7 +94,7 @@ export function evaluateSafety(soap: unknown, patientAllergies: string[] = []): 
       message: 'Confirm acute cardiopulmonary evaluation and disposition.',
     });
   }
-  if (/\b(focal weakness|facial droop|slurred speech|aphasia|one[-\s]?sided weakness|hemiparesis)\b/i.test(text)) {
+  if (symptomActivelyPresent(text, /\b(focal weakness|facial droop|slurred speech|aphasia|one[-\s]?sided weakness|hemiparesis)\b/i)) {
     alerts.push({
       kind: 'red-flag',
       severity: 'critical',
