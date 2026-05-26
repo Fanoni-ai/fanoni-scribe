@@ -65,7 +65,7 @@ const LANGUAGE_DISPLAY: Record<DocumentationLanguage, string> = {
   patient: 'Match patient',
 };
 
-type Tab = 'tenant' | 'ehr' | 'templates' | 'consent' | 'retention' | 'security' | 'email';
+type Tab = 'tenant' | 'pipeline' | 'ehr' | 'templates' | 'consent' | 'retention' | 'security' | 'email';
 
 export function AdminPage() {
   const [tab, setTab] = useState<Tab>('tenant');
@@ -76,6 +76,7 @@ export function AdminPage() {
         <div className="pill-tabs" style={{ marginBottom: 20 }}>
           {([
             ['tenant',    'Tenant'],
+            ['pipeline',  'AI / Pipeline'],
             ['ehr',       'EHR integration'],
             ['templates', 'Templates'],
             ['consent',   'Consent'],
@@ -89,6 +90,7 @@ export function AdminPage() {
 
         <div className="wcard">
           {tab === 'tenant'    && <TenantTab />}
+          {tab === 'pipeline'  && <PipelineTab />}
           {tab === 'ehr'       && <EhrTab />}
           {tab === 'templates' && <TemplatesTab />}
           {tab === 'consent'   && <ConsentTab />}
@@ -272,8 +274,15 @@ function TenantTab() {
   );
 }
 
-function EhrTab() {
+/* AI / Pipeline tab — what was previously the "EHR integration" tab. Shows
+ * the LLM provider, the two Gemini model IDs, and the AWS Comprehend Medical
+ * augment status. This is internal AI-pipeline configuration, NOT EHR
+ * interop — they belong on separate tabs. */
+function PipelineTab() {
   const { data, loading, error } = useFetch('health', () => healthApi.get());
+  /* `health` is now richer than the legacy `llm` field — pull the
+   * comprehend-medical augment block off the new shape when present. */
+  const cm = data?.pipeline?.comprehendMedicalAugment;
   return (
     <>
       {loading && <div style={{ padding: 20, color: 'var(--fg-3)' }}>Probing…</div>}
@@ -295,22 +304,100 @@ function EhrTab() {
         </div>
       )}
       <Row label="LLM provider" sub="Single Gemini key powers ambient-scribe (Pro) and coding-suggest (Flash).">
-        <input value="Google · Gemini" readOnly />
+        <input value="Google · Gemini (Vertex AI · BAA-eligible)" readOnly />
       </Row>
-      <Row label="Ambient-scribe model">
+      <Row label="Ambient-scribe model" sub="Step 1 (transcribe) + step 2 (structured extract).">
         <input value={data?.llm.proModel ?? '—'} readOnly className="t-mono" />
       </Row>
-      <Row label="Coding-suggest model">
+      <Row label="Coding-suggest model" sub="Step 3 (ICD-10 + CPT + E/M).">
         <input value={data?.llm.flashModel ?? '—'} readOnly className="t-mono" />
       </Row>
-      <Row label="FHIR destination" sub="Where signed notes will be pushed (v1.5).">
+      <Row label="AWS Comprehend Medical augment" sub="Optional cross-vendor verification on every visit (ICD-10 + RxNorm + SNOMED).">
+        <input
+          value={cm
+            ? `${cm.active ? 'Active' : 'Inactive'} · ${cm.region} · min-score ${cm.minScore}${!cm.configured ? ' · NOT CONFIGURED' : ''}`
+            : 'unavailable on this build'}
+          readOnly
+          className="t-mono"
+        />
+      </Row>
+    </>
+  );
+}
+
+/* EHR integration tab — REAL EHR interop config. Shows the destination
+ * for signed-note FHIR push + per-vendor connection status. Today only
+ * the built-in Fanoni FHIR is wired up; the others list a "Coming soon"
+ * status until tenant operators wire each vendor's SMART-on-FHIR
+ * launch URL + OAuth credentials. */
+function EhrTab() {
+  const vendors: { id: string; name: string; status: 'connected' | 'available' | 'planned'; note: string }[] = [
+    { id: 'fanoni',           name: 'Fanoni EHR',                  status: 'connected', note: 'Built-in. Reads FHIR R4 from FANONI_EHR_FHIR_BASE_URL; SSO auto-provisions provider accounts.' },
+    { id: 'gcp-healthcare',   name: 'Google Cloud Healthcare API', status: 'connected', note: 'Dual-write of every signed visit to FHIR R4 store (BAA-eligible). Backend: postgres + fhir-store.' },
+    { id: 'epic',             name: 'Epic',                        status: 'available', note: 'SMART on FHIR launch + OAuth 2.0. Needs Epic AppOrchard registration + client ID per tenant.' },
+    { id: 'cerner-oracle',    name: 'Cerner / Oracle Health',      status: 'available', note: 'SMART on FHIR launch. Needs Oracle Health Developer Console app registration.' },
+    { id: 'athenahealth',     name: 'Athenahealth',                status: 'available', note: 'Athena More Disruption Please (MDP) API + OAuth. Needs Athena partner credentials.' },
+    { id: 'allscripts',       name: 'Allscripts (Veradigm)',       status: 'available', note: 'FHIR R4 + dbMotion. Needs Veradigm Developer Program credentials.' },
+    { id: 'nextgen',          name: 'NextGen Healthcare',          status: 'available', note: 'NextGen FHIR API + OAuth. Practice-level credentials.' },
+    { id: 'ecw',              name: 'eClinicalWorks',              status: 'available', note: 'eCW Developer Portal + FHIR R4 endpoint.' },
+    { id: 'practice-fusion',  name: 'Practice Fusion',             status: 'available', note: 'Veradigm-owned. FHIR R4 + OAuth.' },
+    { id: 'openemr',          name: 'OpenEMR',                     status: 'planned',   note: 'Self-hosted open-source EHR with FHIR R4 module.' },
+    { id: 'openmrs',          name: 'OpenMRS',                     status: 'planned',   note: 'Open-source EHR with FHIR R4 module (LMIC-focused).' },
+    { id: 'custom',           name: 'Custom FHIR endpoint',        status: 'available', note: 'Bring your own FHIR R4 base URL + bearer token. For tenants on home-grown EHRs.' },
+  ];
+  const dot = (s: string) =>
+    s === 'connected' ? 'var(--success)' :
+    s === 'available' ? '#f59e0b' :
+    'var(--fg-3)';
+  const label = (s: string) =>
+    s === 'connected' ? 'Connected' :
+    s === 'available' ? 'Available — needs vendor credentials' :
+    'Planned';
+  return (
+    <>
+      <Row label="FHIR destination" sub="Where signed notes get pushed when the provider clicks Sign.">
         <select defaultValue="fanoni">
-          <option value="fanoni">Fanoni FHIR (default)</option>
-          <option value="epic">Epic (HL7 v2 — v1.5)</option>
-          <option value="openmrs">OpenMRS (v1.5)</option>
-          <option value="bahmni">Bahmni (v1.5)</option>
+          <option value="fanoni">Fanoni EHR (default · built-in)</option>
+          <option value="gcp-healthcare">Google Cloud Healthcare API (FHIR R4 store)</option>
+          <option value="epic" disabled>Epic — needs tenant credentials</option>
+          <option value="cerner-oracle" disabled>Cerner / Oracle Health — needs tenant credentials</option>
+          <option value="athenahealth" disabled>Athenahealth — needs tenant credentials</option>
+          <option value="allscripts" disabled>Allscripts (Veradigm) — needs tenant credentials</option>
+          <option value="nextgen" disabled>NextGen — needs tenant credentials</option>
+          <option value="ecw" disabled>eClinicalWorks — needs tenant credentials</option>
+          <option value="practice-fusion" disabled>Practice Fusion — needs tenant credentials</option>
+          <option value="custom" disabled>Custom FHIR endpoint — paste URL + token</option>
         </select>
       </Row>
+      <div style={{ padding: 20, borderTop: '1px solid var(--hairline)' }}>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Available EHR integrations</div>
+        <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 14 }}>
+          Each row below is a vendor Fanoni Scribe can connect to. To enable an "Available" vendor,
+          register Scribe as an app in the vendor's developer portal and add the resulting client
+          credentials to Secret Manager (one secret per tenant). Engineering can wire them in a follow-up PR.
+        </div>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <thead>
+            <tr style={{ textAlign: 'left', color: 'var(--fg-3)', borderBottom: '1px solid var(--hairline)' }}>
+              <th style={{ padding: '8px 0', width: 240, fontWeight: 600 }}>Vendor</th>
+              <th style={{ padding: '8px 0', width: 220, fontWeight: 600 }}>Status</th>
+              <th style={{ padding: '8px 0', fontWeight: 600 }}>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {vendors.map((v) => (
+              <tr key={v.id} style={{ borderBottom: '1px solid var(--hairline)' }}>
+                <td style={{ padding: '10px 0', fontWeight: 600 }}>{v.name}</td>
+                <td style={{ padding: '10px 0', color: 'var(--fg-2)' }}>
+                  <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: dot(v.status), marginRight: 8, verticalAlign: 'middle' }} />
+                  {label(v.status)}
+                </td>
+                <td style={{ padding: '10px 0', color: 'var(--fg-3)' }}>{v.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
