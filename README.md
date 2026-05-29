@@ -37,6 +37,10 @@
 - **Annual evergreen consent (Tier 3.13)** — patient (and any declared non-staff participant) signs the recording-consent screen once; valid 365 days; revocable any time; recurring patients are not re-prompted on subsequent visits. Backed by `person_consents` + `visit_consents` snapshot for the per-visit audit trail. Clinic staff (interpreter/nurse/other-provider) are exempt under the tenant BAA.
 - Row-level security in Postgres — `app` role is NOBYPASSRLS; every tenant-scoped query runs inside `withTenant()`
 
+### Decision support — evidence layer (Step 3.5, opt-in)
+- **OpenEvidence-style, but grounded in the visit.** When `EVIDENCE_SUGGESTIONS=true`, a Gemini Flash call reads the documented Assessment + Plan + problem list and emits advisory, guideline-cited suggestions (USPSTF / ADA / GOLD / ACC-AHA / IDSA …), each anchored to the transcript utterances that make it relevant. Rendered as an **"Evidence & guidelines"** card (strength chip + `CitationBadge` jump-to-utterance) on the visit detail page.
+- **Advisory only** — persisted to `soap.evidence[]`, **never auto-applied** to the note (preserves the non-diagnostic / not-a-medical-device posture). Fires concurrently with the coding step (depends only on the A&P, not the codes) and fails soft (empty array) so a failure never blocks a draft. **Off by default** — set `EVIDENCE_SUGGESTIONS=true` on the api + worker to enable.
+
 ### Multi-tenant + multi-language + multi-party
 - Owner/Admin/Provider/Reviewer roles, bcrypt-12 passwords, rotating refresh tokens
 - Per-tenant **documentation language** (USA-first per US Census) — English / Spanish / Chinese / Vietnamese / Tagalog / Arabic / French / "match patient's language". Same English audio → Spanish SOAP if tenant prefers. ICD-10 codes stay international.
@@ -48,6 +52,7 @@
 - Responsive web shell — same routes, adapts at <1024 px (sidebar collapses to hamburger)
 - Web dashboard (KPIs, today's schedule, activity)
 - Visits / Patients / Team / Analytics / Audit log / Settings
+- **Team management** — Owners/Admins invite teammates from `/web/team` (email + name + role; Owner role offered only to Owners), with a pending-invite list (resend / cancel) and dev accept-link surfaced in non-prod
 - Visit detail with audio waveform player + two-pane transcript ↔ SOAP + structured-data cards
 - Recording flow: Briefing → Consent → Record (live preview via Web Speech API) → Review → Sign
 
@@ -146,10 +151,13 @@ ON CONFLICT (tenant_id, email) DO NOTHING;"
 
 ## Test
 
+> **Full test-case inventory, run matrix, and a no-Docker fallback:** see
+> [`docs/TESTING.md`](docs/TESTING.md). Strategy/philosophy: [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md).
+
 ```sh
 # Unit (Vitest, both packages — pure functions, milliseconds)
 npm test                       # frontend  (4 tests)
-cd apps/api && npm test        # api       (55 tests inc. safety-checks, comprehend-medical augment/negation/PMH-conflict)
+cd apps/api && npm test        # api       (90 tests inc. safety-checks, comprehend-medical augment/negation/PMH-conflict, drug-interactions, evidence sanitizer)
 
 # E2E (Playwright, smoke — auth, dashboard, multi-party setup, SSO)
 docker compose up -d --wait    # boots api + worker + scribe + postgres + redis
@@ -159,6 +167,9 @@ npm run e2e                    # ~30 s on a warm cache
 # Coding regression — live Gemini calls against 4 specialty scenarios
 # (pediatric febrile seizure, surgical appendicitis, psych MDD+SI, ED anaphylaxis)
 npm run e2e:coding             # assert-or-exit suite; fails the run if any criteria miss
+
+# Evidence layer (Step 3.5) — live Gemini Flash, guideline-cited suggestions
+npm run e2e:evidence           # guideline-rich A&P → anchored cites; thin note → restraint
 
 # Static eval — 23 hand-labeled SOAP fixtures, hallucination + citation grounding
 npm run eval:clinical          # passes when all 23 cases meet required + forbidden term rules
@@ -360,10 +371,10 @@ fanoni-scribe/
 │   │   ├── index.ts            ← api entry (`node dist/index.js`)
 │   │   ├── worker.ts           ← BullMQ worker entry (`node dist/worker.js`)
 │   │   ├── db.ts               ← runtime pool (SET ROLE app) + admin pool; withTenant()/withRlsOff()
-│   │   ├── db/migrations/      ← 001…007 SQL migrations
+│   │   ├── db/migrations/      ← 001…020 numbered SQL migrations
 │   │   ├── routes/             ← auth, patients, visits, audio, clinical, team, tenant, audit
 │   │   ├── services/
-│   │   │   ├── gemini.ts       ← 3-step Vertex AI pipeline (transcribe → extract → suggestIcd10)
+│   │   │   ├── gemini.ts       ← Vertex AI pipeline (transcribe → extract → suggestIcd10 → suggestEvidence)
 │   │   │   ├── pipeline.ts     ← orchestrates the 3 steps + persists + mirrors to FHIR
 │   │   │   ├── clinical-writer.ts  ← FHIR-shaped DB writes
 │   │   │   ├── fhir-store.ts   ← GCP Healthcare API REST adapter
@@ -405,6 +416,8 @@ fanoni-scribe/
 | **NEW — ICD-10 laterality/acuity attribute boost** | ✅ shipped — when AWS Comprehend returns a DIRECTION/QUALITY attribute, the augmenter promotes the candidate code whose display matches (e.g. "left flank pain" → R10.A2 instead of R10.9). |
 | **NEW — Source picker** (Record / Upload / Dictate + Telehealth schema) | ✅ shipped — Phase 2/3/4 of original roadmap |
 | **NEW — AI-suggested templates** | ✅ shipped — Phase 4/5 |
+| **NEW — Evidence layer (Step 3.5 decision support)** | ✅ shipped — opt-in `EVIDENCE_SUGGESTIONS`; Gemini Flash emits advisory, guideline-cited suggestions grounded in the documented A&P, anchored to transcript utterances; "Evidence & guidelines" card; advisory-only, fail-soft, off by default |
+| **NEW — Team invite UI** | ✅ shipped — `/web/team` Invite modal (role-gated) + pending-invite list (resend/cancel) wired to the existing invite/SES backend |
 | **NEW — Telehealth audio capture** | 🟡 Daily.co schema/route shipped, end-to-end audio capture pending (Phase 5/5) |
 
 See [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) for the full plan.
