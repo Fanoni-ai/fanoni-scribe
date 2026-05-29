@@ -74,4 +74,13 @@ describe('sanitizeEvidence (Step 3.5 evidence guard)', () => {
   it('returns [] for undefined input', () => {
     expect(sanitizeEvidence(undefined, 10)).toEqual([]);
   });
+
+  it('drops ALL source indices when there is no transcript (maxIndex -1)', () => {
+    // suggestEvidence passes maxIdx = transcript.length - 1, which is -1 when
+    // the visit has no transcript. A model can't legitimately cite a
+    // non-existent utterance, so every source index must be dropped — never
+    // let a spurious [0] through (the UI would jump to nothing).
+    const out = sanitizeEvidence([mk({ sources: [0, 1, 2] })], -1);
+    expect(out[0].sources).toEqual([]);
+  });
 });

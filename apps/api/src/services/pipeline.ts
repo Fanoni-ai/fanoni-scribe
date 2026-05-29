@@ -216,9 +216,41 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Populated by the Comprehend RxNorm branch below when ICD10_AUGMENT_AWS
     // is on. Empty array (not undefined) keeps the SOAP shape stable.
     let medicationInteractions: DrugInteractionAlert[] = [];
-    // Step 3.5 evidence suggestions (EVIDENCE_SUGGESTIONS flag). Empty when the
-    // flag is off or the call fails — keeps the SOAP shape stable.
-    let evidence: EvidenceSuggestion[] = [];
+    // Step 3.5 — evidence suggestions (best-effort, flag-gated). Advisory,
+    // guideline-concordant suggestions grounded in the documented A&P + the
+    // transcript. It depends only on `extract` (ready now), NOT on the ICD-10
+    // result, so we kick it off here to run CONCURRENTLY with step 3 + the
+    // Comprehend augment rather than serializing its ~1-2s onto the critical
+    // path. The IIFE never rejects (catches internally, resolves []), so it's
+    // safe to leave in flight while step 3 runs and await after.
+    const evidencePromise: Promise<EvidenceSuggestion[]> = env.EVIDENCE_SUGGESTIONS
+      ? (async () => {
+          const t35 = Date.now();
+          try {
+            const out = await suggestEvidence({
+              hpi: extract.hpi,
+              assessment: extract.assessmentPlan.assessment,
+              plan: extract.assessmentPlan.plan,
+              problems: v.patient_problems ?? [],
+              patientAge: age,
+              patientSex: v.patient_sex,
+              transcript: transcript.map((u) => ({ speaker: String(u.speaker), text: u.text })),
+            });
+            log.info('pipeline: step 3.5 evidence ok', {
+              visitId: ctx.visitId, ms: Date.now() - t35, suggestions: out.evidence.length,
+            });
+            return out.evidence;
+          } catch (err) {
+            if (err instanceof GeminiNotConfigured) {
+              log.warn('pipeline: step 3.5 evidence skipped — Gemini unconfigured', { visitId: ctx.visitId });
+            } else {
+              log.error('pipeline: step 3.5 evidence failed — continuing', { visitId: ctx.visitId, err: (err as Error).message });
+            }
+            return [];
+          }
+        })()
+      : Promise.resolve<EvidenceSuggestion[]>([]);
+
     try {
       const t3 = Date.now();
       const args = {
@@ -362,33 +394,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       }
     }
 
-    // Step 3.5 — evidence suggestions (best-effort, flag-gated). Advisory
-    // guideline-concordant suggestions grounded in the documented A&P + the
-    // transcript. Never blocks the pipeline; an empty array on any failure.
-    if (env.EVIDENCE_SUGGESTIONS) {
-      try {
-        const t35 = Date.now();
-        const out = await suggestEvidence({
-          hpi: extract.hpi,
-          assessment: extract.assessmentPlan.assessment,
-          plan: extract.assessmentPlan.plan,
-          problems: v.patient_problems ?? [],
-          patientAge: age,
-          patientSex: v.patient_sex,
-          transcript: transcript.map((u) => ({ speaker: String(u.speaker), text: u.text })),
-        });
-        evidence = out.evidence;
-        log.info('pipeline: step 3.5 evidence ok', {
-          visitId: ctx.visitId, ms: Date.now() - t35, suggestions: evidence.length,
-        });
-      } catch (err) {
-        if (err instanceof GeminiNotConfigured) {
-          log.warn('pipeline: step 3.5 evidence skipped — Gemini unconfigured', { visitId: ctx.visitId });
-        } else {
-          log.error('pipeline: step 3.5 evidence failed — continuing', { visitId: ctx.visitId, err: (err as Error).message });
-        }
-      }
-    }
+    // Collect the (already in-flight) Step 3.5 evidence result. Resolves []
+    // when the flag is off or the call failed — keeps the SOAP shape stable.
+    const evidence: EvidenceSuggestion[] = await evidencePromise;
 
     // Step 4 — persist (writeClinicalResources wraps in its own withTenant)
     const counts = await writeClinicalResources(

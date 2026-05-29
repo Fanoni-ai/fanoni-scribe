@@ -1167,7 +1167,11 @@ export async function suggestEvidence(input: EvidenceInput): Promise<EvidenceOut
     'Return the JSON now.',
   ].join('\n');
 
-  const maxIdx = (input.transcript?.length ?? 1) - 1;
+  // -1 when there is no transcript, so sanitizeEvidence's `n <= maxIdx` range
+  // check drops ALL source indices (a model can't legitimately cite a
+  // non-existent utterance). Don't clamp to 0 — that would let a spurious
+  // [0] citation through and the UI would jump to a non-existent utterance.
+  const maxIdx = (input.transcript?.length ?? 0) - 1;
 
   let parsed: EvidenceOutput | null = null;
   let lastText = '';
@@ -1204,7 +1208,7 @@ export async function suggestEvidence(input: EvidenceInput): Promise<EvidenceOut
     log.error('gemini evidence JSON parse failed after retry', { sample: lastText.slice(0, 240) });
     throw new Error('Gemini Flash returned invalid JSON for evidence');
   }
-  return { evidence: sanitizeEvidence(parsed.evidence, Math.max(maxIdx, 0)) };
+  return { evidence: sanitizeEvidence(parsed.evidence, maxIdx) };
 }
 
 // ────────────────────────────────────────────────────────────────────────────
