@@ -1,18 +1,33 @@
-/* Team — ported from web/screens-2.jsx Team. */
-import { team as teamApi } from '../../lib/api';
+/* Team — list members + pending invites; invite / cancel / resend. */
+import { useState } from 'react';
+import { team as teamApi, ApiError, type ApiTeamInvite } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
 import { useFetch } from '../../lib/use-fetch';
 import { Topbar } from '../../components/WebShell';
 import { Icon } from '../../components/Icon';
 import { Loading, ErrorView, Empty } from '../../components/AsyncState';
+import { InviteModal } from '../../components/InviteModal';
 import { fmtDate } from '../../lib/format';
 
 export function TeamPage() {
-  const { data, error, loading, refetch } = useFetch('team', () => teamApi.list().then((r) => r.team));
+  const { user } = useAuth();
+  const canManage = user?.role === 'Owner' || user?.role === 'Admin';
+
+  const members = useFetch('team', () => teamApi.list().then((r) => r.team));
+  // Only Owners/Admins can read invites (API 403s otherwise) — resolve to an
+  // empty list for everyone else so the hook never fires a forbidden call.
+  const invites = useFetch(
+    'team-invites',
+    () => (canManage ? teamApi.listInvites().then((r) => r.invites) : Promise.resolve<ApiTeamInvite[]>([])),
+    [canManage],
+  );
+
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const counts = {
-    total: data?.length ?? 0,
-    pending: 0,
-    roles: data ? new Set(data.map((m) => m.role)).size : 0,
+    total: members.data?.length ?? 0,
+    pending: invites.data?.length ?? 0,
+    roles: members.data ? new Set(members.data.map((m) => m.role)).size : 0,
   };
 
   return (
@@ -21,27 +36,35 @@ export function TeamPage() {
         hideSearch
         crumb="WORKSPACE"
         title="Team"
-        action={<button className="btn btn-primary btn-sm" disabled title="Invite arrives in PR 6">
-          <Icon.Plus style={{ width: 14, height: 14 }} /> Invite
-        </button>}
+        action={
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={!canManage}
+            title={canManage ? 'Invite a teammate' : 'Only Owners and Admins can invite'}
+            onClick={() => setInviteOpen(true)}
+            data-testid="team-invite-open"
+          >
+            <Icon.Plus style={{ width: 14, height: 14 }} /> Invite
+          </button>
+        }
       />
       <div className="page">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-          <Mini label="Members"        value={counts.total} />
+          <Mini label="Members"         value={counts.total} />
           <Mini label="Pending invites" value={counts.pending} />
-          <Mini label="Roles in use"   value={counts.roles} />
-          <Mini label="Seats"          value={`${counts.total} / 25`} />
+          <Mini label="Roles in use"    value={counts.roles} />
+          <Mini label="Seats"           value={`${counts.total} / 25`} />
         </div>
 
         <div className="wcard">
           <div className="wcard-head"><h3>Members</h3></div>
-          {loading ? <Loading what="Loading team…" /> :
-           error ? <ErrorView error={error} onRetry={refetch} /> :
-           (data ?? []).length === 0 ? <Empty title="No team members." /> : (
+          {members.loading ? <Loading what="Loading team…" /> :
+           members.error ? <ErrorView error={members.error} onRetry={members.refetch} /> :
+           (members.data ?? []).length === 0 ? <Empty title="No team members." /> : (
             <table className="wtable">
               <thead><tr><th>Member</th><th>Role</th><th>Last active</th><th>Joined</th><th /></tr></thead>
               <tbody>
-                {(data ?? []).map((m) => (
+                {(members.data ?? []).map((m) => (
                   <tr key={m.id}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -64,7 +87,115 @@ export function TeamPage() {
             </table>
           )}
         </div>
+
+        {canManage && (
+          <div className="wcard" style={{ marginTop: 24 }}>
+            <div className="wcard-head"><h3>Pending invites</h3></div>
+            <PendingInvites
+              loading={invites.loading}
+              error={invites.error}
+              invites={invites.data ?? []}
+              onRetry={invites.refetch}
+              onChanged={invites.refetch}
+            />
+          </div>
+        )}
       </div>
+
+      {inviteOpen && (
+        <InviteModal
+          onClose={() => setInviteOpen(false)}
+          onInvited={() => { void invites.refetch(); }}
+        />
+      )}
+    </>
+  );
+}
+
+function PendingInvites({
+  loading, error, invites, onRetry, onChanged,
+}: {
+  loading: boolean;
+  error: unknown;
+  invites: ApiTeamInvite[];
+  onRetry: () => void;
+  onChanged: () => void;
+}) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function cancel(id: string) {
+    setBusyId(id);
+    setActionError(null);
+    try {
+      await teamApi.cancelInvite(id);
+      onChanged();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not cancel invite.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resend(id: string) {
+    setBusyId(id);
+    setActionError(null);
+    try {
+      await teamApi.resendInvite(id);
+      onChanged();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not resend invite.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (loading) return <Loading what="Loading invites…" />;
+  if (error) return <ErrorView error={error} onRetry={onRetry} />;
+  if (invites.length === 0) return <Empty title="No pending invites." />;
+
+  return (
+    <>
+      {actionError && (
+        <div role="alert" style={{
+          margin: '0 16px 12px', padding: 10, borderRadius: 8,
+          background: 'var(--err-soft)', color: 'var(--err)', fontSize: 13,
+        }}>{actionError}</div>
+      )}
+      <table className="wtable">
+        <thead><tr><th>Invitee</th><th>Role</th><th>Invited</th><th>Expires</th><th /></tr></thead>
+        <tbody>
+          {invites.map((inv) => (
+            <tr key={inv.id}>
+              <td>
+                <div style={{ fontWeight: 500 }}>{inv.name}</div>
+                <div style={{ fontSize: 11, color: 'var(--fg-3)' }}>{inv.email}</div>
+              </td>
+              <td style={{ color: 'var(--fg-2)' }}>{inv.role}</td>
+              <td style={{ color: 'var(--fg-3)', fontSize: 12 }}>{relDate(inv.invitedAt)}</td>
+              <td className="t-mono" style={{ fontSize: 12, color: 'var(--fg-2)' }}>{fmtDate(inv.expiresAt)}</td>
+              <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                <button
+                  className="btn btn-sm"
+                  disabled={busyId === inv.id}
+                  onClick={() => void resend(inv.id)}
+                  data-testid={`invite-resend-${inv.id}`}
+                >
+                  {busyId === inv.id ? '…' : 'Resend'}
+                </button>{' '}
+                <button
+                  className="btn btn-sm"
+                  disabled={busyId === inv.id}
+                  onClick={() => void cancel(inv.id)}
+                  data-testid={`invite-cancel-${inv.id}`}
+                >
+                  Cancel
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }
