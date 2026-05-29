@@ -245,6 +245,20 @@ export interface ApiSoap {
     familyHistory?: { relation: string; condition: string; sources: number[] }[];
     vitals?:        { code: string; display: string; sources: number[] }[];
   };
+  /** Step 3.5 evidence layer — advisory, guideline-cited suggestions grounded
+   *  in the documented A&P. Present only when EVIDENCE_SUGGESTIONS is enabled.
+   *  ADVISORY: the doctor reviews and chooses to act; never auto-applied. */
+  evidence?: ApiEvidenceSuggestion[];
+}
+
+export interface ApiEvidenceSuggestion {
+  recommendation: string;
+  rationale: string;
+  guidelineSource: string;
+  strength: 'strong' | 'moderate' | 'weak' | 'informational';
+  category: string;
+  /** Transcript utterance indices that make this suggestion relevant. */
+  sources: number[];
 }
 
 export interface ApiTeamMember {

@@ -982,6 +982,235 @@ export async function suggestIcd10(input: {
   return parsed;
 }
 
+// ─── Evidence layer (Step 3.5) ──────────────────────────────────────────────
+//
+// OpenEvidence-style point-of-care decision support, but grounded in THIS
+// visit: the model reads the documented Assessment + Plan + problem list and
+// returns guideline-concordant suggestions, each tied to a named guideline /
+// literature source AND to the transcript utterances that make it relevant.
+// Strictly ADVISORY — the pipeline persists these into soap.evidence[] for the
+// UI to render as accept-into-plan suggestions; nothing is ever auto-applied.
+
+export type EvidenceStrength = 'strong' | 'moderate' | 'weak' | 'informational';
+
+export interface EvidenceSuggestion {
+  /** The actionable, guideline-concordant recommendation, one sentence. */
+  recommendation: string;
+  /** Why it applies to THIS patient — the clinical reasoning. */
+  rationale: string;
+  /** Named source of the recommendation (e.g. "USPSTF 2021", "ADA Standards
+   *  of Care 2025", "GOLD 2024", "ACC/AHA 2019 Cholesterol Guideline"). */
+  guidelineSource: string;
+  /** Evidence strength as the source grades it. */
+  strength: EvidenceStrength;
+  /** Short bucket for grouping in the UI: 'screening' | 'treatment' |
+   *  'monitoring' | 'workup' | 'referral' | 'counseling' | 'safety'. */
+  category: string;
+  /** Transcript utterance indices that make this suggestion relevant — reuses
+   *  the same citation system as the rest of the SOAP. Empty = ungrounded. */
+  sources: SourceIdx[];
+}
+
+export interface EvidenceOutput {
+  evidence: EvidenceSuggestion[];
+}
+
+type EvidenceInput = {
+  hpi: string;
+  assessment: string[];
+  plan: string[];
+  problems?: string[];
+  patientAge?: number | null;
+  patientSex?: string | null;
+  transcript?: { speaker: string; text: string }[];
+};
+
+const EVIDENCE_CATEGORIES = new Set([
+  'screening', 'treatment', 'monitoring', 'workup', 'referral', 'counseling', 'safety',
+]);
+const EVIDENCE_STRENGTHS = new Set<EvidenceStrength>([
+  'strong', 'moderate', 'weak', 'informational',
+]);
+
+/** Pure, offline-testable sanitizer: drop malformed entries, clamp the list,
+ *  coerce categories/strengths to the allowed sets, and de-dupe. Keeps the
+ *  persisted shape stable regardless of model drift. */
+export function sanitizeEvidence(
+  raw: EvidenceSuggestion[] | undefined,
+  maxUtteranceIndex: number,
+): EvidenceSuggestion[] {
+  const seen = new Set<string>();
+  const out: EvidenceSuggestion[] = [];
+  for (const e of raw ?? []) {
+    const recommendation = String(e?.recommendation ?? '').trim();
+    if (recommendation.length < 4) continue;
+    const key = recommendation.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const strength: EvidenceStrength = EVIDENCE_STRENGTHS.has(e?.strength)
+      ? e.strength : 'informational';
+    const category = EVIDENCE_CATEGORIES.has(String(e?.category))
+      ? String(e.category) : 'treatment';
+    // Keep only in-range, non-negative integer utterance indices.
+    const sources = Array.isArray(e?.sources)
+      ? [...new Set(e.sources)].filter(
+          (n) => Number.isInteger(n) && n >= 0 && n <= maxUtteranceIndex,
+        )
+      : [];
+
+    out.push({
+      recommendation,
+      rationale: String(e?.rationale ?? '').trim(),
+      guidelineSource: String(e?.guidelineSource ?? '').trim() || 'General clinical guidance',
+      strength,
+      category,
+      sources,
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+const EVIDENCE_SYSTEM = `You are a clinical-evidence assistant for a physician reviewing a
+draft visit note. You provide point-of-care, GUIDELINE-CONCORDANT suggestions
+to support the doctor's decision-making.
+
+CRITICAL POSTURE — you are ADVISORY, NOT diagnostic. You do NOT make decisions.
+Every item you emit is a suggestion the physician will review and choose to
+accept or ignore. Never phrase anything as a command or a diagnosis.
+
+Given the patient's documented Assessment, Plan, problem list, and the visit
+transcript, return up to 6 high-value, evidence-based suggestions that are
+clearly relevant to what was actually documented. Good suggestions include:
+  • Screening due per guideline (USPSTF, ACS, ADA) given age/sex/conditions.
+  • Guideline-concordant first-line treatment or dose for a documented
+    diagnosis (e.g. GOLD for COPD, GINA for asthma, JNC/ACC-AHA for HTN,
+    ADA for diabetes, IDSA for infections).
+  • Appropriate monitoring / labs the guideline recommends (e.g. HbA1c q3mo
+    if uncontrolled, LFTs on a statin start, INR after an interacting med).
+  • Indicated workup for the chief complaint, or a validated risk score.
+  • Counseling / safety items (smoking cessation, fall risk, SI safety plan).
+
+Each suggestion object MUST contain:
+  recommendation   — one actionable sentence.
+  rationale        — why it applies to THIS patient (cite the documented
+                     finding that triggers it).
+  guidelineSource  — the NAMED source + year (e.g. "USPSTF 2021",
+                     "ADA Standards of Care 2025", "GOLD 2024"). Use the real
+                     organization. If you are not confident a specific named
+                     guideline supports it, set this to "General clinical
+                     guidance" and strength "informational".
+  strength         — "strong" | "moderate" | "weak" | "informational".
+  category         — one of: screening, treatment, monitoring, workup,
+                     referral, counseling, safety.
+  sources          — array of 0-based transcript utterance indices that make
+                     this relevant. ALWAYS try to anchor to the transcript.
+
+HARD RULES:
+ • Only suggest things RELEVANT to the documented note. Do NOT generate a
+   generic health-maintenance checklist unrelated to the visit.
+ • NEVER invent a guideline name or recommendation strength you are unsure of.
+   When unsure, use "General clinical guidance" + "informational".
+ • Do NOT contradict or override the doctor's plan — supplement it.
+ • Do NOT restate what the doctor already did. If the plan already orders the
+   thing, don't re-suggest it.
+ • Return at most 6 suggestions. Fewer is fine. Empty array is valid if the
+   note is too thin to add evidence-based value.
+
+Return ONLY the JSON object: { "evidence": [ ... ] }. No commentary, no markdown.`;
+
+const evidenceSchema = {
+  type: Type.OBJECT,
+  required: ['evidence'],
+  properties: {
+    evidence: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ['recommendation', 'rationale', 'guidelineSource', 'strength', 'category', 'sources'],
+        properties: {
+          recommendation:  { type: Type.STRING },
+          rationale:       { type: Type.STRING },
+          guidelineSource: { type: Type.STRING },
+          strength:        { type: Type.STRING, enum: ['strong', 'moderate', 'weak', 'informational'] },
+          category:        { type: Type.STRING, enum: ['screening', 'treatment', 'monitoring', 'workup', 'referral', 'counseling', 'safety'] },
+          sources:         sourcesSchema,
+        },
+      },
+    },
+  },
+};
+
+export async function suggestEvidence(input: EvidenceInput): Promise<EvidenceOutput> {
+  const c = getClient();
+
+  const transcriptBlock = input.transcript?.length
+    ? '\n\n## Transcript (anchor your sources[] to these 0-based indices)\n' +
+      input.transcript.map((u, i) => `[${i}] ${u.speaker}: ${u.text}`).join('\n')
+    : '';
+
+  const userText = [
+    `Patient: ${input.patientAge ?? '?'}${input.patientSex ?? '?'}`,
+    input.problems?.length ? `Known problems: ${input.problems.join(', ')}` : 'Known problems: (none on file)',
+    '',
+    '## HPI',
+    input.hpi || '(none documented)',
+    '',
+    '## Assessment',
+    input.assessment.map((a, i) => `${i + 1}. ${a}`).join('\n') || '(none documented)',
+    '',
+    '## Plan',
+    input.plan.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none documented)',
+    transcriptBlock,
+    '',
+    'Return the JSON now.',
+  ].join('\n');
+
+  // -1 when there is no transcript, so sanitizeEvidence's `n <= maxIdx` range
+  // check drops ALL source indices (a model can't legitimately cite a
+  // non-existent utterance). Don't clamp to 0 — that would let a spurious
+  // [0] citation through and the UI would jump to a non-existent utterance.
+  const maxIdx = (input.transcript?.length ?? 0) - 1;
+
+  let parsed: EvidenceOutput | null = null;
+  let lastText = '';
+  let lastErr: Error | null = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const res = await c.models.generateContent({
+      model: env.GEMINI_FLASH_MODEL,
+      contents: [{ role: 'user', parts: [{ text: userText }] }],
+      config: {
+        systemInstruction: attempt === 1
+          ? EVIDENCE_SYSTEM
+          : `${EVIDENCE_SYSTEM}\n\nRetry instruction: the previous response was invalid JSON. Return compact valid JSON only.`,
+        responseMimeType: 'application/json',
+        responseSchema: evidenceSchema,
+        // Slightly above coding's 0 — guideline synthesis benefits from a hair
+        // of breadth, but we still want stable, non-creative output.
+        temperature: 0.2,
+        maxOutputTokens: 4096,
+      },
+    });
+    const text = res.text;
+    if (!text) throw new Error('Gemini Flash returned no text for evidence');
+    lastText = text;
+    try {
+      parsed = JSON.parse(text) as EvidenceOutput;
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err as Error;
+      log.warn('gemini evidence JSON parse failed', { attempt, err: lastErr.message, sample: text.slice(0, 240) });
+    }
+  }
+  if (lastErr || !parsed) {
+    log.error('gemini evidence JSON parse failed after retry', { sample: lastText.slice(0, 240) });
+    throw new Error('Gemini Flash returned invalid JSON for evidence');
+  }
+  return { evidence: sanitizeEvidence(parsed.evidence, maxIdx) };
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 
 export async function extractClinical(transcript: TranscriptUtterance[], ctx: PatientContext = {}): Promise<ClinicalExtract> {
