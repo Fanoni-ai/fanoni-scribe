@@ -93,7 +93,9 @@ const Env = z.object({
   // documented Assessment + Plan + problem list and emits guideline-concordant,
   // literature-cited suggestions. ADVISORY ONLY — never auto-applied to the
   // note (preserves the non-diagnostic / not-a-medical-device posture). Off by
-  // default: it adds ~1-2 s + one Flash call per visit. Fails soft.
+  // default: one Flash call per visit (~7-13 s measured against AI Studio Flash
+  // in dev), fired concurrently with the coding step so the net critical-path
+  // add is smaller. Fails soft.
   EVIDENCE_SUGGESTIONS: z.string().optional().transform((v) => v === 'true' || v === '1'),
 
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is

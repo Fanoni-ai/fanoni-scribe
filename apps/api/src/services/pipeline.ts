@@ -220,8 +220,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // guideline-concordant suggestions grounded in the documented A&P + the
     // transcript. It depends only on `extract` (ready now), NOT on the ICD-10
     // result, so we kick it off here to run CONCURRENTLY with step 3 + the
-    // Comprehend augment rather than serializing its ~1-2s onto the critical
-    // path. The IIFE never rejects (catches internally, resolves []), so it's
+    // Comprehend augment rather than serializing its latency (~7-13 s measured
+    // against AI Studio Flash in dev) onto the critical path. The IIFE never
+    // rejects (catches internally, resolves []), so it's
     // safe to leave in flight while step 3 runs and await after.
     const evidencePromise: Promise<EvidenceSuggestion[]> = env.EVIDENCE_SUGGESTIONS
       ? (async () => {
