@@ -89,6 +89,13 @@ const Env = z.object({
    *   DIRECTION or QUALITY attributes — see preferAttributeMatchedCode. */
   ICD10_AUGMENT_AWS_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.45),
 
+  // Evidence layer (Step 3.5) — when on, a Gemini Flash call reads the
+  // documented Assessment + Plan + problem list and emits guideline-concordant,
+  // literature-cited suggestions. ADVISORY ONLY — never auto-applied to the
+  // note (preserves the non-diagnostic / not-a-medical-device posture). Off by
+  // default: it adds ~1-2 s + one Flash call per visit. Fails soft.
+  EVIDENCE_SUGGESTIONS: z.string().optional().transform((v) => v === 'true' || v === '1'),
+
   // GCP Healthcare API FHIR Store (BAA-eligible). When FHIR_BACKEND is
   // 'fhir-store' or 'both', the pipeline writes resources to:
   //   projects/{GOOGLE_CLOUD_PROJECT}/locations/{GOOGLE_CLOUD_LOCATION}

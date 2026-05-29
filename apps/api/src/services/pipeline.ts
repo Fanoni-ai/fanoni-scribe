@@ -29,8 +29,10 @@ import {
   transcribe,
   extractClinical as extractClinicalGemini,
   suggestIcd10 as suggestIcd10Gemini,
+  suggestEvidence,
   NotConfiguredError as GeminiNotConfigured,
   type Icd10ReasoningOutput,
+  type EvidenceSuggestion,
   type Participant,
   type SpeakerRole,
 } from './gemini.js';
@@ -214,6 +216,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Populated by the Comprehend RxNorm branch below when ICD10_AUGMENT_AWS
     // is on. Empty array (not undefined) keeps the SOAP shape stable.
     let medicationInteractions: DrugInteractionAlert[] = [];
+    // Step 3.5 evidence suggestions (EVIDENCE_SUGGESTIONS flag). Empty when the
+    // flag is off or the call fails — keeps the SOAP shape stable.
+    let evidence: EvidenceSuggestion[] = [];
     try {
       const t3 = Date.now();
       const args = {
@@ -357,6 +362,34 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       }
     }
 
+    // Step 3.5 — evidence suggestions (best-effort, flag-gated). Advisory
+    // guideline-concordant suggestions grounded in the documented A&P + the
+    // transcript. Never blocks the pipeline; an empty array on any failure.
+    if (env.EVIDENCE_SUGGESTIONS) {
+      try {
+        const t35 = Date.now();
+        const out = await suggestEvidence({
+          hpi: extract.hpi,
+          assessment: extract.assessmentPlan.assessment,
+          plan: extract.assessmentPlan.plan,
+          problems: v.patient_problems ?? [],
+          patientAge: age,
+          patientSex: v.patient_sex,
+          transcript: transcript.map((u) => ({ speaker: String(u.speaker), text: u.text })),
+        });
+        evidence = out.evidence;
+        log.info('pipeline: step 3.5 evidence ok', {
+          visitId: ctx.visitId, ms: Date.now() - t35, suggestions: evidence.length,
+        });
+      } catch (err) {
+        if (err instanceof GeminiNotConfigured) {
+          log.warn('pipeline: step 3.5 evidence skipped — Gemini unconfigured', { visitId: ctx.visitId });
+        } else {
+          log.error('pipeline: step 3.5 evidence failed — continuing', { visitId: ctx.visitId, err: (err as Error).message });
+        }
+      }
+    }
+
     // Step 4 — persist (writeClinicalResources wraps in its own withTenant)
     const counts = await writeClinicalResources(
       {
@@ -403,6 +436,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       // renders these as amber/red chips above the audio scrubber alongside
       // the existing red-flag/allergy safety alerts.
       medicationInteractions,
+      // Step 3.5 evidence suggestions — advisory, guideline-cited, anchored to
+      // transcript utterances. Empty array when EVIDENCE_SUGGESTIONS is off.
+      evidence,
       // Self-contained citation manifest for the UI — full structured items
       // with their source utterance indices included.
       citations: {

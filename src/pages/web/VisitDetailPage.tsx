@@ -936,6 +936,41 @@ function TranscriptAndSoap({ visit }: { visit: ApiVisit }) {
             )}
           </SoapSection>
 
+          {(soap.evidence?.length ?? 0) > 0 && (
+            <SoapSection title="Evidence & guidelines">
+              <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 10, lineHeight: 1.5 }}>
+                Advisory, guideline-concordant suggestions grounded in this visit. Not a
+                diagnosis — review and add to the plan at your discretion.
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {soap.evidence!.map((e, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      padding: '10px 12px', borderRadius: 10,
+                      border: '1px solid var(--border)', background: 'var(--surface-2)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <StrengthChip strength={e.strength} />
+                      <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--fg-4)' }}>
+                        {e.category}
+                      </span>
+                      <CitationBadge sources={e.sources} onJump={jumpToUtterance} />
+                    </div>
+                    <div style={{ fontWeight: 600, marginTop: 6 }}>{e.recommendation}</div>
+                    {e.rationale && (
+                      <div style={{ fontSize: 13, color: 'var(--fg-2)', marginTop: 4, lineHeight: 1.5 }}>{e.rationale}</div>
+                    )}
+                    <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 6 }}>
+                      Source: {e.guidelineSource}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SoapSection>
+          )}
+
           <div style={{
             marginTop: 24, padding: 14,
             background: 'var(--surface-2)', borderRadius: 10,
@@ -970,6 +1005,23 @@ function SoapSection({ title, children }: { title: string; children: React.React
       <h5>{title}</h5>
       <div>{children}</div>
     </div>
+  );
+}
+
+function StrengthChip({ strength }: { strength: 'strong' | 'moderate' | 'weak' | 'informational' }) {
+  const palette: Record<string, { bg: string; fg: string }> = {
+    strong:        { bg: 'rgba(16, 185, 129, 0.15)', fg: '#047857' },
+    moderate:      { bg: 'rgba(59, 130, 246, 0.15)', fg: '#1d4ed8' },
+    weak:          { bg: 'rgba(255, 153, 0, 0.15)',  fg: '#b45309' },
+    informational: { bg: 'var(--surface)',           fg: 'var(--fg-3)' },
+  };
+  const c = palette[strength] ?? palette.informational;
+  return (
+    <span style={{
+      padding: '1px 7px', borderRadius: 8, fontSize: 9, fontWeight: 700,
+      textTransform: 'uppercase', letterSpacing: '0.04em',
+      background: c.bg, color: c.fg,
+    }}>{strength}</span>
   );
 }
 
