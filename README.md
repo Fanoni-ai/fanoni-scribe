@@ -7,6 +7,31 @@
 
 ---
 
+## Deployment & verification status
+
+_Last updated: 2026-05-31._
+
+**How prod ships:** every merge to `main` auto-runs [`deploy.yml`](.github/workflows/deploy.yml) — path-gated build of the changed Cloud Run services (`api`, `scribe`), migrations only if `apps/api/src/db/migrations/**` changed, then a post-deploy smoke test. There is no manual prod step.
+
+| Change | Merged to `main` | Production |
+|---|---|---|
+| Core platform (pipeline, coding, safety, FHIR, multi-tenant, SSO) | ✅ | ✅ live at https://scribe.fanoni.ai |
+| Drug-interaction matrix (#30) | ✅ | ✅ |
+| **Team-invite UI** (#31) | ✅ `5669be0` | ⏳ auto-deploys on that merge — confirm the **Deploy** run in the Actions tab |
+| **Step 3.5 evidence layer** (#31) | ✅ `5669be0` | ⏳ deployed **dormant** — code is live but `EVIDENCE_SUGGESTIONS` defaults off; set `EVIDENCE_SUGGESTIONS=true` on the `api` + `worker` services to activate |
+| Docs (testing guide, UI inventory, this status) (#32) | 🟡 in review | n/a (docs-only, no redeploy) |
+
+**Verification done (this branch / pre-merge):**
+- ✅ Unit — 90 API + 4 frontend (Vitest), all green
+- ✅ E2E smoke — Playwright, green in CI on the merge commit **and** locally against a full stack
+- ✅ Manual UI — team-invite flow and the evidence card driven in a real browser
+- ✅ Live model — `e2e:evidence` exercised `suggestEvidence()` against live Gemini Flash (guideline-anchored output + restraint on thin notes)
+- ⚠️ **Not yet verified against the live prod URL from this workspace** (network policy blocks the prod host). Confirm the green Deploy run / hit `/api/health` from a network that can reach `scribe.fanoni.ai`.
+
+See [`docs/TESTING.md`](docs/TESTING.md) for the full test-case inventory and [`docs/UI_COMPONENT_INVENTORY.md`](docs/UI_COMPONENT_INVENTORY.md) for the design surface.
+
+---
+
 ## What's shipped
 
 ### Pipeline
