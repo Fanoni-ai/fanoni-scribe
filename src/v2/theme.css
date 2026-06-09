@@ -1,0 +1,174 @@
+/* ============================================================
+   Fanoni — Orange theme (V2 design pack `theme.css`, scoped)
+   Verbatim from the design handoff bundle, with every selector
+   scoped under `.fanoni-v2` so the prototype UI and the existing
+   app styles (.btn/.card/.badge/.field…) can coexist in one
+   document. Values are unchanged.
+   ============================================================ */
+
+.fanoni-v2 {
+  /* --- Brand orange scale (terracotta family) --- */
+  --o-50:  #fdf4ec;
+  --o-100: #f9e6d4;
+  --o-150: #f4d6ba;
+  --o-200: #edbf95;
+  --o-300: #e2a06a;
+  --o-400: #d57f3f;
+  --o-500: #c2641c;  /* primary */
+  --o-600: #a85316;
+  --o-700: #8a4214;
+  --o-800: #6b3413;
+  --o-900: #4a2511;
+  --o-950: #311807;
+
+  /* convenience aliases */
+  --brand:        var(--o-500);
+  --brand-strong: var(--o-600);
+  --brand-deep:   var(--o-800);
+  --brand-tint:   var(--o-50);
+  --brand-tint-2: var(--o-100);
+
+  /* --- Warm neutrals --- */
+  --bg:        #faf7f3;
+  --bg-2:      #f4efe8;
+  --surface:   #ffffff;
+  --surface-2: #fbf8f4;
+  --line:      #ece4d9;
+  --line-2:    #e1d6c8;
+
+  --ink:       #2a2018;   /* primary text, warm near-black */
+  --ink-2:     #5b5043;   /* secondary */
+  --muted:     #8c8073;   /* tertiary / labels */
+  --faint:     #b3a899;
+
+  /* status (kept minimal, orange-leaning) */
+  --ok:        var(--o-600);
+  --warn:      #c2641c;
+  --warn-bg:   #fbeede;
+  --danger:    #b4451f;
+  --danger-bg: #fbe8e0;
+
+  /* shape */
+  --r-sm: 8px;
+  --r:    12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  /* shadow (warm-tinted) */
+  --sh-sm: 0 1px 2px rgba(74,37,17,.06), 0 1px 1px rgba(74,37,17,.04);
+  --sh:    0 4px 16px rgba(74,37,17,.07), 0 1px 3px rgba(74,37,17,.05);
+  --sh-lg: 0 18px 48px rgba(74,37,17,.13), 0 4px 12px rgba(74,37,17,.07);
+
+  /* type */
+  --serif: "Spectral", Georgia, "Times New Roman", serif;
+  --sans:  "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono:  "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --hero-grad: linear-gradient(135deg, var(--o-600) 0%, var(--o-700) 48%, var(--o-800) 100%);
+}
+
+[data-theme="dark"] .fanoni-v2 {
+  --bg:        #181310;
+  --bg-2:      #221b15;
+  --surface:   #221a14;
+  --surface-2: #2b211a;
+  --line:      #352a21;
+  --line-2:    #43352a;
+  --ink:       #f4ece3;
+  --ink-2:     #c8bbac;
+  --muted:     #9a8b7a;
+  --faint:     #6e6254;
+  --warn-bg:   #2e2113;
+  --danger-bg: #2e1712;
+  --sh-sm: 0 1px 2px rgba(0,0,0,.4);
+  --sh:    0 4px 16px rgba(0,0,0,.45);
+  --sh-lg: 0 18px 48px rgba(0,0,0,.55);
+}
+
+.fanoni-v2 *, .fanoni-v2 *::before, .fanoni-v2 *::after { box-sizing: border-box; }
+
+.fanoni-v2 {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-size: 15px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+.fanoni-v2 h1, .fanoni-v2 h2, .fanoni-v2 h3, .fanoni-v2 h4 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+.fanoni-v2 p { margin: 0; }
+.fanoni-v2 button { font-family: inherit; cursor: pointer; }
+.fanoni-v2 a { color: inherit; text-decoration: none; }
+.fanoni-v2 input, .fanoni-v2 textarea, .fanoni-v2 select { font-family: inherit; }
+
+.fanoni-v2 .serif { font-family: var(--serif); }
+.fanoni-v2 .mono  { font-family: var(--mono); }
+
+.fanoni-v2 ::selection { background: var(--o-200); color: var(--o-900); }
+
+/* scrollbars */
+.fanoni-v2 *::-webkit-scrollbar { width: 10px; height: 10px; }
+.fanoni-v2 *::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
+.fanoni-v2 *::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
+
+/* --- Reusable bits --- */
+.fanoni-v2 .btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid transparent; border-radius: var(--r);
+  font-weight: 600; font-size: 14px; line-height: 1;
+  padding: 11px 16px; transition: all .16s ease; white-space: nowrap;
+  height: auto;
+}
+.fanoni-v2 .btn-primary { background: var(--brand); color: #fff; box-shadow: var(--sh-sm); border-color: transparent; }
+.fanoni-v2 .btn-primary:hover { background: var(--brand-strong); transform: translateY(-1px); box-shadow: var(--sh); }
+.fanoni-v2 .btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
+.fanoni-v2 .btn-ghost:hover { background: var(--surface-2); border-color: var(--faint); }
+.fanoni-v2 .btn-quiet { background: transparent; color: var(--ink-2); border-color: transparent; }
+.fanoni-v2 .btn-quiet:hover { background: var(--bg-2); color: var(--ink); }
+
+.fanoni-v2 .badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600; padding: 4px 10px;
+  border-radius: var(--r-pill); line-height: 1;
+  height: auto; border: none;
+}
+.fanoni-v2 .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+.fanoni-v2 .card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-lg); box-shadow: var(--sh-sm);
+  padding: 0;
+}
+
+.fanoni-v2 .label-eyebrow {
+  font-size: 11px; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+.fanoni-v2 .field {
+  width: 100%; padding: 13px 15px; font-size: 15px;
+  border: 1px solid var(--line-2); border-radius: var(--r);
+  background: var(--surface); color: var(--ink); outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.fanoni-v2 .field::placeholder { color: var(--faint); }
+.fanoni-v2 .field:focus { border-color: var(--o-400); box-shadow: 0 0 0 3px var(--o-100); }
+
+/* fade/slide entrance — content is ALWAYS visible; motion is enhancement only. */
+@keyframes fadeUp { from { transform: translateY(9px); } to { transform: none; } }
+.fanoni-v2 .fade-up, .fanoni-v2 .fade-in { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .fanoni-v2 .fade-up { animation: fadeUp .5s cubic-bezier(.2,.7,.3,1) both; }
+}
+
+@keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+.fanoni-v2 .dot-pulse { animation: pulse 1.3s ease-in-out infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fanoni-v2 *, .fanoni-v2 *::before, .fanoni-v2 *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
