@@ -2,8 +2,10 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { ThemeToggle } from './components/ThemeToggle';
 import { WebShell } from './components/WebShell';
 import { RequireAuth } from './components/RequireAuth';
+import { AuthSplit } from './components/AuthSplit';
 
 import { SplashPage } from './pages/mobile/SplashPage';
+import { LandingPage } from './pages/web/LandingPage';
 import { LoginPage } from './pages/mobile/LoginPage';
 import { SignupPage } from './pages/web/SignupPage';
 import { LegalPage } from './pages/web/LegalPage';
@@ -63,12 +65,12 @@ export function App() {
       <ThemeToggle />
       <Routes>
         {/* Public */}
-        <Route path="/" element={<SplashPage />} />
+        <Route path="/" element={<HomeGate />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password"  element={<ResetPasswordPage />} />
-        <Route path="/accept-invite"   element={<AcceptInvitePage />} />
+        <Route path="/forgot-password" element={<AuthSplit><ForgotPasswordPage /></AuthSplit>} />
+        <Route path="/reset-password"  element={<AuthSplit><ResetPasswordPage /></AuthSplit>} />
+        <Route path="/accept-invite"   element={<AuthSplit><AcceptInvitePage /></AuthSplit>} />
         <Route path="/baa"     element={<LegalPage doc="baa" />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
 
@@ -124,4 +126,14 @@ function LegacyVisit({ kind }: { kind: 'consent' | 'record' | 'review' }) {
   const { id } = useParams<{ id: string }>();
   if (!id) return <Navigate to="/web/visits" replace />;
   return <Navigate to={`/web/visits/${id}/${kind}`} replace />;
+}
+
+/* `/` — V2 marketing landing on desktop; the PWA splash (install prompt,
+ * mobile-first hero) on narrow viewports. Width check happens once at
+ * render; a resize across the boundary just needs a reload, which is the
+ * same trade-off the rest of the responsive shell makes. */
+function HomeGate() {
+  const isDesktop = typeof window !== 'undefined'
+    && window.matchMedia('(min-width: 768px)').matches;
+  return isDesktop ? <LandingPage /> : <SplashPage />;
 }

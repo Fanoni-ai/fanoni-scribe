@@ -19,6 +19,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { auth, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { isGoogleConfigured, preloadGoogleSignIn, signInWithGoogle } from '../../lib/google-oauth';
+import { AuthSplit } from '../../components/AuthSplit';
 
 export function SignupPage() {
   const navigate = useNavigate();
@@ -124,6 +125,7 @@ export function SignupPage() {
   }
 
   return (
+    <AuthSplit>
     <div className="auth-shell">
       <div className="auth-card">
         <div className="auth-brand">
@@ -270,5 +272,6 @@ export function SignupPage() {
         </form>
       </div>
     </div>
+    </AuthSplit>
   );
 }
