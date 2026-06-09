@@ -5,6 +5,7 @@ import { App } from './App';
 import { AuthProvider } from './lib/auth-context';
 import { applyTheme, getInitialTheme } from './lib/theme';
 
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/mobile.css';
 import './styles/web.css';

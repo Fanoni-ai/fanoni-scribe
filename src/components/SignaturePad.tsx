@@ -147,7 +147,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
     ctx.clearRect(0, 0, c.width, c.height);
     // The CSS color var() doesn't work in canvas — pick a sensible black.
     const isDark = document.documentElement.dataset.theme === 'dark';
-    ctx.strokeStyle = isDark ? '#ECEFF4' : '#0B1220';
+    ctx.strokeStyle = isDark ? '#f4ece3' : '#2a2018';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2;

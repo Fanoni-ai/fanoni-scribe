@@ -83,12 +83,12 @@
   font-family: var(--font-serif);
   font-style: italic;
   font-weight: 400;
-  color: #B8BFCF;
+  color: var(--o-200);
 }
 
 .splash__tag {
   margin-top: var(--s-1);
-  color: #818A9E;
+  color: var(--o-300);
   font-size: var(--t-small);
 }
 
