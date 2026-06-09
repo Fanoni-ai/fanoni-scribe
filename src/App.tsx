@@ -1,8 +1,11 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { ThemeToggle } from './components/ThemeToggle';
 import { WebShell } from './components/WebShell';
 import { RequireAuth } from './components/RequireAuth';
 import { AuthSplit } from './components/AuthSplit';
+
+const V2AppLazy = lazy(() => import('./v2/V2App'));
 
 import { SplashPage } from './pages/mobile/SplashPage';
 import { LandingPage } from './pages/web/LandingPage';
@@ -73,6 +76,15 @@ export function App() {
         <Route path="/accept-invite"   element={<AuthSplit><AcceptInvitePage /></AuthSplit>} />
         <Route path="/baa"     element={<LegalPage doc="baa" />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
+
+        {/* V2 design — the design pack's screens verbatim, running natively
+          * (mock data; API wiring lands per-screen). Lazy so the main bundle
+          * doesn't carry the prototype modules. */}
+        <Route path="/v2" element={
+          <Suspense fallback={null}>
+            <V2AppLazy />
+          </Suspense>
+        } />
 
         {/* Web portal — single responsive shell that adapts at <1024px. */}
         <Route path="/web" element={<RequireAuth><WebShell /></RequireAuth>}>

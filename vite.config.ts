@@ -15,8 +15,8 @@ export default defineConfig({
         name: 'Fanoni Scribe',
         short_name: 'Scribe',
         description: 'Ambient AI scribe — record a visit, sign a SOAP note.',
-        theme_color: '#0B1220',
-        background_color: '#0B1220',
+        theme_color: '#181310',
+        background_color: '#faf7f3',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -28,7 +28,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        navigateFallbackDenylist: [/^\/api/],
+        // /design/ is the V2 prototype served verbatim as a static page —
+        // the SPA's navigation fallback must not swallow it, and its ~2MB
+        // single-file bundle stays out of the precache.
+        globIgnores: ['design/**'],
+        navigateFallbackDenylist: [/^\/api/, /^\/design/],
         // Tell the new SW to take over immediately, drop old caches.
         cleanupOutdatedCaches: true,
         skipWaiting: true,
