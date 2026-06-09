@@ -50,10 +50,10 @@ export function TeamPage() {
       />
       <div className="page">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-          <Mini label="Members"         value={counts.total} />
-          <Mini label="Pending invites" value={counts.pending} />
-          <Mini label="Roles in use"    value={counts.roles} />
-          <Mini label="Seats"           value={`${counts.total} / 25`} />
+          <Mini icon={<Icon.Team style={{ width: 19, height: 19 }} />}   label="Members"         value={counts.total} />
+          <Mini icon={<Icon.Bell style={{ width: 19, height: 19 }} />}   label="Pending invites" value={counts.pending} />
+          <Mini icon={<Icon.Shield style={{ width: 19, height: 19 }} />} label="Roles in use"    value={counts.roles} />
+          <Mini icon={<Icon.User style={{ width: 19, height: 19 }} />}   label="Seat capacity"   value={`${counts.total} / 25`} />
         </div>
 
         <div className="wcard">
@@ -200,11 +200,12 @@ function PendingInvites({
   );
 }
 
-function Mini({ label, value }: { label: string; value: string | number }) {
+function Mini({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | number }) {
   return (
-    <div className="stat-card">
+    <div className="stat-card" style={{ alignItems: 'center', textAlign: 'center', gap: 4 }}>
+      <div className="stat-ico" style={{ marginBottom: 6 }}>{icon}</div>
+      <div className="stat-value" style={{ fontSize: 26 }}>{value}</div>
       <div className="stat-label">{label}</div>
-      <div className="stat-value" style={{ fontSize: 24 }}>{value}</div>
     </div>
   );
 }

@@ -59,23 +59,32 @@ function Body({ visits }: { visits: ApiVisit[] }) {
   return (
     <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
-        <Mini label="Total visits"           value={totalVisits} sub="all-time" />
-        <Mini label="Avg recording length"   value={fmtDuration(avgRecording)} sub={totalVisits > 0 ? `${totalVisits} visits` : '—'} />
-        <Mini label="Signed"                 value={signed.length} sub={`${Math.round((signed.length / Math.max(1, totalVisits)) * 100)}% of total`} />
-        <Mini label="Same-day sign rate"     value={`${sameDayRate}%`} sub={`${sameDay.length} of ${signed.length}`} />
+        <Mini icon={<Icon.Doc style={{ width: 19, height: 19 }} />}   label="Total visits"         value={totalVisits} sub="all-time" />
+        <Mini icon={<Icon.Wave style={{ width: 19, height: 19 }} />}  label="Avg recording"        value={fmtDuration(avgRecording)} sub={totalVisits > 0 ? `${totalVisits} visits` : '—'} />
+        <Mini icon={<Icon.Check style={{ width: 19, height: 19 }} />} label="Signed rate"          value={`${Math.round((signed.length / Math.max(1, totalVisits)) * 100)}%`} sub={`${signed.length} signed`} />
+        <Mini icon={<Icon.Trend style={{ width: 19, height: 19 }} />} label="Same-day sign"        value={`${sameDayRate}%`} sub={`${sameDay.length} of ${signed.length}`} />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 24 }}>
         <div className="wcard">
           <div className="wcard-head"><h3>Top ICD-10 codes</h3></div>
           <div className="wcard-body" style={{ paddingTop: 4 }}>
-            {topIcd.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>No ICD-10 codes yet.</div> : topIcd.map(([code, e], i) => (
-              <div key={code} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: i ? '1px solid var(--hairline)' : 'none' }}>
-                <code style={{ fontFamily: 'var(--font-mono)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 500 }}>{code}</code>
-                <span style={{ flex: 1, fontSize: 13, color: 'var(--fg-2)' }}>{e.display}</span>
-                <span className="t-mono" style={{ fontSize: 12, color: 'var(--fg-3)' }}>{e.count}</span>
-              </div>
-            ))}
+            {topIcd.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>No ICD-10 codes yet.</div> : topIcd.map(([code, e], i) => {
+              const maxIcd = topIcd[0][1].count;
+              return (
+                <div key={code} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border)' : 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--fg-3)', width: 14 }}>{i + 1}</span>
+                    <code style={{ fontFamily: 'var(--font-mono)', background: 'var(--brand-tint)', border: '1px solid var(--brand-tint-2)', color: 'var(--blue-700)', padding: '3px 8px', borderRadius: 7, fontSize: 12, fontWeight: 600 }}>{code}</code>
+                    <span style={{ flex: 1, fontSize: 14, color: 'var(--fg-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.display}</span>
+                    <span style={{ fontWeight: 700, fontSize: 15 }}>{e.count}</span>
+                  </div>
+                  <div style={{ height: 8, borderRadius: 999, background: 'var(--surface-2)', overflow: 'hidden', marginLeft: 26 }}>
+                    <div style={{ width: `${Math.round((e.count / maxIcd) * 100)}%`, height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, var(--o-400), var(--o-600))' }} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -90,8 +99,8 @@ function Body({ visits }: { visits: ApiVisit[] }) {
                     <span style={{ fontSize: 13, fontWeight: 500 }}>{name}</span>
                     <span className="t-mono" style={{ fontSize: 11, color: 'var(--fg-3)' }}>{n} visit{n === 1 ? '' : 's'} · {pct}%</span>
                   </div>
-                  <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-2)', overflow: 'hidden' }}>
-                    <div style={{ width: pct + '%', height: '100%', background: 'var(--blue-500)', borderRadius: 3 }} />
+                  <div style={{ height: 8, borderRadius: 999, background: 'var(--surface-2)', overflow: 'hidden' }}>
+                    <div style={{ width: pct + '%', height: '100%', background: 'linear-gradient(90deg, var(--o-300), var(--o-500))', borderRadius: 999 }} />
                   </div>
                 </div>
               );
@@ -103,11 +112,12 @@ function Body({ visits }: { visits: ApiVisit[] }) {
   );
 }
 
-function Mini({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
+function Mini({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: string | number; sub?: string }) {
   return (
-    <div className="stat-card">
+    <div className="stat-card" style={{ alignItems: 'center', textAlign: 'center', gap: 4 }}>
+      <div className="stat-ico" style={{ marginBottom: 6 }}>{icon}</div>
+      <div className="stat-value" style={{ fontSize: 26 }}>{value}</div>
       <div className="stat-label">{label}</div>
-      <div className="stat-value">{value}</div>
       {sub && <div className="stat-trend">{sub}</div>}
     </div>
   );

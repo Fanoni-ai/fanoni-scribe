@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
 import { auth, ApiError } from '../../lib/api';
 import { isGoogleConfigured, preloadGoogleSignIn, signInWithGoogle } from '../../lib/google-oauth';
+import { AuthSplit } from '../../components/AuthSplit';
 
 /* Everyone goes to /web — the responsive shell adapts to viewport width. */
 function destAfterLogin(): string {
@@ -71,6 +72,7 @@ export function LoginPage() {
   }
 
   return (
+    <AuthSplit>
     <div className="mobile-shell">
       <div className="login">
         <div className="login__hero">
@@ -170,5 +172,6 @@ export function LoginPage() {
         </form>
       </div>
     </div>
+    </AuthSplit>
   );
 }
