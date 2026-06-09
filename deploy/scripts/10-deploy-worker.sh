@@ -31,11 +31,13 @@ gcloud run deploy "$SVC_WORKER" \
   --no-cpu-throttling \
   --command="sh" \
   --args="-c,export DATABASE_URL=\"postgres://${SQL_USER}:\$POSTGRES_PASSWORD@${PRIVATE_IP}:5432/${SQL_DB}\" && node dist/worker.js" \
-  --set-env-vars="^@^NODE_ENV=production@GOOGLE_CLOUD_PROJECT=$PROJECT_ID@GOOGLE_CLOUD_LOCATION=$REGION@GOOGLE_GENAI_VERTEX=true@GCS_BUCKET=$GCS_BUCKET@STORAGE_DRIVER=gcs@GCP_FHIR_DATASET=$FHIR_DATASET@GCP_FHIR_STORE=$FHIR_STORE@FHIR_BACKEND=both@REDIS_URL=redis://${REDIS_HOST}:${REDIS_PORT}@WORKER_CONCURRENCY=2@FRONTEND_ORIGIN=*@ICD10_PROVIDER=gemini@GEMINI_PRO_MODEL=gemini-2.5-pro@GEMINI_FLASH_MODEL=gemini-2.5-flash" \
+  --set-env-vars="^@^NODE_ENV=production@GOOGLE_CLOUD_PROJECT=$PROJECT_ID@GOOGLE_CLOUD_LOCATION=$REGION@GOOGLE_GENAI_VERTEX=true@GCS_BUCKET=$GCS_BUCKET@STORAGE_DRIVER=gcs@GCP_FHIR_DATASET=$FHIR_DATASET@GCP_FHIR_STORE=$FHIR_STORE@FHIR_BACKEND=both@REDIS_URL=redis://${REDIS_HOST}:${REDIS_PORT}@WORKER_CONCURRENCY=2@FRONTEND_ORIGIN=*@ICD10_PROVIDER=gemini@GEMINI_PRO_MODEL=gemini-2.5-pro@GEMINI_FLASH_MODEL=gemini-2.5-flash@AWS_REGION=us-east-2@ICD10_AUGMENT_AWS=true" \
   --set-secrets="\
 POSTGRES_PASSWORD=${APP_NAME}-db-password:latest,\
 JWT_ACCESS_SECRET=${APP_NAME}-jwt-access:latest,\
-JWT_REFRESH_SECRET=${APP_NAME}-jwt-refresh:latest" \
+JWT_REFRESH_SECRET=${APP_NAME}-jwt-refresh:latest,\
+AWS_ACCESS_KEY_ID=ses-aws-access-key-id:latest,\
+AWS_SECRET_ACCESS_KEY=ses-aws-secret-access-key:latest" \
   --labels="app=$APP_NAME,role=worker" \
   --quiet
 
