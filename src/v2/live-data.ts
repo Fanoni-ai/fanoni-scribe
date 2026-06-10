@@ -12,11 +12,30 @@ import {
   team as teamApi,
   tenant as tenantApi,
   visits as visitsApi,
+  ApiError,
   type ApiAuditEvent,
   type ApiPatient,
   type ApiUser,
   type ApiVisit,
 } from '../lib/api';
+
+/* Action bridge for the proto screens (W2): real sign / retry / refresh.
+ * Installed once at module load; V2App sets window.fanoniReload. */
+(window as unknown as { fanoniVisits: unknown }).fanoniVisits = {
+  sign: async (id: string) => {
+    try {
+      return await visitsApi.sign(id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        throw new Error(err.message || 'Signing blocked by a critical safety alert.');
+      }
+      throw err;
+    }
+  },
+  amend: (id: string, body: Parameters<typeof visitsApi.amend>[1]) => visitsApi.amend(id, body),
+  transcribe: (id: string) => visitsApi.transcribe(id),
+  audioUrl: (id: string) => visitsApi.audioUrl(id),
+};
 
 /* ---------- formatting helpers (match the mock data's shapes) ---------- */
 

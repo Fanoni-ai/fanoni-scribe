@@ -85,9 +85,11 @@ export default function V2App() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    void loadLiveData(user).then(() => { if (!cancelled) setDataTick((t) => t + 1); })
+    const reload = () => loadLiveData(user).then(() => { if (!cancelled) setDataTick((t) => t + 1); })
       .catch(() => { /* screens fall back to the pack's sample data */ });
-    return () => { cancelled = true; };
+    w.fanoniReload = reload;          // proto screens call this after sign/retry
+    void reload();
+    return () => { cancelled = true; delete w.fanoniReload; };
   }, [user, route === 'landing' || route === 'signin' || route === 'signup' ? 'auth' : 'app']);
 
   /* signed-in users skip the marketing screens; signed-out users can't
