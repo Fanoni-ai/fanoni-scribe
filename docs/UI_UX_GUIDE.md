@@ -1,8 +1,19 @@
 # Fanoni Scribe — UI / UX Guide
 
 > Design system + screen inventory + state matrices + accessibility +
-> mobile (Capacitor) considerations. Read before designing or building
-> any screen. Update it when you ship new screens or change patterns.
+> mobile considerations. Read before designing or building any screen.
+> Update it when you ship new screens or change patterns.
+>
+> **Design system of record: Design V2 (terracotta).** The visual
+> source of truth is the design pack served verbatim at `/design/`
+> (also running natively at `/v2`), with the migration plan in
+> [`DESIGN_V2_PLAN.md`](DESIGN_V2_PLAN.md) and the build checklist in
+> [`DESIGN_V2_TASKS.md`](DESIGN_V2_TASKS.md). Tokens live in
+> `src/styles/tokens.css` (terracotta `--o-50…950` scale, warm
+> neutrals, Spectral serif display + Hanken Grotesk + IBM Plex Mono,
+> self-hosted). Sections below that reference the retired slate-navy
+> values describe *structure and states*, which still hold — read
+> colors/typography through the V2 tokens.
 
 ---
 
@@ -11,10 +22,13 @@
 These rules drive every screen. They are not negotiable for clinical
 software.
 
-1. **Calm clinical, not consumer.** Slate-navy brand, generous spacing,
-   monospace numerics. No emoji, no playful illustrations, no
-   bright-color rewards. Clinicians are exhausted; the UI should feel
-   like a tool, not an app store entry.
+1. **Calm clinical, not consumer.** Warm terracotta brand over warm
+   neutrals, generous spacing, monospace numerics. No emoji, no playful
+   illustrations, no bright-color rewards. Clinicians are exhausted;
+   the UI should feel like a tool, not an app store entry. One
+   deliberate divergence from the design pack: status/safety colors
+   stay semantic green/amber/red — never single-hue orange — so signed
+   vs warning vs danger is unmistakable.
 2. **Recording is the primary surface.** Every other screen exists to
    support a future "start visit" tap. The floating Record button (mobile)
    and the "New visit" CTA (desktop topbar) must be reachable from
@@ -47,15 +61,15 @@ values.
 
 | Group | Token | Light | Dark | Usage |
 |---|---|---|---|---|
-| Brand | `--brand-900` | `#0B1220` | (same) | Primary buttons (light), brand surfaces |
-| Brand | `--brand-800` | `#111A2C` | (same) | Hover for brand-900 |
-| Brand | `--brand-700`/`-600`/`-500` | navy gradient | (same) | Sidebar backgrounds, dividers |
-| Surface | `--bg` | `#F7F8FA` | `#0B1220` | Page background |
-| Surface | `--surface` | `#FFFFFF` | `#1B2842` | Cards, inputs, sidebar |
-| Surface | `--surface-2` | `#F1F3F7` | `#243352` | Subtle alt rows |
-| Surface | `--surface-3` | `#E7EAF0` | `#334766` | Borders, dividers |
-| Text | `--fg` / `-2` / `-3` / `-4` | navy → grey | navy → grey | Primary → tertiary text |
-| Interactive | `--blue-600` | `#1F4FD8` | `--blue-500` | Links, doctor speaker, primary actions in dark |
+| Brand | `--brand-900` | `#4a2511` (deep terracotta) | (same) | Deepest brand surfaces |
+| Brand | `--brand-800` | `#6b3413` | (same) | Hover for brand-900 |
+| Brand | `--brand-700`/`-600`/`-500` | terracotta scale (`--o-*`) | (same) | Brand accents, active nav, hero gradient |
+| Surface | `--bg` | `#faf7f3` (warm cream) | `#181310` | Page background |
+| Surface | `--surface` | `#ffffff` | `#221a14` | Cards, inputs, sidebar |
+| Surface | `--surface-2` | `#f4efe8` | `#2b211a` | Subtle alt rows |
+| Surface | `--surface-3` | `#ece4d9` | `#352a21` | Borders, dividers |
+| Text | `--fg` / `-2` / `-3` / `-4` | warm ink → warm grey | warm cream → warm grey | Primary → tertiary text |
+| Interactive | `--blue-600` (maps to terracotta `--o-600`) | `#a85316` | lighter terracotta | Links, doctor speaker, primary actions |
 | Patient | `--sage-700` | `#2F6B50` | `--sage-500` | Patient speaker, calm positive |
 | Semantic | `--success` | `#2E7D5B` | (same) | Signed, completed |
 | Semantic | `--warning` | `#B36A1A` | (same) | Drafts, attention needed |
@@ -93,9 +107,9 @@ Used in the transcript pane to color-code speaker roles. Defined in `src/styles/
 
 | Token | Family |
 |---|---|
-| `--font-sans` | Geist (UI body) |
-| `--font-mono` | Geist Mono (utterance indices, kbd, ID codes) |
-| `--font-serif` | Newsreader (rarely — only for marketing copy on Splash) |
+| `--font-sans` | Hanken Grotesk (UI body) |
+| `--font-mono` | IBM Plex Mono (utterance indices, kbd, ID codes) |
+| `--font-serif` | Spectral (display headings, hero/marketing copy) |
 
 ### Spacing
 
@@ -127,8 +141,8 @@ it to this list — don't one-off it inside a page.
 | Class | Look | Use |
 |---|---|---|
 | `.btn` | Outlined, neutral | Secondary actions |
-| `.btn-primary` | Solid brand-900 (dark fg on light, blue-600 in dark theme) | One per screen — the primary action |
-| `.btn-blue` | Solid blue-600 | Interactive CTA (alternate primary) |
+| `.btn-primary` | Solid terracotta (`--brand`) | One per screen — the primary action |
+| `.btn-blue` | Solid `--blue-600` (terracotta-mapped) | Interactive CTA (alternate primary) |
 | `.btn-ghost` | Transparent | Inline actions, "Cancel" |
 | `.btn-lg` | 48px height | Mobile primary CTA |
 | `.btn-sm` | 30px height | Inline / table actions |

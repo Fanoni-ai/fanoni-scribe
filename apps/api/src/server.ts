@@ -39,7 +39,13 @@ export function createApp() {
 
   app.use(cors({
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true); // same-origin / curl
+      // No Origin header at all (same-origin requests, curl) AND the literal
+      // string "null" both pass. Browsers send Origin: null from sandboxed
+      // iframes, srcdoc documents, and file:// pages; we'd rather let the
+      // request through (it has no cookies anyway) than emit a 500.
+      // Caught 2026-05-25 — a sandboxed iframe probing /api/health surfaced
+      // as a 500 with err='Origin null not allowed' in Cloud Run logs.
+      if (!origin || origin === 'null') return cb(null, true);
       if (allowedOrigins.has(origin)) return cb(null, true);
       if (wildcardSuffixes.some((suffix) => origin.endsWith(suffix))) return cb(null, true);
       cb(new Error(`Origin ${origin} not allowed`));
@@ -128,16 +134,6 @@ export function createApp() {
             ? (!!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX)
             : !!env.ANTHROPIC_API_KEY,
           model: env.ICD10_PROVIDER === 'gemini' ? env.GEMINI_FLASH_MODEL : env.ANTHROPIC_MODEL,
-        },
-        // Medical LLM (steps 2 + 3, when MED_PROVIDER=medlm). Falls back to
-        // Gemini transparently if MedLM access isn't granted on this project.
-        medlm: {
-          active: env.MED_PROVIDER === 'medlm',
-          model: env.MEDLM_MODEL,
-          configured: env.GOOGLE_GENAI_VERTEX && !!env.GOOGLE_CLOUD_PROJECT,
-          note: env.MED_PROVIDER === 'medlm'
-            ? 'NOTE: MedLM was deprecated by Google on 2025-09-29 and is no longer available; the pipeline will 404 and fall back to Gemini. Recommend MED_PROVIDER=gemini.'
-            : 'Inactive — Google deprecated MedLM 2025-09-29; keep default MED_PROVIDER=gemini.',
         },
         // AWS Comprehend Medical augment for step 3 ICD-10. Cross-checks
         // the LLM's codes against a purpose-built classifier.

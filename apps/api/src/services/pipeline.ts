@@ -41,12 +41,6 @@ import {
   NotConfiguredError as AnthropicNotConfigured,
 } from './anthropic.js';
 import {
-  extractClinical as extractClinicalMedlm,
-  suggestIcd10 as suggestIcd10Medlm,
-  MedlmAccessDeniedError,
-  MedlmNotConfiguredError,
-} from './medlm.js';
-import {
   inferIcd10Cm,
   inferRxNorm,
   inferSnomedCt,
@@ -189,23 +183,9 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       documentationLanguage: docLang,
       participants,
     };
-    let extractProvider = env.MED_PROVIDER;
-    let extract;
-    if (extractProvider === 'medlm') {
-      try {
-        extract = await extractClinicalMedlm(transcript, extractArgs);
-      } catch (err) {
-        if (err instanceof MedlmAccessDeniedError || err instanceof MedlmNotConfiguredError) {
-          log.warn('pipeline: step 2 medlm unavailable, falling back to gemini', { visitId: ctx.visitId, reason: err.message });
-          extractProvider = 'gemini';
-          extract = await extractClinicalGemini(transcript, extractArgs);
-        } else throw err;
-      }
-    } else {
-      extract = await extractClinicalGemini(transcript, extractArgs);
-    }
+    const extract = await extractClinicalGemini(transcript, extractArgs);
     stepTimes.extractMs = Date.now() - t2;
-    log.info(`pipeline: step 2 extract ok (${extractProvider})`, {
+    log.info('pipeline: step 2 extract ok (gemini)', {
       visitId: ctx.visitId, ms: stepTimes.extractMs,
       pmh: extract.pmh.length, meds: extract.medications.length, allergies: extract.allergies.length,
       familyHistory: extract.familyHistory.length, vitals: extract.vitals.length,
@@ -266,25 +246,13 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         // into the Assessment narrative, not the Plan array, so CPTs were lost.
         transcript: transcript.map((u) => ({ speaker: String(u.speaker), text: u.text })),
       };
-      // Provider precedence:
-      //   1. ICD10_PROVIDER=claude wins (explicit override for the icd10 step).
-      //   2. Otherwise MED_PROVIDER drives it: 'medlm' or 'gemini'.
-      //   3. MedLM access-denied fallbacks to gemini transparently.
-      let icd10Provider: 'gemini' | 'medlm' | 'claude';
+      // Provider: ICD10_PROVIDER=claude is an explicit override for the
+      // icd10 step; everything else uses Gemini. (The MedLM path was
+      // removed 2026-06 — Google sunset MedLM on 2025-09-29.)
+      let icd10Provider: 'gemini' | 'claude';
       if (env.ICD10_PROVIDER === 'claude') {
         icd10Provider = 'claude';
         icd10 = await suggestIcd10Claude(args);
-      } else if (env.MED_PROVIDER === 'medlm') {
-        icd10Provider = 'medlm';
-        try {
-          icd10 = await suggestIcd10Medlm(args);
-        } catch (err) {
-          if (err instanceof MedlmAccessDeniedError || err instanceof MedlmNotConfiguredError) {
-            log.warn('pipeline: step 3 medlm unavailable, falling back to gemini', { visitId: ctx.visitId, reason: err.message });
-            icd10Provider = 'gemini';
-            icd10 = await suggestIcd10Gemini(args);
-          } else throw err;
-        }
       } else {
         icd10Provider = 'gemini';
         icd10 = await suggestIcd10Gemini(args);

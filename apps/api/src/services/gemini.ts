@@ -152,12 +152,16 @@ function getClient(): GoogleGenAI {
     }
     // ADC-based auth — picked up from GOOGLE_APPLICATION_CREDENTIALS or
     // the workload identity of the host.
+    // GEMINI_LOCATION overrides for the model endpoint only: Gemini 3.x
+    // is served exclusively from `global`, while the rest of the stack
+    // (FHIR store, GCS, Cloud Run) stays in GOOGLE_CLOUD_LOCATION.
+    const location = env.GEMINI_LOCATION || env.GOOGLE_CLOUD_LOCATION;
     client = new GoogleGenAI({
       vertexai: true,
       project:  env.GOOGLE_CLOUD_PROJECT,
-      location: env.GOOGLE_CLOUD_LOCATION,
+      location,
     });
-    log.info('gemini: vertex ai mode', { project: env.GOOGLE_CLOUD_PROJECT, location: env.GOOGLE_CLOUD_LOCATION });
+    log.info('gemini: vertex ai mode', { project: env.GOOGLE_CLOUD_PROJECT, location });
     return client;
   }
 

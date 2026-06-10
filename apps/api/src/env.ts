@@ -39,6 +39,13 @@ const Env = z.object({
   GOOGLE_GENAI_VERTEX:      z.string().optional().transform((v) => v === 'true' || v === '1'),
   GOOGLE_CLOUD_PROJECT:     z.string().optional(),
   GOOGLE_CLOUD_LOCATION:    z.string().default('us-central1'),
+  /* Vertex location for GEMINI calls specifically. Gemini 3.x models
+   * (3.5-flash GA, 3.1-pro-preview) are served ONLY from the `global`
+   * endpoint — probing us-central1 returns 404 (verified 2026-06-09).
+   * Defaults to GOOGLE_CLOUD_LOCATION so existing 2.5 deployments are
+   * unchanged; set GEMINI_LOCATION=global to reach 3.x models. FHIR/GCS
+   * residency is unaffected (separate services, separate location). */
+  GEMINI_LOCATION:          z.string().optional(),
   GEMINI_PRO_MODEL:         z.string().default('gemini-2.5-pro'),
   GEMINI_FLASH_MODEL:       z.string().default('gemini-2.5-flash'),
 
@@ -51,19 +58,6 @@ const Env = z.object({
   // Anthropic — only needed if ICD10_PROVIDER=claude.
   ANTHROPIC_API_KEY:   z.string().optional(),
   ANTHROPIC_MODEL:     z.string().default('claude-sonnet-4-5'),
-
-  // Medical LLM provider for clinical extraction (step 2) and ICD-10 (step 3).
-  //  • 'gemini' (default) — general-purpose Gemini 2.5. What we've shipped on.
-  //  • 'medlm'  — Google's managed clinically-tuned PaLM-based model on Vertex
-  //               AI. Pay-per-call, BAA-covered, requires Vertex AI MedLM
-  //               access to be enabled on GOOGLE_CLOUD_PROJECT (request via
-  //               the Vertex AI console — first call 403s otherwise).
-  //
-  // When 'medlm' fails (403/access-denied or transient), the pipeline falls
-  // back to the gemini path so a missed grant doesn't break the pipeline.
-  MED_PROVIDER:        z.enum(['gemini', 'medlm']).default('gemini'),
-  /* Vertex AI model id to use when MED_PROVIDER=medlm. */
-  MEDLM_MODEL:         z.string().default('medlm-large'),
 
   // AWS Comprehend Medical augment for step 3 ICD-10. When enabled, the
   // pipeline runs InferICD10CM on the HPI+assessment+plan text and merges
