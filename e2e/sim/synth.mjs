@@ -1,0 +1,77 @@
+/* Audio synthesizer for simulation scenarios (issue #57 §4a).
+ *
+ * macOS-only by design: uses `say` to render each dialogue line as 16 kHz
+ * mono PCM WAV with a distinct voice per speaker, then concatenates the
+ * RIFF data chunks in-process (no ffmpeg/afconvert dependency — all clips
+ * share the exact format, so concat = header + joined data).
+ *
+ *   node e2e/sim/synth.mjs e2e/sim/scenarios/<id>.scenario.mjs [outDir]
+ *
+ * Output: <outDir>/<id>.wav (default /tmp/scribe-sim). Prints the path.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const VOICES = { doctor: 'Samantha', patient: 'Fred', narrator: 'Samantha' };
+const FORMAT = 'LEI16@16000';   // 16-bit little-endian PCM, 16 kHz (mono is say's default)
+
+export async function synthesize(scenarioPath, outDir = '/tmp/scribe-sim') {
+  const { default: scenario } = await import(resolve(scenarioPath));
+  mkdirSync(outDir, { recursive: true });
+  const clipsDir = join(outDir, `${scenario.id}-clips`);
+  mkdirSync(clipsDir, { recursive: true });
+
+  const lines = scenario.mode === 'dictate'
+    ? [{ speaker: 'narrator', text: scenario.dictation }]
+    : scenario.dialogue;
+
+  const clipPaths = lines.map((line, i) => {
+    const p = join(clipsDir, `${String(i).padStart(3, '0')}.wav`);
+    execFileSync('say', ['-v', VOICES[line.speaker] ?? VOICES.narrator, '-o', p, `--data-format=${FORMAT}`, line.text]);
+    return p;
+  });
+
+  const outPath = join(outDir, `${scenario.id}.wav`);
+  writeFileSync(outPath, concatWavs(clipPaths));
+  rmSync(clipsDir, { recursive: true, force: true });
+  return outPath;
+}
+
+/* Concatenate same-format PCM WAVs: keep the first file's fmt chunk,
+ * join all `data` chunk payloads, rewrite the two RIFF size fields. */
+function concatWavs(paths) {
+  const first = readFileSync(paths[0]);
+  const { headerEnd } = findDataChunk(first);
+  const header = first.subarray(0, headerEnd);     // through 'data' + size field
+  const payloads = paths.map((p) => {
+    const buf = readFileSync(p);
+    const { dataStart, dataLen } = findDataChunk(buf);
+    return buf.subarray(dataStart, dataStart + dataLen);
+  });
+  const data = Buffer.concat(payloads);
+  const out = Buffer.concat([header, data]);
+  out.writeUInt32LE(out.length - 8, 4);            // RIFF chunk size
+  out.writeUInt32LE(data.length, headerEnd - 4);   // data chunk size
+  return out;
+}
+
+function findDataChunk(buf) {
+  // Walk RIFF chunks from offset 12 until the 'data' chunk.
+  let off = 12;
+  for (;;) {
+    if (off + 8 > buf.length) throw new Error('no data chunk found — not a PCM WAV?');
+    const id = buf.toString('ascii', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    if (id === 'data') return { headerEnd: off + 8, dataStart: off + 8, dataLen: size };
+    off += 8 + size + (size % 2);                  // chunks are word-aligned
+  }
+}
+
+// CLI entry
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const [scenarioPath, outDir] = process.argv.slice(2);
+  if (!scenarioPath) { console.error('usage: node e2e/sim/synth.mjs <scenario.mjs> [outDir]'); process.exit(2); }
+  const p = await synthesize(scenarioPath, outDir);
+  console.log(p);
+}
