@@ -16,7 +16,7 @@ export default defineConfig({
         short_name: 'Scribe',
         description: 'Ambient AI scribe — record a visit, sign a SOAP note.',
         theme_color: '#181310',
-        background_color: '#faf7f3',
+        background_color: '#ffffff',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
