@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
+import { writeAudit } from '../audit.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 
@@ -103,6 +104,13 @@ tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => 
        RETURNING ${TENANT_COLS}`,
       params,
     );
+    // HIPAA: clinic-config changes (retention, consent script, language)
+    // must be in the audit trail. Log the field names changed, not values.
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'tenant.updated', targetKind: 'tenant', targetId: req.user!.tid,
+      targetLabel: Object.keys(body).join(', '), outcome: 'success', req,
+    });
     res.json(row2json(rows[0]));
   } catch (err) { next(err); }
 });

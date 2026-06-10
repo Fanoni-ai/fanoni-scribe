@@ -299,7 +299,16 @@
   }
 
   function VisitDetail({ visitId, go }) {
-    const v = D.visits.find(x => x.id === visitId) || D.visits[3];
+    /* #45 fix: the design's `|| D.visits[3]` fallback crashed on live
+     * clinics with <4 visits (undefined → v.patient TypeError). Guard
+     * with a safe empty-state instead of assuming index 3 exists. */
+    const v = D.visits.find(x => x.id === visitId) || D.visits[0];
+    if (!v) {
+      return React.createElement('div', { className: 'card', style: { padding: 56, textAlign: 'center' } },
+        React.createElement('h3', { style: { fontSize: 19 } }, 'Visit not found'),
+        React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8 } }, 'This visit may have been cancelled or is no longer available.'),
+        React.createElement('button', { onClick: () => go('visits'), className: 'btn btn-primary', style: { marginTop: 18 } }, 'Back to visits'));
+    }
     const p = D.byId(v.patient) || { name: '—', init: '?', sex: '—', dob: '—', mrn: '—', allergies: [], conditions: [] };
     const lm = liveModel(v);
     const isSigned = v.status === 'signed';

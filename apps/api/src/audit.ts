@@ -31,6 +31,7 @@ export type AuditAction =
   | 'consent.signed-out-of-visit'
   | 'consent.reused-active'
   | 'consent.revoked'
+  | 'tenant.updated'
   | 'auth.signup'
   | 'auth.email-verified'
   | 'auth.password-reset-requested'
