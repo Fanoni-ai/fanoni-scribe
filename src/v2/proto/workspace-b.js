@@ -20,7 +20,7 @@
     const cols = canManage ? '1.7fr 0.9fr 1fr 1fr 90px' : '1.9fr 0.9fr 1fr 1fr';
     const [menu, setMenu] = React.useState(null);     // member index
     const [modal, setModal] = React.useState(null);   // { type, m }
-    const seatCount = seatsFull ? 25 : 5;
+    const seatCount = seatsFull ? 25 : (D.team ? D.team.length : 5);
 
     const MenuItem = ({ icon, label, danger, onClick }) => React.createElement('button', { onClick, style: {
       display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '9px 12px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -117,6 +117,29 @@
 
   /* ---------- ANALYTICS ---------- */
   function Analytics() {
+    /* live wiring (W1): KPIs + provider utilization computed from DATA.visits
+     * (works identically on the pack's sample data). Markup unchanged. */
+    const all = D.visits || [];
+    const signed = all.filter(v => v.status === 'signed');
+    const drafts = all.filter(v => v.status === 'draft');
+    const durSecs = all.map(v => {
+      if (v._live) return v._live.durationSec || 0;
+      if (!v.duration || v.duration === '\u2014') return 0;
+      const m = String(v.duration).split(':');
+      return (parseInt(m[0], 10) || 0) * 60 + (parseInt(m[1], 10) || 0);
+    }).filter(Boolean);
+    const avgSec = durSecs.length ? Math.round(durSecs.reduce((a, b) => a + b, 0) / durSecs.length) : 0;
+    const avgLabel = avgSec ? `${Math.floor(avgSec / 60)}m ${String(avgSec % 60).padStart(2, '0')}s` : '\u2014';
+    const signedRate = all.length ? Math.round((signed.length / all.length) * 100) : 0;
+    const sameDay = signed.filter(v => !v._live || (v._live.signedAt && new Date(v._live.signedAt).toDateString() === new Date(v._live.startedAt).toDateString()));
+    const sameDayRate = signed.length ? Math.round((sameDay.length / signed.length) * 100) : 0;
+    const provCounts = new Map();
+    all.forEach(v => provCounts.set(v.provider, (provCounts.get(v.provider) || 0) + 1));
+    const provMax = Math.max(1, ...provCounts.values());
+    const providers = [...provCounts.entries()].sort((a, b) => b[1] - a[1]).map(([name, n]) => ({
+      init: name.split(' ').filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase(),
+      name, v: n, pct: Math.round((n / provMax) * 100),
+    }));
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Analytics', sub: 'How your clinic is documenting — visits, coding, and provider activity.',
         actions: [
@@ -124,16 +147,17 @@
           React.createElement('button', { key: 'e', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Export'),
         ] }),
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16, marginBottom: 22 } },
-        React.createElement(MetricCard, { icon: 'fileText', value: '10', label: 'TOTAL VISITS' }),
-        React.createElement(MetricCard, { icon: 'clock', value: '9m 16s', label: 'AVG RECORDING' }),
-        React.createElement(MetricCard, { icon: 'check', value: '50%', label: 'SIGNED RATE' }),
-        React.createElement(MetricCard, { icon: 'trending', value: '100%', label: 'SAME-DAY SIGN' }),
-        React.createElement(MetricCard, { icon: 'edit', value: '2', label: 'OPEN DRAFTS', accent: true }),
+        React.createElement(MetricCard, { icon: 'fileText', value: String(all.length), label: 'TOTAL VISITS' }),
+        React.createElement(MetricCard, { icon: 'clock', value: avgLabel, label: 'AVG RECORDING' }),
+        React.createElement(MetricCard, { icon: 'check', value: `${signedRate}%`, label: 'SIGNED RATE' }),
+        React.createElement(MetricCard, { icon: 'trending', value: `${sameDayRate}%`, label: 'SAME-DAY SIGN' }),
+        React.createElement(MetricCard, { icon: 'edit', value: String(drafts.length), label: 'OPEN DRAFTS', accent: true }),
       ),
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 } },
         // ICD codes
         React.createElement('div', { className: 'card', style: { padding: 26 } },
           React.createElement('h3', { style: { fontSize: 19, marginBottom: 20 } }, 'Top ICD-10 codes'),
+          (D.icdCodes.length === 0 ? [React.createElement('p', { key: 'none', style: { color: 'var(--muted)', fontSize: 14 } }, 'No ICD-10 codes yet.')] :
           D.icdCodes.map((c, i) => React.createElement('div', { key: i, style: { marginBottom: i === D.icdCodes.length - 1 ? 0 : 20 } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 9 } },
               React.createElement('span', { style: { fontSize: 13, fontWeight: 700, color: 'var(--muted)', width: 14 } }, i + 1),
@@ -141,14 +165,14 @@
               React.createElement('span', { style: { flex: 1, fontSize: 14, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, c.label),
               React.createElement('span', { style: { fontWeight: 700, fontSize: 15 } }, c.n)),
             React.createElement('div', { style: { height: 8, borderRadius: 99, background: 'var(--bg-2)', overflow: 'hidden', marginLeft: 26 } },
-              React.createElement('div', { style: { width: `${(c.n / 7) * 100}%`, height: '100%', borderRadius: 99, background: 'linear-gradient(90deg, var(--o-400), var(--o-600))' } })),
-          )),
+              React.createElement('div', { style: { width: `${(c.n / Math.max(1, ...D.icdCodes.map(x => x.n))) * 100}%`, height: '100%', borderRadius: 99, background: 'linear-gradient(90deg, var(--o-400), var(--o-600))' } })),
+          ))),
         ),
         // provider utilization
         React.createElement('div', { className: 'card', style: { padding: 26 } },
           React.createElement('h3', { style: { fontSize: 19, marginBottom: 20 } }, 'Provider utilization'),
-          [{ init: 'DR', name: 'Dr. Amelia Reyes', v: 9, pct: 90 }, { init: 'DP', name: 'Dr. Jordan Pike', v: 1, pct: 10 }].map((p, i) =>
-            React.createElement('div', { key: i, style: { marginBottom: i === 0 ? 24 : 0 } },
+          providers.map((p, i) =>
+            React.createElement('div', { key: i, style: { marginBottom: i === providers.length - 1 ? 0 : 24 } },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 } },
                 React.createElement(Avatar, { init: p.init, size: 38 }),
                 React.createElement('span', { style: { flex: 1, fontWeight: 600, fontSize: 15 } }, p.name),
