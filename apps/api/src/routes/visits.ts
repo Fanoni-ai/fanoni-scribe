@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { withTenant } from '../db.js';
 import { writeAudit } from '../audit.js';
 import { newId } from '../lib/id.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { recordConsent, requiredSignersForVisit } from '../services/consent-store.js';
 import { evaluateSafety } from '../services/safety-checks.js';
@@ -312,7 +312,10 @@ visitsRouter.patch('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-visitsRouter.post('/:id/sign', async (req, res, next) => {
+/* Signing is a clinical act: Owners and Providers only (issue #45 — the
+ * permission matrix previously lived client-side only). Admin manages the
+ * clinic but does not sign notes; Reviewer is read-only. */
+visitsRouter.post('/:id/sign', requireRole('Owner', 'Provider'), async (req, res, next) => {
   try {
     const visit = await withTenant(req.user!.tid, async (client) => {
       const cur = await client.query<{ status: string; soap: unknown; patient_allergies: string[] | null }>(
@@ -384,7 +387,8 @@ const AmendInput = z.object({
   changedSections: z.array(z.string()).optional(),
 });
 
-visitsRouter.post('/:id/amend', async (req, res, next) => {
+/* Amending a signed note is likewise Owner/Provider-only (issue #45). */
+visitsRouter.post('/:id/amend', requireRole('Owner', 'Provider'), async (req, res, next) => {
   try {
     const input = AmendInput.parse(req.body);
 

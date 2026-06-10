@@ -234,6 +234,10 @@ export interface ApiSoap {
      *    'aws-comprehend-medical'           — Comprehend caught what the LLM missed
      *    undefined                          — legacy data from before provenance tracking */
     source?: 'llm' | 'llm+aws-comprehend-medical' | 'aws-comprehend-medical';
+    /** Clinician triage of the suggestion (issue #45). Persisted via
+     *  PATCH /visits/:id on drafts; source/rationale are preserved
+     *  (gotcha 18). Absent = undecided. */
+    decision?: 'accepted' | 'dismissed';
   }[];
   cpt: { code: string; display: string; modifier?: string }[];
   em: string;
@@ -429,7 +433,7 @@ export const patients = {
 };
 
 export const visits = {
-  list:   (params?: { status?: ApiVisit['status']; patientId?: string }) =>
+  list:   (params?: { status?: ApiVisit['status']; patientId?: string; limit?: number; offset?: number }) =>
     api<{ visits: ApiVisit[] }>(`/visits${qs(params)}`),
   get:    (id: string) => api<ApiVisit>(`/visits/${id}`),
   create: (patientId: string, chiefComplaint?: string, templateId?: string) =>

@@ -60,7 +60,9 @@ test.describe('Template suggest — live api', () => {
 
     // Loading indicator OR the eventual content must appear.
     // Wait until the loading state goes away, indicating the request settled.
-    await expect(page.getByTestId('template-suggest-loading')).toHaveCount(0, { timeout: 10_000 });
+    // Live Gemini call — observed latency up to ~9s under parallel suite
+    // load (two projects fire concurrently), so give it real headroom.
+    await expect(page.getByTestId('template-suggest-loading')).toHaveCount(0, { timeout: 25_000 });
 
     // 4. When Gemini returned suggestions, pick the first and confirm the
     //    Start Recording button POSTs a visit carrying that templateId.

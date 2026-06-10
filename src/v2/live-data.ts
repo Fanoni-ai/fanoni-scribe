@@ -33,6 +33,7 @@ import {
     }
   },
   amend: (id: string, body: Parameters<typeof visitsApi.amend>[1]) => visitsApi.amend(id, body),
+  edit: (id: string, body: Parameters<typeof visitsApi.edit>[1]) => visitsApi.edit(id, body),
   transcribe: (id: string) => visitsApi.transcribe(id),
   audioUrl: (id: string) => visitsApi.audioUrl(id),
 };
@@ -137,7 +138,7 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
   const canAudit = user.role === 'Owner' || user.role === 'Admin';
 
   const [visitsRes, patientsRes, teamRes, auditRes, tenantRes] = await Promise.allSettled([
-    visitsApi.list().then((r) => r.visits),
+    visitsApi.list({ limit: 200 }).then((r) => r.visits),
     patientsApi.list().then((r) => r.patients),
     teamApi.list().then((r) => r.team),
     canAudit ? auditApi.list({ limit: 50 }).then((r) => r.events) : Promise.resolve<ApiAuditEvent[]>([]),

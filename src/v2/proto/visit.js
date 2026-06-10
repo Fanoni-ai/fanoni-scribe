@@ -25,7 +25,7 @@
     } : null;
     const cit = (sp && sp.citations) || {};
     const structured = sp ? {
-      icd: (sp.icd10 || []).map(c => ({ code: c.code, label: c.display, note: c.rationale || '', source: c.source, confidence: c.confidence })),
+      icd: (sp.icd10 || []).map(c => ({ code: c.code, label: c.display, note: c.rationale || '', source: c.source, confidence: c.confidence, decision: c.decision })),
       vitalsList: (cit.vitals || []).map(x => x.display),
       medsList: (cit.medications || []).map(m => ({ name: m.name, detail: m.dose || '' })),
       pmhList: (cit.pmh || []).map(x => x.display),
@@ -155,8 +155,24 @@
     const st = data || D.structured;
     const live = !!data;
     const fx = window.useFx();
-    const [icd, setIcd] = React.useState({});
-    const decide = (i, code, status) => { setIcd(s => ({ ...s, [i]: status })); fx.toast(status === 'accepted' ? 'Code accepted' : 'Code dismissed', { body: `${code} ${status === 'accepted' ? 'added to the encounter' : 'removed from suggestions'}.`, tone: status === 'accepted' ? 'success' : 'warn' }); };
+    /* live wiring (#45): seed local accept/dismiss state from the PERSISTED
+     * decision field; decide() PATCHes the full SOAP back (decision added,
+     * source/rationale preserved — CLAUDE.md gotcha 18). */
+    const [icd, setIcd] = React.useState(() => {
+      const init = {};
+      (st.icd || []).forEach((c, i) => { if (c.decision) init[i] = c.decision === 'dismissed' ? 'rejected' : 'accepted'; });
+      return init;
+    });
+    const decide = (i, code, status) => {
+      setIcd(s => ({ ...s, [i]: status }));
+      const announce = () => fx.toast(status === 'accepted' ? 'Code accepted' : 'Code dismissed', { body: `${code} ${status === 'accepted' ? 'added to the encounter' : 'removed from suggestions'}.`, tone: status === 'accepted' ? 'success' : 'warn' });
+      if (!live || !st._lv) { announce(); return; }
+      const soap = JSON.parse(JSON.stringify(st._lv.soap));
+      if (soap.icd10 && soap.icd10[i]) soap.icd10[i].decision = status === 'accepted' ? 'accepted' : 'dismissed';
+      window.fanoniVisits.edit(st._lv.id, { soap })
+        .then(() => { announce(); if (window.fanoniReload) window.fanoniReload(); })
+        .catch((e) => { setIcd(s => ({ ...s, [i]: undefined })); fx.toast('Could not save decision', { body: (e && e.message) || '', tone: 'warn' }); });
+    };
     const VRow = ({ k, v, u }) => React.createElement('div', null,
       React.createElement('div', { className: 'label-eyebrow', style: { fontSize: 10.5 } }, k),
       React.createElement('div', { style: { fontWeight: 700, fontSize: 19, marginTop: 3 } }, v, u && React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginLeft: 3 } }, u)));
@@ -229,6 +245,59 @@
     );
   }
 
+  /* Amend modal for SIGNED live visits (#45) — design-language modal;
+   * reason gating mirrors the API contract (min 5 chars). */
+  function AmendModal({ lv, onClose, onAmended }) {
+    const sp = lv.soap || {};
+    const [cc, setCc] = React.useState(sp.chiefComplaint || '');
+    const [hpi, setHpi] = React.useState(sp.hpi || '');
+    const [assessment, setAssessment] = React.useState((sp.assessment || []).join('\n'));
+    const [plan, setPlan] = React.useState((sp.plan || []).join('\n'));
+    const [reason, setReason] = React.useState('');
+    const [busy, setBusy] = React.useState(false);
+    const [err, setErr] = React.useState(null);
+    const need = Math.max(0, 5 - reason.trim().length);
+    const changed = [];
+    if (cc !== (sp.chiefComplaint || '')) changed.push('chiefComplaint');
+    if (hpi !== (sp.hpi || '')) changed.push('hpi');
+    if (assessment !== (sp.assessment || []).join('\n')) changed.push('assessment');
+    if (plan !== (sp.plan || []).join('\n')) changed.push('plan');
+    const canSave = need === 0 && changed.length > 0 && !busy;
+    const save = () => {
+      if (!canSave) return;
+      setBusy(true); setErr(null);
+      const soap = JSON.parse(JSON.stringify(sp));
+      soap.chiefComplaint = cc; soap.hpi = hpi;
+      soap.assessment = assessment.split('\n').map(x => x.trim()).filter(Boolean);
+      soap.plan = plan.split('\n').map(x => x.trim()).filter(Boolean);
+      window.fanoniVisits.amend(lv.id, { soap, chiefComplaint: cc, reason: reason.trim(), changedSections: changed })
+        .then(() => onAmended())
+        .catch((e) => { setErr((e && e.message) || 'Amend failed.'); setBusy(false); });
+    };
+    const area = (label, val, set, rows) => React.createElement('div', { style: { marginBottom: 14 } },
+      React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 6 } }, label),
+      React.createElement('textarea', { className: 'field', rows: rows || 3, value: val, onChange: e => set(e.target.value), style: { resize: 'vertical', lineHeight: 1.5, fontSize: 14 } }));
+    return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(42,32,24,.5)', display: 'grid', placeItems: 'center', padding: 24 } },
+      React.createElement('div', { onClick: e => e.stopPropagation(), className: 'card fade-up', style: { width: 620, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 28, boxShadow: 'var(--sh-lg)' } },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 } },
+          React.createElement('h3', { style: { fontSize: 20, fontWeight: 700 } }, 'Amend signed note'),
+          React.createElement('button', { onClick: onClose, className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'x', size: 18, color: 'var(--muted)' }))),
+        React.createElement('p', { style: { color: 'var(--muted)', fontSize: 13.5, marginBottom: 18 } }, 'The original signature is preserved; this records a HIPAA amendment with your reason in the audit trail.'),
+        area('Chief complaint', cc, setCc, 2),
+        area('HPI', hpi, setHpi, 4),
+        area('Assessment (one item per line)', assessment, setAssessment, 3),
+        area('Plan (one item per line)', plan, setPlan, 4),
+        React.createElement('div', { style: { marginBottom: 6 } },
+          React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 6 } }, 'Reason for amendment (required)'),
+          React.createElement('input', { className: 'field', value: reason, onChange: e => setReason(e.target.value), placeholder: 'e.g. Corrected dosage documented in error' })),
+        React.createElement('div', { style: { fontSize: 12.5, color: need > 0 ? 'var(--danger)' : 'var(--muted)', marginBottom: 16 } },
+          need > 0 ? `Reason needs ${need} more character${need === 1 ? '' : 's'} (minimum 5).` : (changed.length === 0 ? 'No changes yet — edit a section above.' : `${changed.length} section${changed.length === 1 ? '' : 's'} changed.`)),
+        err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
+        React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12 } },
+          React.createElement('button', { onClick: onClose, className: 'btn btn-ghost' }, 'Cancel'),
+          React.createElement('button', { onClick: save, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, busy ? 'Saving…' : 'Save amendment'))));
+  }
+
   function VisitDetail({ visitId, go }) {
     const v = D.visits.find(x => x.id === visitId) || D.visits[3];
     const p = D.byId(v.patient) || { name: '—', init: '?', sex: '—', dob: '—', mrn: '—', allergies: [], conditions: [] };
@@ -243,6 +312,7 @@
     const canSign = window.can(role, 'sign');
     const fx = window.useFx();
     const [hl, setHl] = React.useState([]);
+    const [amending, setAmending] = React.useState(false);
 
     const headCol = (label, val, warn) => React.createElement('div', null,
       React.createElement('div', { className: 'label-eyebrow', style: { fontSize: 10.5 } }, label),
@@ -261,7 +331,7 @@
           !canSign
             ? React.createElement(window.ReadOnlyPill)
             : isSigned
-            ? (lm ? null : React.createElement('button', { onClick: () => fx.toast('Note re-signed', { body: `${p.name}'s note was updated and re-signed.` }), className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'pencil', size: 15 }), 'Edit & re-sign'))
+            ? React.createElement('button', { onClick: () => lm ? setAmending(true) : fx.toast('Note re-signed', { body: `${p.name}'s note was updated and re-signed.` }), className: 'btn btn-ghost', 'data-testid': 'v2-open-amend' }, React.createElement(Icon, { name: 'pencil', size: 15 }), lm ? 'Amend' : 'Edit & re-sign')
             : inFlight
             ? null
             : [lm ? null : React.createElement('button', { key: 'e', onClick: () => fx.toast('Editing note', { tone: 'info' }), className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'edit', size: 15 }), 'Edit'),
@@ -327,8 +397,10 @@
             React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 } },
               React.createElement(Accordion, { title: 'Transcript', meta: `${(lm ? lm.lines : D.transcript).length} lines` }, React.createElement('div', { style: { borderTop: '1px solid var(--line)' } }, (lm ? lm.lines : D.transcript).map((l, i) => React.createElement('div', { key: i, style: { padding: '12px 22px', borderTop: i ? '1px solid var(--line)' : 'none', fontSize: 14.5 } }, React.createElement('b', { style: { color: l.who === 'doctor' ? 'var(--o-700)' : 'var(--o-400)', fontSize: 12 } }, l.who.toUpperCase(), '  '), l.text)))),
               React.createElement(Accordion, { title: 'SOAP note', right: React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Standard SOAP') }, React.createElement('div', { style: { padding: '0 6px 6px' } }, React.createElement(SoapNote, { chief, soap: lm ? lm.soap : null })))),
-            React.createElement(StructuredData, { data: lm && lm.structured ? Object.assign({}, lm.structured, { allergies: p.allergies }) : null }),
+            React.createElement(StructuredData, { data: lm && lm.structured ? Object.assign({}, lm.structured, { allergies: p.allergies, _lv: lm.lv }) : null }),
           ),
+      amending && lm && React.createElement(AmendModal, { lv: lm.lv, onClose: () => setAmending(false),
+        onAmended: () => { setAmending(false); fx.toast('Note amended', { body: 'Amendment recorded with your reason.' }); if (window.fanoniReload) window.fanoniReload(); } }),
     );
   }
 
