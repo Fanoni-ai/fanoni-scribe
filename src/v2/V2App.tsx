@@ -13,6 +13,8 @@
  * touching the screens' markup.
  */
 import { useEffect, useRef, useState, createElement as h } from 'react';
+import { useAuth } from '../lib/auth-context';
+import { loadLiveData } from './live-data';
 
 import './globals';            // window.React — MUST precede proto imports
 import './theme.css';          // design tokens/styles, scoped to .fanoni-v2
@@ -51,21 +53,56 @@ const ls = {
 };
 
 export default function V2App() {
+  const { user, loading: authLoading, signIn, signOut, signUp } = useAuth();
   const [brand, setBrand] = useState(() => ls.get('brand', DEFAULTS.brand));
-  const [role, setRole] = useState(() => ls.get('role', DEFAULTS.role));
+  const [previewRole, setPreviewRole] = useState<string | null>(null);
   const [seatsFull, setSeatsFull] = useState(() => ls.get('seatsFull', '0') === '1');
   const [route, setRoute] = useState(() => ls.get('route', 'landing'));
+  const [dataTick, setDataTick] = useState(0);   // bumps when live DATA lands
+
+  /* real role from the session; the preview select can act *down* from it */
+  const realRole = user ? user.role.toLowerCase() : DEFAULTS.role;
+  const role = previewRole ?? realRole;
   const [visitId, setVisitId] = useState(() => ls.get('visit', 'v4'));
   const [templateId, setTemplateId] = useState(() => ls.get('template', 't1'));
   const [patientId, setPatientId] = useState(() => ls.get('patient', 'sofia'));
   const [recording, setRecording] = useState<string | boolean | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
+  /* ---- auth bridge for the design's SignIn / SignUp screens ---- */
+  useEffect(() => {
+    w.fanoniAuth = {
+      signIn: async (email: string, password: string) => { await signIn(email, password); },
+      signUp: async (input: { clinicName: string; name: string; email: string; password: string }) => {
+        await signUp({ ...input, acceptedBaa: true });
+      },
+      signOut: async () => { await signOut(); },
+    };
+    return () => { delete w.fanoniAuth; };
+  }, [signIn, signOut, signUp]);
+
+  /* ---- live data: fill window.DATA from the real API once signed in ---- */
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void loadLiveData(user).then(() => { if (!cancelled) setDataTick((t) => t + 1); })
+      .catch(() => { /* screens fall back to the pack's sample data */ });
+    return () => { cancelled = true; };
+  }, [user, route === 'landing' || route === 'signin' || route === 'signup' ? 'auth' : 'app']);
+
+  /* signed-in users skip the marketing screens; signed-out users can't
+   * reach the workspace */
+  useEffect(() => {
+    if (authLoading) return;
+    const onMarketing = route === 'landing' || route === 'signin' || route === 'signup';
+    if (user && onMarketing) setRoute('dashboard');
+    if (!user && !onMarketing) setRoute('landing');
+  }, [user, authLoading, route]);
+
   useEffect(() => { ls.set('route', route); }, [route]);
   useEffect(() => { ls.set('visit', visitId); }, [visitId]);
   useEffect(() => { ls.set('template', templateId); }, [templateId]);
   useEffect(() => { ls.set('patient', patientId); }, [patientId]);
-  useEffect(() => { ls.set('role', role); }, [role]);
   useEffect(() => { ls.set('brand', brand); }, [brand]);
   useEffect(() => { ls.set('seatsFull', seatsFull ? '1' : '0'); }, [seatsFull]);
 
@@ -81,7 +118,10 @@ export default function V2App() {
 
   const toast = w.fanoniToast;
   const go = (id: string) => {
-    if (id === '__logout') { setRoute('landing'); window.scrollTo(0, 0); return; }
+    if (id === '__logout') {
+      void signOut().finally(() => { setRoute('landing'); window.scrollTo(0, 0); });
+      return;
+    }
     setRoute(id); window.scrollTo(0, 0);
   };
   const openVisit = (id: string) => { setVisitId(id); setRoute('visit'); window.scrollTo(0, 0); };
@@ -118,7 +158,7 @@ export default function V2App() {
   }
 
   return (
-    <div ref={wrapRef} className="fanoni-v2">
+    <div ref={wrapRef} className="fanoni-v2" data-live-tick={dataTick}>
       {h(w.RoleCtx.Provider, { value: { role, seatsFull } },
         h(w.FxCtx.Provider, { value: fx },
           body,
@@ -130,7 +170,7 @@ export default function V2App() {
           h(w.ToastHost, null),
         ),
       )}
-      <PreviewBar role={role} setRole={setRole} brand={brand} setBrand={setBrand} seatsFull={seatsFull} setSeatsFull={setSeatsFull} />
+      <PreviewBar role={role} setRole={(r) => setPreviewRole(r === realRole ? null : r)} brand={brand} setBrand={setBrand} seatsFull={seatsFull} setSeatsFull={setSeatsFull} />
     </div>
   );
 }

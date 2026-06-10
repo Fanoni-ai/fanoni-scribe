@@ -86,20 +86,37 @@
   function SignUp({ go }) {
     const [agree, setAgree] = React.useState(false);
     const [name, setName] = React.useState('');
+    /* live wiring (W1): controlled fields + real signup via window.fanoniAuth.
+     * Markup below is unchanged from the design. */
+    const [clinic, setClinic] = React.useState('');
+    const [email, setEmail] = React.useState('');
+    const [password, setPassword] = React.useState('');
+    const [busy, setBusy] = React.useState(false);
+    const [err, setErr] = React.useState(null);
+    const submit = () => {
+      if (!agree || busy) return;
+      const bridge = window.fanoniAuth;
+      if (!bridge) { go('dashboard'); return; }
+      setBusy(true); setErr(null);
+      bridge.signUp({ clinicName: clinic, name, email, password })
+        .then(() => go('dashboard'))
+        .catch((e) => { setErr((e && e.message) || 'Sign-up failed.'); setBusy(false); });
+    };
     return React.createElement(AuthSplit, null,
       React.createElement('div', { className: 'fade-up' },
         React.createElement('h2', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Create your clinic'),
         React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, 'Set up a new workspace in under a minute.'),
-        React.createElement(Field, { label: 'Clinic name', placeholder: 'Brightpath Family Clinic' }),
+        React.createElement(Field, { label: 'Clinic name', placeholder: 'Brightpath Family Clinic', value: clinic, onChange: setClinic }),
         React.createElement(Field, { label: 'Your name', placeholder: 'Dr. Amelia Reyes', value: name, onChange: setName }),
-        React.createElement(Field, { label: 'Email', type: 'email', placeholder: 'you@clinic.com' }),
-        React.createElement(Field, { label: 'Password', type: 'password', placeholder: 'At least 8 characters', icon: 'lock' }),
+        React.createElement(Field, { label: 'Email', type: 'email', placeholder: 'you@clinic.com', value: email, onChange: setEmail }),
+        React.createElement(Field, { label: 'Password', type: 'password', placeholder: 'At least 12 characters', icon: 'lock', value: password, onChange: setPassword }),
+        err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('label', { style: { display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 14, color: 'var(--ink-2)', margin: '4px 0 22px', cursor: 'pointer' } },
           React.createElement('button', { type: 'button', onClick: () => setAgree(a => !a), style: { width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${agree ? 'var(--brand)' : 'var(--line-2)'}`, background: agree ? 'var(--brand)' : 'var(--surface)', display: 'grid', placeItems: 'center', flex: 'none', marginTop: 1, cursor: 'pointer' } },
             agree && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           React.createElement('span', null, 'I agree to the ', React.createElement('b', { style: { color: 'var(--o-700)' } }, 'Business Associate Agreement'), ' on behalf of my clinic.'),
         ),
-        React.createElement('button', { onClick: () => agree && go('dashboard'), className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree ? 1 : 0.55, cursor: agree ? 'pointer' : 'not-allowed' } }, 'Create clinic'),
+        React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree && !busy ? 1 : 0.55, cursor: agree && !busy ? 'pointer' : 'not-allowed' } }, busy ? 'Creating clinic…' : 'Create clinic'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'Already have an account? ',
           React.createElement('a', { onClick: () => go('signin'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Sign in')),
       ),
@@ -108,18 +125,34 @@
 
   function SignIn({ go }) {
     const [remember, setRemember] = React.useState(true);
+    /* live wiring (W1): controlled fields + real session via window.fanoniAuth.
+     * Markup below is unchanged from the design. */
+    const [email, setEmail] = React.useState('');
+    const [password, setPassword] = React.useState('');
+    const [busy, setBusy] = React.useState(false);
+    const [err, setErr] = React.useState(null);
+    const submit = () => {
+      if (busy) return;
+      const bridge = window.fanoniAuth;
+      if (!bridge) { go('dashboard'); return; }
+      setBusy(true); setErr(null);
+      bridge.signIn(email, password)
+        .then(() => go('dashboard'))
+        .catch((e) => { setErr((e && e.message) || 'Sign-in failed.'); setBusy(false); });
+    };
     return React.createElement(AuthSplit, null,
       React.createElement('div', { className: 'fade-up' },
         React.createElement('h2', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Welcome back'),
         React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, 'Sign in to your clinic workspace.'),
-        React.createElement(Field, { label: 'Email', type: 'email', value: 'a.reyes@brightpathclinic.com', onChange: () => {} }),
-        React.createElement(Field, { label: 'Password', type: 'password', value: 'password1', onChange: () => {}, icon: 'lock',
+        React.createElement(Field, { label: 'Email', type: 'email', value: email, onChange: setEmail }),
+        React.createElement(Field, { label: 'Password', type: 'password', value: password, onChange: setPassword, icon: 'lock',
           right: React.createElement('a', { style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Forgot password?') }),
+        err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('label', { style: { display: 'flex', gap: 10, alignItems: 'center', fontSize: 14.5, color: 'var(--ink-2)', margin: '4px 0 22px', cursor: 'pointer' } },
           React.createElement('button', { type: 'button', onClick: () => setRemember(r => !r), style: { width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${remember ? 'var(--brand)' : 'var(--line-2)'}`, background: remember ? 'var(--brand)' : 'var(--surface)', display: 'grid', placeItems: 'center', flex: 'none', cursor: 'pointer' } },
             remember && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           'Remember me on this device'),
-        React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16 } }, 'Sign in'),
+        React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: busy ? 0.6 : 1 } }, busy ? 'Signing in…' : 'Sign in'),
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
           React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } }), 'or', React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } })),
         React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },

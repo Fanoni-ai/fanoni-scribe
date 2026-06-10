@@ -174,7 +174,9 @@
 
   function Sidebar({ route, go }) {
     const role = window.useRole();
-    const me = ME[role] || ME.owner;
+    /* live wiring (W1): real signed-in identity when the adapter has run */
+    const D = window.DATA || {};
+    const me = (D.live && D.me) || ME[role] || ME.owner;
     const [notifOpen, setNotifOpen] = React.useState(false);
     const NavItem = ({ it }) => {
       const active = route === it.id;
@@ -235,9 +237,9 @@
           padding: '9px 8px', borderRadius: 10, border: 'none', background: 'transparent', marginBottom: 4, cursor: 'pointer', transition: 'background .14s' },
           onMouseEnter: e => e.currentTarget.style.background = 'var(--bg-2)', onMouseLeave: e => e.currentTarget.style.background = 'transparent' },
           React.createElement('div', { style: { flex: 1, minWidth: 0 } },
-            React.createElement('div', { style: { fontWeight: 600, fontSize: 13.5, lineHeight: 1.25, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'Brightpath Family Clinic'),
+            React.createElement('div', { style: { fontWeight: 600, fontSize: 13.5, lineHeight: 1.25, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, (D.live && D.clinic ? D.clinic.name : 'Brightpath Family Clinic')),
             React.createElement('div', { style: { fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 } },
-              React.createElement('span', { className: 'dot', style: { background: 'var(--o-500)', width: 5, height: 5 } }), `${me.sub} \u00b7 Austin, TX`)),
+              React.createElement('span', { className: 'dot', style: { background: 'var(--o-500)', width: 5, height: 5 } }), (D.live && D.clinic ? D.clinic.location : `${me.sub} \u00b7 Austin, TX`))),
           React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--faint)', style: { flex: 'none' } })),
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
           React.createElement('button', { onClick: () => go('profile'), style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', padding: '6px 6px', borderRadius: 10, transition: 'background .14s' },

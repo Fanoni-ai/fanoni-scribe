@@ -35,19 +35,49 @@
   function Dashboard({ go, openVisit }) {
     const role = window.useRole();
     const isReadOnly = window.isReadOnly(role);
+    const fx = window.useFx();
     const miniStat = (n, l) => React.createElement('div', { style: { background: 'rgba(255,255,255,.14)', border: '1px solid rgba(255,255,255,.18)', borderRadius: 14, padding: '14px 18px', flex: 1 } },
       React.createElement('div', { style: { fontSize: 28, fontWeight: 700 } }, n),
       React.createElement('div', { style: { fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: 'rgba(255,255,255,.8)', marginTop: 2 } }, l));
 
+    /* live wiring (W1): the design's hardcoded demo numbers become computed
+     * values when the live adapter has populated DATA. Markup unchanged. */
+    const live = !!D.live;
+    const all = D.visits || [];
+    const startOf = (v) => (v._live ? new Date(v._live.startedAt).getTime() : 0);
+    const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+    const week0 = new Date(today0); week0.setDate(week0.getDate() - 7);
+    const todays = all.filter(v => startOf(v) >= today0.getTime());
+    const drafts = all.filter(v => v.status === 'draft');
+    const signedToday = todays.filter(v => v.status === 'signed');
+    const signedWeek = all.filter(v => v.status === 'signed' && startOf(v) >= week0.getTime());
+    const durs = live ? all.map(v => (v._live && v._live.durationSec) || 0).filter(Boolean) : [];
+    const avgSec = durs.length ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length) : 0;
+    const N = live ? {
+      today: todays.length, signed: signedToday.length, week: signedWeek.length,
+      remaining: Math.max(0, todays.length - signedToday.length),
+      avg: avgSec ? `${Math.floor(avgSec / 60)}m ${String(avgSec % 60).padStart(2, '0')}s` : '—',
+      avgSub: 'across all visits',
+      dateLabel: new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase(),
+      pctSigned: todays.length ? Math.round((signedToday.length / todays.length) * 100) : 0,
+    } : {
+      today: 9, signed: 5, week: 23, remaining: 2, avg: '3m 12s', avgSub: 'down from 4m 05s',
+      dateLabel: 'SATURDAY, MAY 30', pctSigned: 56,
+    };
+    const greet = (h => h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening')(new Date().getHours());
+    const meName = D.me && D.me.name ? `${D.me.name.split(' ')[0]}.` : 'Doctor.';
+    const draftNames = drafts.slice(0, 2).map(d => { const p = D.byId(d.patient); return p ? p.name : ''; }).filter(Boolean).join(', ')
+      + (drafts.length > 2 ? ` and ${drafts.length - 2} more` : '');
+
     return React.createElement('div', null,
-      // alert banner (hidden for read-only reviewers)
-      !isReadOnly && React.createElement('div', { className: 'fade-up', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+      // alert banner (hidden for read-only reviewers / when no drafts)
+      !isReadOnly && drafts.length > 0 && React.createElement('div', { className: 'fade-up', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
         background: 'var(--warn-bg)', border: '1px solid #f0d9b6', borderRadius: 'var(--r-lg)', padding: '16px 20px', marginBottom: 20 } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14 } },
           React.createElement('div', { style: { width: 38, height: 38, borderRadius: 10, background: '#fff', display: 'grid', placeItems: 'center', flex: 'none' } },
             React.createElement(Icon, { name: 'alert', size: 19, color: 'var(--o-600)' })),
           React.createElement('div', { style: { fontSize: 15 } },
-            React.createElement('b', { style: { color: 'var(--o-700)' } }, '2 unsigned notes'), React.createElement('span', { style: { color: 'var(--ink-2)' } }, '  \u00b7  Grace Okafor, Henry Novak')),
+            React.createElement('b', { style: { color: 'var(--o-700)' } }, `${drafts.length} unsigned ${drafts.length === 1 ? 'note' : 'notes'}`), React.createElement('span', { style: { color: 'var(--ink-2)' } }, `  \u00b7  ${draftNames}`)),
         ),
         React.createElement('button', { onClick: () => go('visits'), className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Review now'),
       ),
@@ -57,23 +87,26 @@
         React.createElement('div', { className: 'fade-up', style: { background: 'var(--hero-grad)', color: '#fff', borderRadius: 'var(--r-xl)', padding: 32, position: 'relative', overflow: 'hidden', boxShadow: 'var(--sh)', animationDelay: '.04s' } },
           React.createElement('div', { style: { position: 'absolute', inset: 0, background: 'radial-gradient(600px 300px at 90% -10%, rgba(255,255,255,.14), transparent 60%)' } }),
           React.createElement('div', { style: { position: 'relative' } },
-            React.createElement('div', { style: { fontSize: 12, fontWeight: 700, letterSpacing: '.1em', color: 'rgba(255,255,255,.78)' } }, 'SATURDAY, MAY 30'),
-            React.createElement('h1', { className: 'serif', style: { fontSize: 46, fontWeight: 600, lineHeight: 1.05, marginTop: 12, letterSpacing: '-0.02em' } }, 'Good afternoon,', React.createElement('br'), 'Doctor.'),
-            React.createElement('p', { style: { fontSize: 16, color: 'rgba(255,255,255,.88)', marginTop: 16, maxWidth: 420, lineHeight: 1.55 } }, "You have 9 visits on today's schedule. 5 signed so far — nice pace."),
+            React.createElement('div', { style: { fontSize: 12, fontWeight: 700, letterSpacing: '.1em', color: 'rgba(255,255,255,.78)' } }, N.dateLabel),
+            React.createElement('h1', { className: 'serif', style: { fontSize: 46, fontWeight: 600, lineHeight: 1.05, marginTop: 12, letterSpacing: '-0.02em' } }, `${greet},`, React.createElement('br'), meName),
+            React.createElement('p', { style: { fontSize: 16, color: 'rgba(255,255,255,.88)', marginTop: 16, maxWidth: 420, lineHeight: 1.55 } },
+              N.today === 0
+                ? 'No visits on today’s schedule yet — start one from a patient chart.'
+                : `You have ${N.today} ${N.today === 1 ? 'visit' : 'visits'} on today's schedule. ${N.signed} signed so far${N.pctSigned >= 50 ? ' — nice pace.' : '.'}`),
             React.createElement('div', { style: { display: 'flex', gap: 12, marginTop: 26, alignItems: 'center' } },
-              window.can(role, 'create') && React.createElement('button', { onClick: () => openVisit('v1'), className: 'btn', style: { background: '#fff', color: 'var(--o-700)' } }, React.createElement(Icon, { name: 'plus', size: 17 }), 'New visit'),
+              window.can(role, 'create') && React.createElement('button', { onClick: () => fx.startRecording(), className: 'btn', style: { background: '#fff', color: 'var(--o-700)' } }, React.createElement(Icon, { name: 'plus', size: 17 }), 'New visit'),
               React.createElement('button', { onClick: () => go('visits'), className: 'btn', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.22)' } }, isReadOnly ? 'View visits' : 'Review drafts'),
               isReadOnly && React.createElement('span', { className: 'badge', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.25)', padding: '8px 13px', fontSize: 13 } }, React.createElement(Icon, { name: 'eye', size: 15 }), 'Read-only'),
             ),
-            React.createElement('div', { style: { display: 'flex', gap: 12, marginTop: 26 } }, miniStat('9', 'TODAY'), miniStat('5', 'SIGNED'), miniStat('23', 'THIS WEEK')),
+            React.createElement('div', { style: { display: 'flex', gap: 12, marginTop: 26 } }, miniStat(String(N.today), 'TODAY'), miniStat(String(N.signed), 'SIGNED'), miniStat(String(N.week), 'THIS WEEK')),
           ),
         ),
         // 2x2 stats
         React.createElement('div', { className: 'fade-up', style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: 16, animationDelay: '.08s' } },
-          React.createElement(StatCard, { icon: 'fileText', eyebrow: "TODAY'S VISITS", value: '9', sub: '2 remaining', pct: 78 }),
-          React.createElement(StatCard, { icon: 'trending', eyebrow: 'THIS WEEK', value: '23', sub: '+12% vs last week', trend: '12%', pct: 64 }),
-          React.createElement(StatCard, { icon: 'clock', eyebrow: 'AVG NOTE TIME', value: '3m 12s', sub: 'down from 4m 05s', pct: 56 }),
-          React.createElement(StatCard, { icon: 'check', eyebrow: 'SIGNED TODAY', value: '5/9', sub: 'on track', pct: 56 }),
+          React.createElement(StatCard, { icon: 'fileText', eyebrow: "TODAY'S VISITS", value: String(N.today), sub: `${N.remaining} remaining`, pct: N.pctSigned }),
+          React.createElement(StatCard, { icon: 'trending', eyebrow: 'THIS WEEK', value: String(N.week), sub: 'signed this week', pct: Math.min(100, N.week * 10) }),
+          React.createElement(StatCard, { icon: 'clock', eyebrow: 'AVG NOTE TIME', value: N.avg, sub: N.avgSub, pct: 56 }),
+          React.createElement(StatCard, { icon: 'check', eyebrow: 'SIGNED TODAY', value: `${N.signed}/${N.today}`, sub: drafts.length ? `${drafts.length} draft${drafts.length === 1 ? '' : 's'} open` : 'on track', pct: N.pctSigned }),
         ),
       ),
 
@@ -83,12 +116,13 @@
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12 } },
               React.createElement('h3', { style: { fontSize: 19 } }, "Today's schedule"),
-              React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, '5 done \u00b7 4 remaining')),
+              React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, `${N.signed} done \u00b7 ${N.remaining} remaining`)),
             React.createElement('a', { onClick: () => go('visits'), style: { fontSize: 14, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer' } }, 'View all \u2192'),
           ),
           D.schedule.map((s, i) => {
             const p = D.byId(s.patient);
-            return React.createElement('button', { key: i, onClick: () => openVisit(s.status === 'signed' ? 'v4' : 'v3'),
+            if (!p) return null;
+            return React.createElement('button', { key: i, onClick: () => openVisit(s.visitId || (s.status === 'signed' ? 'v4' : 'v3')),
               style: { display: 'flex', alignItems: 'center', gap: 16, width: '100%', textAlign: 'left', padding: '14px 8px', borderRadius: 12, border: 'none', background: 'transparent', borderTop: i ? '1px solid var(--line)' : 'none', cursor: 'pointer' },
               onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
               onMouseLeave: e => e.currentTarget.style.background = 'transparent' },
@@ -108,6 +142,7 @@
           React.createElement('h3', { style: { fontSize: 19, marginBottom: 14 } }, 'Recent activity'),
           D.activity.map((a, i) => {
             const p = D.byId(a.patient);
+            if (!p) return null;
             return React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 13, padding: '13px 0', borderTop: i ? '1px solid var(--line)' : 'none' } },
               React.createElement('div', { style: { width: 36, height: 36, borderRadius: 10, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', flex: 'none' } },
                 React.createElement(Icon, { name: a.icon, size: 17, color: 'var(--o-600)' })),
@@ -137,7 +172,7 @@
     const cols = '150px 1.1fr 1.6fr 1fr 90px 130px 28px';
 
     return React.createElement('div', null,
-      React.createElement(PageHead, { title: 'Visits', sub: '10 visits \u00b7 2 awaiting signature',
+      React.createElement(PageHead, { title: 'Visits', sub: `${D.visits.length} visits \u00b7 ${D.visits.filter(v => v.status === 'draft').length} awaiting signature`,
         actions: [
           window.isReadOnly(role) && React.createElement('span', { key: 'r', style: { alignSelf: 'center' } }, React.createElement(window.ReadOnlyPill)),
           React.createElement('button', { key: 'e', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Export'),
@@ -162,6 +197,7 @@
             React.createElement('div', { key: i, className: 'label-eyebrow' }, h))),
         rows.map((v, i) => {
           const p = D.byId(v.patient);
+          if (!p) return null;
           return React.createElement('button', { key: v.id, onClick: () => v.status === 'error' ? fx.toast('Retrying transcription', { body: `${p.name}'s recording is being re-processed.`, tone: 'warn' }) : openVisit(v.id), style: {
             display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '16px 22px', width: '100%', textAlign: 'left',
             border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', background: 'transparent', cursor: 'pointer' },

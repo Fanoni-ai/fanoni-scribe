@@ -24,6 +24,9 @@
 
   function AuditLog() {
     const cols = '220px 1fr 1.3fr 110px';
+    /* live wiring (W1): real audit events when the adapter has run */
+    const D = window.DATA || {};
+    const ROWS = (D.live && D.audit && D.audit.length) ? D.audit : EVENTS;
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Audit log', sub: 'Immutable record of every action taken in your clinic.',
         actions: [
@@ -33,8 +36,8 @@
       React.createElement('div', { className: 'card', style: { overflow: 'hidden' } },
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: cols, gap: 16, padding: '14px 22px', borderBottom: '1px solid var(--line)' } },
           ['TIMESTAMP', 'ACTOR', 'ACTION', 'IP'].map((h, i) => React.createElement('div', { key: i, className: 'label-eyebrow' }, h))),
-        EVENTS.map((e, i) => {
-          const a = ACTIONS[e.act];
+        ROWS.map((e, i) => {
+          const a = ACTIONS[e.act] || { label: e.actLabel || e.act, icon: 'eye', tone: 'plain' };
           return React.createElement('div', { key: i, style: { display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '14px 22px', borderTop: i ? '1px solid var(--line)' : 'none' } },
             React.createElement('div', { className: 'mono', style: { fontSize: 12.5, color: 'var(--muted)' } }, e.ts),
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
