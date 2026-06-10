@@ -67,17 +67,36 @@ The product runs the V2 design system (terracotta brand, Spectral serif display 
 
 ## Run it locally
 
+Prereqs: Docker Desktop, Node 20+. For the REAL AI pipeline locally
+(transcription → SOAP → codes), `gcloud auth application-default login`
+once — docker-compose mounts your ADC into the api/worker containers.
+
 ```bash
 # One-time
-cp .env.example .env   # fill in JWT secrets + GOOGLE_AI_API_KEY for dev mode
-docker compose up -d
-
-# Then:
+cp .env.example .env            # JWT secrets; Vertex works via the ADC mount
+docker compose up -d --wait     # api + worker + scribe + postgres + redis
 docker compose exec api node dist/db/migrate.js
-docker compose exec api node dist/db/seed.js   # prints initial owner password
+docker compose exec api node dist/db/seed.js     # creates tenant + owner
+
+# Set the owner password to a known value (also the fix any time logins
+# mysteriously fail after test runs):
+docker compose exec -T api node -e "import('bcrypt').then(async b => { const { Pool } = await import('pg'); const pool = new Pool({ connectionString: process.env.DATABASE_URL }); const hash = await b.default.hash('test-admin-001', 12); await pool.query('UPDATE users SET password_hash=\$1 WHERE email=\$2', [hash, 'admin@fanoni.local']); process.exit(0); })"
 ```
 
-Visit http://localhost:8088, log in with the printed owner credentials.
+Sign in as `admin@fanoni.local` / `test-admin-001`:
+
+| URL | What it is |
+|---|---|
+| http://localhost:8088 | The product (`/web` workspace; landing on desktop) |
+| http://localhost:8088/v2 | Design V2 running natively on live data |
+| http://localhost:8088/design/ | The design prototype, verbatim (pixel reference) |
+
+Two gotchas that bite everyone (full list in CLAUDE.md):
+- **Frontend changes need an image rebuild** before the stack serves them:
+  `docker compose build scribe && docker compose up -d scribe && docker compose restart scribe`
+  (the restart also clears nginx's stale upstream after api restarts).
+- The PWA service worker caches the old bundle in your browser — hard
+  refresh (Cmd+Shift+R) after a rebuild.
 
 ## Running Scribe + Fanoni EHR together (full integration)
 
@@ -145,17 +164,51 @@ ON CONFLICT (tenant_id, email) DO NOTHING;"
 
 ---
 
-## Test
+## Test — end to end, every layer
+
+The full ladder, exactly as CI and the release gate run it. Layers 1–3
+are deterministic and free; 4–6 hit the live stack; 7 burns real Gemini
+tokens (on-demand only). Conventions + failure modes: `docs/TEST_PLAN.md` §15.
 
 ```sh
-# Unit (Vitest, both packages — pure functions, milliseconds)
-npm test                       # frontend  (4 tests)
-cd apps/api && npm test        # api       (55 tests inc. safety-checks, comprehend-medical augment/negation/PMH-conflict)
+# 1. Typecheck everything
+npm run typecheck && (cd apps/api && npm run typecheck) && npx tsc --noEmit -p e2e/tsconfig.json
 
-# E2E (Playwright, smoke — auth, dashboard, multi-party setup, SSO)
-docker compose up -d --wait    # boots api + worker + scribe + postgres + redis
-npm run e2e:install            # one-time: pull chromium
-npm run e2e                    # ~30 s on a warm cache
+# 2. Unit (Vitest, both packages)
+npm test                       # frontend
+(cd apps/api && npm test)      # api (88 tests: safety checks, comprehend mapping, drug interactions, …)
+
+# 3. Stack up + frontend image current (see gotcha above)
+docker compose up -d --wait
+docker compose exec -T api node dist/db/migrate.js
+# reset owner password (one-liner in "Run it locally")
+
+# 4. E2E UI suite (Playwright, desktop-chrome + mobile-safari)
+npm run e2e:install            # one-time: pull browsers
+OWNER_EMAIL=admin@fanoni.local OWNER_PASSWORD=test-admin-001 \
+  E2E_BASE_URL=http://localhost:8088 npx playwright test --reporter=line
+# Repeated runs can trip the login rate limiter (429s masquerade as
+# WebKit timeouts) — remedy: reset the owner password + restart api/scribe.
+
+# 5. API contract sweep — 60 checks across the whole surface,
+#    positive + negative (401/403/404/409/400 + safety-blocked)
+OWNER_PASSWORD=test-admin-001 node e2e/reports/api-validation.mjs
+
+# 6. AWS verification — ICD-10 provenance distribution for recent visits
+OWNER_PASSWORD=test-admin-001 node e2e/reports/aws-augment-report.mjs
+
+# 7. Patient↔doctor simulation through the REAL pipeline (macOS:
+#    synthesizes two-voice audio via `say`; ~1 min + Gemini tokens)
+OWNER_PASSWORD=test-admin-001 node e2e/sim/run.mjs \
+  e2e/sim/scenarios/htn-t2dm-chest-pain.scenario.mjs
+```
+
+A change is "done" when 1–5 are green; clinical-behavior changes also
+run 6–7. Production verification after deploy:
+`PROD_OWNER_PASSWORD=… node e2e/prod-smoke.mjs` (never triggers real
+transcription).
+
+```sh
 
 # Coding regression — live Gemini calls against 4 specialty scenarios
 # (pediatric febrile seizure, surgical appendicitis, psych MDD+SI, ED anaphylaxis)
