@@ -28,18 +28,18 @@
   --brand-tint:   var(--o-50);
   --brand-tint-2: var(--o-100);
 
-  /* --- Warm neutrals --- */
-  --bg:        #faf7f3;
-  --bg-2:      #f4efe8;
+  /* --- White neutrals (terracotta brand kept) --- */
+  --bg:        #ffffff;
+  --bg-2:      #f6f7f9;
   --surface:   #ffffff;
-  --surface-2: #fbf8f4;
-  --line:      #ece4d9;
-  --line-2:    #e1d6c8;
+  --surface-2: #f9fafb;
+  --line:      #e8eaed;
+  --line-2:    #d6d9de;
 
-  --ink:       #2a2018;   /* primary text, warm near-black */
-  --ink-2:     #5b5043;   /* secondary */
-  --muted:     #8c8073;   /* tertiary / labels */
-  --faint:     #b3a899;
+  --ink:       #1a1d23;   /* primary text, neutral near-black */
+  --ink-2:     #4a4f57;   /* secondary */
+  --muted:     #7a808a;   /* tertiary / labels */
+  --faint:     #aab0ba;
 
   /* status (kept minimal, orange-leaning) */
   --ok:        var(--o-600);

@@ -40,22 +40,22 @@
   --brand-500: var(--o-500);
 
   /* Surfaces (light, warm neutrals) */
-  --bg:        #faf7f3;
+  --bg:        #ffffff;
   --surface:   #ffffff;
-  --surface-2: #f4efe8;
-  --surface-3: #ece4d9;
+  --surface-2: #f6f7f9;
+  --surface-3: #eceef1;
   --overlay:   rgba(42, 32, 24, 0.45);
 
   /* Borders */
-  --border:        #ece4d9;
-  --border-strong: #e1d6c8;
-  --hairline:      rgba(42,32,24,0.06);
+  --border:        #e8eaed;
+  --border-strong: #d6d9de;
+  --hairline:      rgba(20,22,28,0.06);
 
   /* Text (warm ink) */
-  --fg:        #2a2018;
-  --fg-2:      #5b5043;
-  --fg-3:      #8c8073;
-  --fg-4:      #b3a899;
+  --fg:        #1a1d23;
+  --fg-2:      #4a4f57;
+  --fg-3:      #7a808a;
+  --fg-4:      #aab0ba;
   --on-brand:  #fdf4ec;
 
   /* Interactive accent (was blue; now terracotta — CTAs, links, doctor speaker) */
