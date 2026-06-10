@@ -71,10 +71,13 @@ export function createApp() {
     message: { error: 'rate-limited', message: 'Too many attempts. Try again in a minute.' },
   }));
 
-  // Looser overall limit.
+  // Looser overall limit. Non-production gets headroom for the Playwright
+  // suite — as it grew (v2-live polls visit status via the API) a full run
+  // crossed 300 req/min and later-scheduled tests 429'd, the same failure
+  // mode as the 2026-05-26 login-limiter incident above.
   app.use('/api', rateLimit({
     windowMs: 60_000,
-    max: 300,
+    max: env.NODE_ENV === 'production' ? 300 : 1500,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'rate-limited', message: 'Rate limit exceeded.' },

@@ -12,11 +12,31 @@ import {
   team as teamApi,
   tenant as tenantApi,
   visits as visitsApi,
+  ApiError,
   type ApiAuditEvent,
   type ApiPatient,
   type ApiUser,
   type ApiVisit,
 } from '../lib/api';
+
+/* Action bridge for the proto screens (W2): real sign / retry / refresh.
+ * Installed once at module load; V2App sets window.fanoniReload. */
+(window as unknown as { fanoniVisits: unknown }).fanoniVisits = {
+  sign: async (id: string) => {
+    try {
+      return await visitsApi.sign(id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        throw new Error(err.message || 'Signing blocked by a critical safety alert.');
+      }
+      throw err;
+    }
+  },
+  amend: (id: string, body: Parameters<typeof visitsApi.amend>[1]) => visitsApi.amend(id, body),
+  edit: (id: string, body: Parameters<typeof visitsApi.edit>[1]) => visitsApi.edit(id, body),
+  transcribe: (id: string) => visitsApi.transcribe(id),
+  audioUrl: (id: string) => visitsApi.audioUrl(id),
+};
 
 /* ---------- formatting helpers (match the mock data's shapes) ---------- */
 
@@ -118,7 +138,7 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
   const canAudit = user.role === 'Owner' || user.role === 'Admin';
 
   const [visitsRes, patientsRes, teamRes, auditRes, tenantRes] = await Promise.allSettled([
-    visitsApi.list().then((r) => r.visits),
+    visitsApi.list({ limit: 200 }).then((r) => r.visits),
     patientsApi.list().then((r) => r.patients),
     teamApi.list().then((r) => r.team),
     canAudit ? auditApi.list({ limit: 50 }).then((r) => r.events) : Promise.resolve<ApiAuditEvent[]>([]),

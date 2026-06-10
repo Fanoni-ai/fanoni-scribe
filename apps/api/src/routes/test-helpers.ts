@@ -38,6 +38,9 @@ const SeedSignedInput = z.object({
   /* Free-form SOAP shape — the schema is enforced by visit detail rendering,
    * not at write time. Tests pass whatever shape they want to drive the UI. */
   soap: z.record(z.string(), z.unknown()).optional(),
+  /* 'draft' seeds an unsigned note (signed_by/signed_at NULL) so specs can
+   * exercise the review-and-sign flow; default stays 'signed'. */
+  status: z.enum(['signed', 'draft']).optional().default('signed'),
 });
 
 testHelpersRouter.post('/visit-as-signed', async (req, res, next) => {
@@ -64,8 +67,9 @@ testHelpersRouter.post('/visit-as-signed', async (req, res, next) => {
             signed_by, signed_at)
          VALUES ($1, $2, $3, $4,
                  $5, $6::jsonb,
-                 'signed', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '50 minutes', 600,
-                 $4, NOW())`,
+                 $7, NOW() - INTERVAL '1 hour', NOW() - INTERVAL '50 minutes', 600,
+                 CASE WHEN $7 = 'signed' THEN $4 END,
+                 CASE WHEN $7 = 'signed' THEN NOW() END)`,
         [
           id,
           req.user!.tid,
@@ -73,6 +77,7 @@ testHelpersRouter.post('/visit-as-signed', async (req, res, next) => {
           req.user!.sub,
           input.chiefComplaint ?? null,
           input.soap ? JSON.stringify(input.soap) : null,
+          input.status,
         ],
       );
 
