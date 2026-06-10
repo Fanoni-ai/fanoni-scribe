@@ -37,3 +37,4 @@ prod-*.png
 
 # Playwright auth state (captured by global-setup, never commit)
 /e2e/.auth/
+e2e/sim/.reports/

@@ -146,3 +146,61 @@ Three personas — Maria Reyes (45F, productive cough), James Okafor (62M, T2DM 
 - Multi-language transcription (v1.5)
 - Native iOS/Android (PWA only)
 - Hospital-grade Epic / Cerner integration (v1.5)
+
+## 15. E2E conventions + simulation harness (issue #57)
+
+### E2E spec conventions (enforced for all `e2e/tests/v2-*.spec.ts`)
+- **One spec per module**, named `v2-<module>.spec.ts`; green on BOTH
+  Playwright projects (desktop-chrome + mobile-safari) before merge.
+- **Seed via API only** — `createTestPatient(request, token)`,
+  `POST /api/_test/visit-as-signed` (`status: 'signed' | 'draft'`),
+  `POST /api/_test/sign-consent`. Never rely on pre-existing rows
+  (CLAUDE.md gotcha 10). Helper order: `loginAsOwner(page)` →
+  `page.context().request` → `getAccessToken` (gotcha 9).
+- Assert **UI and API readback** (e.g. after Sign: badge flips AND
+  `GET /visits/:id` shows `signedAt`).
+- **Rate-limit discipline**: login is limited 10/min (prod) / 200/min
+  (dev), global `/api` 300/min. Repeated local runs trip it — failures
+  surface as 429s that look like WebKit navigation timeouts. Remedy:
+  reset the owner password (CLAUDE.md one-liner) and
+  `docker compose restart api worker && docker compose restart scribe`
+  (the scribe restart also clears stale nginx upstreams, gotcha 12).
+- Frontend changes need `docker compose build scribe && up -d scribe`
+  before the suite sees them (gotcha 1).
+- Failure artifacts (screenshot + error-context.md) land in
+  `e2e/.artifacts/` — attach to the PR when a fix claims to address one.
+
+### Patient↔doctor simulation harness (`e2e/sim/`)
+Runs scripted clinical encounters through the REAL pipeline (Gemini +
+optional Comprehend augment). Costs tokens — run on demand, never in
+default CI.
+
+```sh
+# 1. stack up + owner password known (CLAUDE.md preflight)
+# 2. run a scenario end-to-end (synthesizes audio via macOS `say`):
+OWNER_PASSWORD=test-admin-001 node e2e/sim/run.mjs \
+  e2e/sim/scenarios/htn-t2dm-chest-pain.scenario.mjs
+```
+
+- **Scenario files** (`e2e/sim/scenarios/*.scenario.mjs`): patient,
+  chiefComplaint, `mode: record|dictate`, two-voice `dialogue`
+  (doctor=Samantha, patient=Fred — distinct voices help diarization),
+  and `criteria`: `requiredIcd[]` (prefix match), `forbiddenTerms[]`
+  (hallucination traps over the flattened SOAP), `expectedAlerts[]`
+  (safety-alert kinds; empty asserts no criticals), `medList[]`,
+  `hpiMustInclude[]`.
+- **Runner** (`run.mjs`): login → seed patient/visit/consent → synth +
+  upload → transcribe → poll (3s × 300s) → evaluate → JSON report in
+  `e2e/sim/.reports/<id>.json` + exit code.
+- **Synthesizer** (`synth.mjs`): per-line `say` → 16 kHz mono PCM WAV →
+  in-process RIFF concat (no ffmpeg dependency). macOS-only by design.
+- Legacy probe scripts (`three-patient-simulation`, `trap-comprehend`,
+  `two-case-comprehend`, `coding-4-scenarios`, `rare-condition`,
+  `psych-only`, `anaph-only`) are being ported into scenario files;
+  delete each original after a parity run (tracked in #57).
+
+### AWS verification
+`node e2e/reports/aws-augment-report.mjs` prints the ICD-10 provenance
+distribution (VERIFIED / AWS-ONLY / LLM-ONLY) for the last N visits and
+fails if the augment claims active but produced nothing. Full runbook:
+`docs/AWS_VERIFICATION.md`.
