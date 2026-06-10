@@ -1112,9 +1112,12 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Convenience for dev seeding only. Disabled when ALLOW_DEV_SIGNUP is unset.
+// Convenience for dev seeding only — mints an arbitrary-tenant/arbitrary-role
+// (incl. Owner) account, so it is HARD-disabled in production regardless of
+// ALLOW_DEV_SIGNUP (security audit 2026-06-09: the env flag alone could leak
+// to prod and allow Owner-account creation). Matches the /api/_test/* posture.
 authRouter.post('/_dev/signup', async (req, res, next) => {
-  if (process.env.ALLOW_DEV_SIGNUP !== '1') {
+  if (env.NODE_ENV === 'production' || process.env.ALLOW_DEV_SIGNUP !== '1') {
     res.status(404).end();
     return;
   }
