@@ -145,6 +145,14 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     tenantApi.get(),
   ]);
 
+  /* S1: the core clinical fetches failing means we have nothing real to
+   * show — reject so V2App's LiveGate fails loud instead of rendering a
+   * silently-empty (or stale) workspace. Secondary fetches (team/audit/
+   * tenant) stay best-effort. */
+  if (visitsRes.status === 'rejected' && patientsRes.status === 'rejected') {
+    throw visitsRes.reason instanceof Error ? visitsRes.reason : new Error('live data unavailable');
+  }
+
   const apiVisits = visitsRes.status === 'fulfilled' ? visitsRes.value : [];
   const apiPatients = patientsRes.status === 'fulfilled' ? patientsRes.value : [];
   const apiTeam = teamRes.status === 'fulfilled' ? teamRes.value : [];
