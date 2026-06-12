@@ -122,7 +122,12 @@
           D.schedule.map((s, i) => {
             const p = D.byId(s.patient);
             if (!p) return null;
-            return React.createElement('button', { key: i, onClick: () => openVisit(s.visitId || (s.status === 'signed' ? 'v4' : 'v3')),
+            /* B1: never fall back to mock visit ids on live data — the
+             * demo fallback only applies to the sample dataset. */
+            return React.createElement('button', { key: i, onClick: () => {
+              const vid = s.visitId || (!D.live && (s.status === 'signed' ? 'v4' : 'v3')) || null;
+              if (vid) openVisit(vid);
+            },
               style: { display: 'flex', alignItems: 'center', gap: 16, width: '100%', textAlign: 'left', padding: '14px 8px', borderRadius: 12, border: 'none', background: 'transparent', borderTop: i ? '1px solid var(--line)' : 'none', cursor: 'pointer' },
               onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
               onMouseLeave: e => e.currentTarget.style.background = 'transparent' },

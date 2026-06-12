@@ -59,13 +59,18 @@ export default function V2App() {
   const [seatsFull, setSeatsFull] = useState(() => ls.get('seatsFull', '0') === '1');
   const [route, setRoute] = useState(() => ls.get('route', 'landing'));
   const [dataTick, setDataTick] = useState(0);   // bumps when live DATA lands
+  /* live-data gate: the workspace renders ONLY once real data is in.
+   * In production a load failure shows an error screen — never the
+   * pack's sample patients (S1 in DESIGN_V2_PRODUCTION_REVIEW.md). */
+  const [dataState, setDataState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   /* real role from the session; the preview select can act *down* from it */
   const realRole = user ? user.role.toLowerCase() : DEFAULTS.role;
   const role = previewRole ?? realRole;
-  const [visitId, setVisitId] = useState(() => ls.get('visit', 'v4'));
-  const [templateId, setTemplateId] = useState(() => ls.get('template', 't1'));
-  const [patientId, setPatientId] = useState(() => ls.get('patient', 'sofia'));
+  /* empty defaults — never seed entity ids from the mock dataset (B5) */
+  const [visitId, setVisitId] = useState(() => ls.get('visit', ''));
+  const [templateId, setTemplateId] = useState(() => ls.get('template', ''));
+  const [patientId, setPatientId] = useState(() => ls.get('patient', ''));
   const [recording, setRecording] = useState<string | boolean | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -85,8 +90,18 @@ export default function V2App() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    const reload = () => loadLiveData(user).then(() => { if (!cancelled) setDataTick((t) => t + 1); })
-      .catch(() => { /* screens fall back to the pack's sample data */ });
+    const reload = () => {
+      setDataState('loading');
+      return loadLiveData(user)
+        .then(() => { if (!cancelled) { setDataTick((t) => t + 1); setDataState('ready'); } })
+        .catch(() => {
+          if (cancelled) return;
+          /* DEV: fall back to the pack's sample data so the prototype
+           * stays explorable offline. PROD: fail loud — a clinician
+           * must never mistake sample patients for real ones. */
+          setDataState(import.meta.env.DEV ? 'ready' : 'error');
+        });
+    };
     w.fanoniReload = reload;          // proto screens call this after sign/retry
     void reload();
     return () => { cancelled = true; delete w.fanoniReload; };
@@ -121,6 +136,9 @@ export default function V2App() {
   const toast = w.fanoniToast;
   const go = (id: string) => {
     if (id === '__logout') {
+      /* drop persisted entity pointers — ids tied to PHI shouldn't
+       * survive the session on shared terminals (S2) */
+      for (const k of ['visit', 'patient', 'template', 'route']) localStorage.removeItem(`fanoniV2.${k}`);
       void signOut().finally(() => { setRoute('landing'); window.scrollTo(0, 0); });
       return;
     }
@@ -136,7 +154,15 @@ export default function V2App() {
   if (route === 'landing') body = h(w.Landing, { go });
   else if (route === 'signin') body = h(w.SignIn, { go });
   else if (route === 'signup') body = h(w.SignUp, { go });
-  else {
+  else if (!user || dataState !== 'ready') {
+    /* workspace routes render only with a session AND live data (S1);
+     * until then: loading shell, or a loud error with retry. */
+    body = h(LiveGate, {
+      state: !user || dataState === 'loading' ? 'loading' : 'error',
+      onRetry: () => { if (w.fanoniReload) void w.fanoniReload(); },
+      onSignOut: () => go('__logout'),
+    });
+  } else {
     let inner;
     if (!w.routeAllowed(role, route)) inner = h(w.NoAccess, { route, go });
     else if (route === 'visit') inner = h(w.VisitDetail, { visitId, go });
@@ -172,7 +198,45 @@ export default function V2App() {
           h(w.ToastHost, null),
         ),
       )}
-      <PreviewBar role={role} setRole={(r) => setPreviewRole(r === realRole ? null : r)} brand={brand} setBrand={setBrand} seatsFull={seatsFull} setSeatsFull={setSeatsFull} />
+      {import.meta.env.DEV && (
+        <PreviewBar role={role} setRole={(r) => setPreviewRole(r === realRole ? null : r)} brand={brand} setBrand={setBrand} seatsFull={seatsFull} setSeatsFull={setSeatsFull} />
+      )}
+    </div>
+  );
+}
+
+/* Gate shown on workspace routes while live data loads — and the loud
+ * failure state that replaces the old silent fall-back to sample
+ * patients (S1/P9 in DESIGN_V2_PRODUCTION_REVIEW.md). */
+function LiveGate({ state, onRetry, onSignOut }: {
+  state: 'loading' | 'error'; onRetry: () => void; onSignOut: () => void;
+}) {
+  return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+      <div className="card" style={{ padding: '48px 56px', textAlign: 'center', maxWidth: 440 }}>
+        {state === 'error' ? (
+          <>
+            <h3 style={{ fontSize: 19, fontWeight: 700 }}>We couldn&rsquo;t load your clinic&rsquo;s data</h3>
+            <p style={{ color: 'var(--muted)', marginTop: 10, lineHeight: 1.5 }}>
+              The server didn&rsquo;t respond, and patient data can&rsquo;t be shown until it does.
+              Check your connection and try again.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 22 }}>
+              <button className="btn btn-ghost" onClick={onSignOut}>Sign out</button>
+              <button className="btn btn-primary" onClick={onRetry}>Retry</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div aria-label="Loading" style={{
+              width: 28, height: 28, margin: '0 auto', borderRadius: '50%',
+              border: '3px solid var(--line)', borderTopColor: 'var(--o-500)',
+              animation: 'spin 0.9s linear infinite',
+            }} />
+            <p style={{ color: 'var(--muted)', marginTop: 16 }}>Loading your workspace&hellip;</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }
