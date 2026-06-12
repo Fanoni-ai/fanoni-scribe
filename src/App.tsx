@@ -7,8 +7,6 @@ import { AuthSplit } from './components/AuthSplit';
 
 const V2AppLazy = lazy(() => import('./v2/V2App'));
 
-import { SplashPage } from './pages/mobile/SplashPage';
-import { LandingPage } from './pages/web/LandingPage';
 import { LoginPage } from './pages/mobile/LoginPage';
 import { SignupPage } from './pages/web/SignupPage';
 import { LegalPage } from './pages/web/LegalPage';
@@ -140,12 +138,14 @@ function LegacyVisit({ kind }: { kind: 'consent' | 'record' | 'review' }) {
   return <Navigate to={`/web/visits/${id}/${kind}`} replace />;
 }
 
-/* `/` — V2 marketing landing on desktop; the PWA splash (install prompt,
- * mobile-first hero) on narrow viewports. Width check happens once at
- * render; a resize across the boundary just needs a reload, which is the
- * same trade-off the rest of the responsive shell makes. */
+/* `/` — the V2 design (Figma) is the product's front door: its landing
+ * for signed-out users, the workspace for signed-in ones (V2App handles
+ * both). The legacy shell stays reachable at /web/* and /login until the
+ * Phase 5 cutover deletes it (docs/DESIGN_V2_PRODUCTION_REVIEW.md). */
 function HomeGate() {
-  const isDesktop = typeof window !== 'undefined'
-    && window.matchMedia('(min-width: 768px)').matches;
-  return isDesktop ? <LandingPage /> : <SplashPage />;
+  return (
+    <Suspense fallback={null}>
+      <V2AppLazy />
+    </Suspense>
+  );
 }
