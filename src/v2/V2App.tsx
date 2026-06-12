@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth-context';
 import { loadLiveData } from './live-data';
 import { ForgotPassword, ResetPassword, AcceptInvite } from './auth-screens';
+import { LegalDoc } from './legal';
 import { RecordFlowLive } from './RecordFlowLive';
 
 import './globals';            // window.React — MUST precede proto imports
@@ -44,13 +45,17 @@ w.FANONI_LIVE_BUILD = !import.meta.env.DEV;
 
 /* ---- brand preset scales (verbatim from Fanoni.html) ---- */
 const SCALES: Record<string, { name: string; s: Record<string, string> }> = {
+  '#1f6db2': { name: 'Fanoni Blue', s: { 50: '#eef5fb', 100: '#d8e8f5', 150: '#c0daf0', 200: '#9cc5e6', 300: '#6ea9d8', 400: '#4288c5', 500: '#1f6db2', 600: '#185a96', 700: '#14497a', 800: '#11395e', 900: '#0c2740', 950: '#071a2c' } },
   '#c2641c': { name: 'Terracotta', s: { 50: '#fdf4ec', 100: '#f9e6d4', 150: '#f4d6ba', 200: '#edbf95', 300: '#e2a06a', 400: '#d57f3f', 500: '#c2641c', 600: '#a85316', 700: '#8a4214', 800: '#6b3413', 900: '#4a2511', 950: '#311807' } },
   '#e8660a': { name: 'Pumpkin',    s: { 50: '#fff4e9', 100: '#ffe6cc', 150: '#ffd6ab', 200: '#ffbe80', 300: '#ff9f4d', 400: '#fb7f1e', 500: '#e8660a', 600: '#cc5306', 700: '#a3410a', 800: '#7d330e', 900: '#52220c', 950: '#331405' } },
   '#a14a2c': { name: 'Clay',       s: { 50: '#fbf2ee', 100: '#f5e0d6', 150: '#eccab9', 200: '#dfac93', 300: '#cc8466', 400: '#b86345', 500: '#a14a2c', 600: '#8a3d23', 700: '#6f3120', 800: '#56281c', 900: '#3a1b14', 950: '#260f0a' } },
   '#d26a0a': { name: 'Marigold',   s: { 50: '#fff5e6', 100: '#ffe7c2', 150: '#fed79c', 200: '#fbc06b', 300: '#f5a23a', 400: '#ea8316', 500: '#d26a0a', 600: '#b35608', 700: '#8f430c', 800: '#6e340f', 900: '#48220b', 950: '#2e1505' } },
 };
 
-const DEFAULTS = { brand: '#d26a0a', role: 'owner', seatsFull: false };
+/* Brand = the Figma file's blue, exactly (#1f6db2 + derived scale).
+ * The terracotta presets stay available in the DEV PreviewBar only. */
+const FIGMA_BLUE = '#1f6db2';
+const DEFAULTS = { brand: FIGMA_BLUE, role: 'owner', seatsFull: false };
 const ROLES = ['owner', 'admin', 'provider', 'reviewer'];
 
 const ls = {
@@ -64,6 +69,7 @@ const ls = {
 const ROUTE_PATH: Record<string, string> = {
   landing: '/', signin: '/signin', signup: '/signup',
   'forgot-password': '/forgot-password', 'reset-password': '/reset-password', 'accept-invite': '/accept-invite',
+  baa: '/baa', privacy: '/privacy',
   dashboard: '/dashboard', visits: '/visits', patients: '/patients', team: '/team',
   analytics: '/analytics', settings: '/settings', templates: '/templates', community: '/community',
   forms: '/forms', audit: '/audit', billing: '/billing', profile: '/profile',
@@ -86,13 +92,15 @@ function parsePath(pathname: string): Parsed {
   return { route, visitId: '', patientId: '', templateId: '' };
 }
 
-const MARKETING = new Set(['landing', 'signin', 'signup', 'forgot-password', 'reset-password', 'accept-invite']);
+const MARKETING = new Set(['landing', 'signin', 'signup', 'forgot-password', 'reset-password', 'accept-invite', 'baa', 'privacy']);
 
 export default function V2App() {
   const { user, loading: authLoading, signIn, signOut, signUp } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [brand, setBrand] = useState(() => ls.get('brand', DEFAULTS.brand));
+  /* production renders the Figma brand exactly; the brand picker (and a
+   * previously stored choice) only applies in DEV via the PreviewBar */
+  const [brand, setBrand] = useState(() => (import.meta.env.DEV ? ls.get('brand', DEFAULTS.brand) : DEFAULTS.brand));
   const [previewRole, setPreviewRole] = useState<string | null>(null);
   const [seatsFull, setSeatsFull] = useState(() => ls.get('seatsFull', '0') === '1');
   const [dataTick, setDataTick] = useState(0);   // bumps when live DATA lands
@@ -149,6 +157,7 @@ export default function V2App() {
    * No — both mint a fresh session; signed-in users go to the app.) */
   useEffect(() => {
     if (authLoading) return;
+    if (route === 'baa' || route === 'privacy') return;   // legal docs are readable signed-in or out
     if (user && onMarketing) navigate('/dashboard', { replace: true });
     if (!user && !onMarketing) navigate('/signin', { replace: true });
   }, [user, authLoading, onMarketing, navigate]);
@@ -191,6 +200,7 @@ export default function V2App() {
   else if (route === 'forgot-password') body = h(ForgotPassword, { go });
   else if (route === 'reset-password') body = h(ResetPassword, { go });
   else if (route === 'accept-invite') body = h(AcceptInvite, { go });
+  else if (route === 'baa' || route === 'privacy') body = h(LegalDoc, { doc: route as 'baa' | 'privacy', go });
   else if (!user || dataState !== 'ready') {
     /* workspace routes render only with a session AND live data (S1);
      * until then: loading shell, or a loud error with retry. */

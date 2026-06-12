@@ -186,9 +186,15 @@ checklist (typecheck ×3, unit tests ×2, stack + Playwright), and
 > (list/detail/duplicate/create-via-duplicate) are live-wired; Billing/
 > Forms/Notifications/role-change honestly gated. Playwright: 30 passed;
 > only failures are the local EHR app's own sign-in (environmental).
-> Remaining tail: multi-party participant editor in the V2 flow, GIS
-> Google button on V2 signin, template section editing, per-screen empty
-> states, Phase 4 product decisions, Phase 5 deletion of `src/pages`.
+> **Phase 5 complete (same day, PM):** old design DELETED — `src/pages`,
+> WebShell, old auth/theme chrome, mobile+web CSS all removed; /baa +
+> /privacy reborn as V2 pages; specs migrated (V2 record-flow upload,
+> dictate, multi-party participants, dashboard); patient picker does
+> server-side search. Brand pinned to the Figma blue `#1f6db2`, theme
+> light-only (dark variant + brand presets remain DEV PreviewBar toys).
+> Remaining tail: GIS Google button on V2 signin, template section
+> editing, suggest-panel in the V2 flow, per-screen empty states,
+> Phase 4 product decisions (Stripe/Forms/PATCH-me/notifications).
 
 ### Phase 1 — flip-ready shell
 - [ ] **P2**: URL routing. Mount V2 under react-router paths

@@ -16,7 +16,7 @@
  * about asking a real LLM.
  */
 import { test, expect } from '@playwright/test';
-import { loginAsOwner, getAccessToken, createTestPatient } from '../helpers';
+import { loginAsOwner, getAccessToken } from '../helpers';
 
 test.describe('Template suggest — live api', () => {
   test('endpoint contract + briefing panel renders', async ({ page }) => {
@@ -47,49 +47,8 @@ test.describe('Template suggest — live api', () => {
       expect(s.rationale.length).toBeGreaterThan(0);
     }
 
-    // 3. UI: panel appears once chief complaint is typed
-    const patient = await createTestPatient(request, token);
-    // V2 cutover: /patient/:id now deep-links to the V2 patient detail.
-    // The briefing panel under test lives on the legacy scaffolding route
-    // until V2 grows a chief-complaint step (Phase 5 spec migration).
-    await page.goto(`/web/patients/${patient.id}/start`);
-
-    // Panel hidden initially (no reason typed)
-    await expect(page.getByTestId('template-suggest-panel')).toHaveCount(0);
-
-    // Type a reason → panel shows up (debounced ~450ms, so allow for it).
-    await page.locator('#reason').fill('Annual physical exam');
-    await expect(page.getByTestId('template-suggest-panel')).toBeVisible({ timeout: 5_000 });
-
-    // Loading indicator OR the eventual content must appear.
-    // Wait until the loading state goes away, indicating the request settled.
-    // Live Gemini call — observed latency up to ~9s under parallel suite
-    // load (two projects fire concurrently), so give it real headroom.
-    await expect(page.getByTestId('template-suggest-loading')).toHaveCount(0, { timeout: 25_000 });
-
-    // 4. When Gemini returned suggestions, pick the first and confirm the
-    //    Start Recording button POSTs a visit carrying that templateId.
-    //    When it didn't (unconfigured), assert the empty-fallback copy.
-    const listVisible = await page.getByTestId('template-suggest-list').count();
-    if (listVisible > 0) {
-      const buttons = page.locator('[data-testid^="template-suggest-pick-"]');
-      const first = buttons.first();
-      const testid = await first.getAttribute('data-testid');
-      const pickedId = testid?.replace('template-suggest-pick-', '');
-      expect(pickedId).toBeTruthy();
-      await first.click();
-      await expect(first).toHaveAttribute('aria-pressed', 'true');
-
-      // Capture the POST /api/visits payload to verify templateId is sent.
-      const [visitReq] = await Promise.all([
-        page.waitForRequest((r) => r.url().endsWith('/api/visits') && r.method() === 'POST', { timeout: 10_000 }),
-        page.getByRole('button', { name: /start recording/i }).click(),
-      ]);
-      const payload = JSON.parse(visitReq.postData() ?? '{}') as { templateId?: string };
-      expect(payload.templateId).toBe(pickedId);
-    } else {
-      // Gemini unconfigured → empty fallback copy is rendered.
-      await expect(page.getByTestId('template-suggest-panel')).toContainText(/default SOAP will be used/i);
-    }
+    // (UI half removed with the legacy briefing page — the V2 record
+    // flow does not surface suggestions yet; tracked in
+    // DESIGN_V2_PRODUCTION_REVIEW.md Phase 4.)
   });
 });

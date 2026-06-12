@@ -10,18 +10,21 @@
  * Figma refs: Record · 0 Setup (13057:2357), 1 Consent (12859:2357),
  * 2 Recording (12859:2390), 3 Processing (12859:2451).
  *
- * Known scope gap (tracked in DESIGN_V2_PRODUCTION_REVIEW.md): the
- * multi-party participant editor (interpreter/guardian) isn't in this
- * overlay yet; participants added via API still flow through the
- * multi-signer consent below.
+ * Multi-party visits: the setup step's participant editor adds anyone
+ * else in the room (guardian/interpreter/family); non-staff entries
+ * become required signers in the consent step.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ApiError,
   consents as consentsApi,
+  patients as patientsApi,
+  visitParticipants,
   visits as visitsApi,
+  SPEAKER_ROLE_LABEL,
   type ApiSignerSlot,
   type ApiVisit,
+  type SpeakerRole,
 } from '../lib/api';
 import { fmtRecordingTime, useRecorder } from '../lib/recorder';
 import { SignaturePad, type SignaturePadHandle } from '../components/SignaturePad';
@@ -165,10 +168,21 @@ function SelectPatient({ patients, onPick, onCancel }: {
   onPick: (id: string) => void; onCancel: () => void;
 }) {
   const [q, setQ] = useState('');
-  const list = useMemo(
-    () => patients.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8),
-    [patients, q],
-  );
+  /* server-side search — the workspace snapshot can be stale and the
+   * roster endpoint paginates, so the picker queries /patients?q=
+   * directly (debounced) instead of filtering a local copy */
+  const [roster, setRoster] = useState(patients);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      patientsApi.list(q.trim() || undefined)
+        .then((r) => setRoster(r.patients.map((p) => ({
+          id: p.id, name: p.name, mrn: p.mrn, sex: p.sex ?? '—', age: p.age ?? '' as const,
+        }))))
+        .catch(() => {});
+    }, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = useMemo(() => roster.slice(0, 8), [roster]);
   return (
     <>
       <Head title="New visit" sub="Who is this visit for?" />
@@ -212,6 +226,7 @@ function SetupStep({ visit, mode, setMode, tenant, onCancel, onContinue }: {
           </button>
         ))}
       </div>
+      <Participants visitId={visit.id} />
       <Muted style={{ fontSize: 13 }}>
         Documentation language: <b>{lang}</b> — clinic-wide, set in Settings.
       </Muted>
@@ -220,6 +235,56 @@ function SetupStep({ visit, mode, setMode, tenant, onCancel, onContinue }: {
         <button className="btn btn-primary" onClick={onContinue}>Continue to consent</button>
       </div>
     </>
+  );
+}
+
+/* Multi-party visits: anyone in the room beyond doctor+patient
+ * (guardian, interpreter, family, nurse). Non-staff participants become
+ * required consent signers — the consent step picks them up via
+ * requiredSignersForVisit on the backend. */
+const ADDABLE_ROLES: SpeakerRole[] = ['LEGAL_GUARDIAN', 'INTERPRETER', 'FAMILY_MEMBER', 'NURSE', 'OTHER_PROVIDER', 'OTHER'];
+function Participants({ visitId }: { visitId: string }) {
+  const [list, setList] = useState<Array<{ id: string; role: SpeakerRole; name: string | null }>>([]);
+  const [adding, setAdding] = useState(false);
+  const [role, setRole] = useState<SpeakerRole>('INTERPRETER');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const refresh = () => visitParticipants.list(visitId)
+    .then((r) => setList(r.participants.filter((p) => p.role !== 'DOCTOR' && p.role !== 'PATIENT')))
+    .catch(() => {});
+  useEffect(() => { void refresh(); }, [visitId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const add = () => {
+    if (busy) return;
+    setBusy(true);
+    visitParticipants.add(visitId, { role, name: name.trim() || null })
+      .then(() => { setName(''); setAdding(false); return refresh(); })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div style={{ marginBottom: 16 }} data-testid="v2-participants">
+      <div className="label-eyebrow" style={{ marginBottom: 8 }}>Also in the room</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {list.map((pt) => (
+          <div key={pt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 10, background: 'var(--surface-2)' }}>
+            <span style={{ fontSize: 13.5, fontWeight: 600 }}>{SPEAKER_ROLE_LABEL[pt.role]}</span>
+            <span style={{ fontSize: 13, color: 'var(--muted)', flex: 1 }}>{pt.name || '—'}</span>
+            <button className="btn btn-ghost" style={{ padding: '3px 9px', fontSize: 12 }} onClick={() => { void visitParticipants.remove(visitId, pt.id).then(refresh); }}>Remove</button>
+          </div>
+        ))}
+        {!adding ? (
+          <button className="btn btn-ghost" style={{ alignSelf: 'flex-start', padding: '7px 12px', fontSize: 13 }} onClick={() => setAdding(true)}>+ Add participant</button>
+        ) : (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <select className="field" style={{ flex: '0 0 170px', padding: '9px 10px', fontSize: 13.5 }} value={role} onChange={(e) => setRole(e.target.value as SpeakerRole)}>
+              {ADDABLE_ROLES.map((r) => <option key={r} value={r}>{SPEAKER_ROLE_LABEL[r]}</option>)}
+            </select>
+            <input className="field" style={{ flex: 1, padding: '9px 12px', fontSize: 13.5 }} placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
+            <button className="btn btn-primary" style={{ padding: '8px 14px', fontSize: 13 }} disabled={busy} onClick={add}>Add</button>
+            <button className="btn btn-ghost" style={{ padding: '8px 10px', fontSize: 13 }} onClick={() => setAdding(false)}>✕</button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -352,9 +417,8 @@ function RecordStep({ visit, mode, onDone, onError }: {
   useEffect(() => {
     if (!startedRef.current) { startedRef.current = true; void rec.start(); }
   }, [rec]);
-  useEffect(() => {
-    if (rec.state === 'denied' || rec.state === 'error') onError(rec.error ?? 'Microphone unavailable.');
-  }, [rec.state, rec.error, onError]);
+  /* mic denial is NOT fatal — the upload path below still works */
+  const micBlocked = rec.state === 'denied' || rec.state === 'error';
 
   async function stopAndUpload() {
     try {
@@ -368,10 +432,29 @@ function RecordStep({ visit, mode, onDone, onError }: {
     }
   }
 
+  /* alternative path: upload an existing audio file instead of the mic */
+  async function uploadFile(file: File) {
+    try {
+      setUploading(true);
+      rec.cancel();
+      void visitsApi.edit(visit.id, { mode: 'upload' }).catch(() => {});
+      await visitsApi.uploadAudio(visit.id, file, file.type || 'audio/mpeg');
+      await visitsApi.transcribe(visit.id);
+      onDone();
+    } catch (e) {
+      onError(e instanceof ApiError ? e.message : (e as Error).message);
+    }
+  }
+
   const live = rec.state === 'recording';
   return (
     <>
       <Head title={mode === 'dictate' ? 'Dictating' : 'Recording'} sub={`${visit.patientName} · say "stop recording" anytime to pause the room.`} />
+      {micBlocked && (
+        <Muted style={{ marginBottom: 14 }} >
+          Microphone unavailable ({rec.error ?? 'permission denied'}) — you can still upload an audio file below.
+        </Muted>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '22px 20px', borderRadius: 14, background: 'var(--surface-2)', marginBottom: 18 }}>
         <span style={{ width: 14, height: 14, borderRadius: '50%', background: live ? 'var(--danger, #dc2626)' : 'var(--faint)', animation: live ? 'pulse 1.2s ease-in-out infinite' : undefined }} />
         <span className="mono" style={{ fontSize: 28, fontWeight: 700, letterSpacing: '0.02em' }}>{fmtRecordingTime(rec.durationMs)}</span>
@@ -382,10 +465,15 @@ function RecordStep({ visit, mode, onDone, onError }: {
         </div>
       </div>
       {!confirming ? (
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
           <button className="btn btn-primary" style={{ padding: '13px 24px', fontSize: 15 }} disabled={!live} onClick={() => setConfirming(true)}>
             Stop &amp; generate note
           </button>
+          <label style={{ fontSize: 13, color: 'var(--muted)', cursor: uploading ? 'default' : 'pointer' }}>
+            or <span style={{ color: 'var(--o-700)', fontWeight: 600 }}>upload an audio file</span> instead
+            <input type="file" accept="audio/*" data-testid="v2-upload-audio" style={{ display: 'none' }} disabled={uploading}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadFile(f); }} />
+          </label>
         </div>
       ) : (
         <div style={{ textAlign: 'center' }}>

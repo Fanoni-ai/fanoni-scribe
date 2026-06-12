@@ -1,23 +1,25 @@
 import { expect, test } from '@playwright/test';
 import { loginAsOwner } from '../helpers';
 
-test.describe('Dashboard + Visits', () => {
+test.describe('Dashboard + Visits (V2)', () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop-chrome',
-      'Mobile project hits /worklist, covered by its own spec.');
+      'Workspace layout is validated once on desktop-chrome.');
   });
 
-  test('dashboard renders KPI tiles + today list', async ({ page }) => {
+  test('dashboard renders hero + today schedule', async ({ page }) => {
     await loginAsOwner(page);
-    await page.goto('/web');
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    // The dashboard always renders the today's-schedule section even when empty.
-    await expect(page.getByText(/today/i).first()).toBeVisible();
+    await page.goto('/dashboard');
+    const v2 = page.locator('.fanoni-v2');
+    await expect(v2.getByText(/Good (morning|afternoon|evening)/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(v2.getByRole('heading', { name: "Today's schedule" })).toBeVisible();
   });
 
-  test('visits list opens visit detail', async ({ page }) => {
+  test('visits deep link renders the V2 visits screen', async ({ page }) => {
     await loginAsOwner(page);
-    await page.goto('/web/visits');
-    await expect(page).toHaveURL(/\/web\/visits/);
+    await page.goto('/visits');
+    await expect(page).toHaveURL(/\/visits$/);
+    const v2 = page.locator('.fanoni-v2');
+    await expect(v2.getByRole('heading', { name: 'Visits' }).first()).toBeVisible({ timeout: 15_000 });
   });
 });
