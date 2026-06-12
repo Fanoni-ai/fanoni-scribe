@@ -41,8 +41,11 @@
                   React.createElement('div', { style: { fontSize: 36, fontWeight: 700 } }, '$245', React.createElement('span', { style: { fontSize: 15, fontWeight: 500, opacity: .8 } }, '/mo')),
                   React.createElement('div', { style: { fontSize: 13, color: 'rgba(255,255,255,.8)', marginTop: 2 } }, '5 seats \u00d7 $49'))),
               React.createElement('div', { style: { position: 'relative', display: 'flex', gap: 12, marginTop: 22 } },
-                React.createElement('button', { className: 'btn', style: { background: '#fff', color: 'var(--o-700)' } }, 'Upgrade plan'),
-                React.createElement('button', { className: 'btn', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.25)' } }, 'Change billing cycle'))),
+                window.DATA.live
+                  ? React.createElement('span', { className: 'badge', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '8px 14px', fontSize: 13.5 } }, 'Included during pilot \u2014 self-serve billing is coming soon')
+                  : React.createElement(React.Fragment, null,
+                      React.createElement('button', { className: 'btn', style: { background: '#fff', color: 'var(--o-700)' } }, 'Upgrade plan'),
+                      React.createElement('button', { className: 'btn', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.25)' } }, 'Change billing cycle')))),
             React.createElement('div', { style: { padding: 24 } },
               React.createElement('div', { className: 'label-eyebrow', style: { marginBottom: 16 } }, 'THIS PERIOD'),
               usageRow('Seats', '5 / 25', 20, '5 of 25 used'),
@@ -53,7 +56,7 @@
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)' } },
               React.createElement('div', { style: { width: 46, height: 32, borderRadius: 7, background: 'linear-gradient(135deg, var(--o-500), var(--o-700))', display: 'grid', placeItems: 'center', flex: 'none' } }, React.createElement(Icon, { name: 'card', size: 18, color: '#fff' })),
               React.createElement('div', { style: { flex: 1 } }, React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, 'Visa ending 4242'), React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Expires 09 / 2028')),
-              React.createElement('button', { className: 'btn btn-ghost' }, 'Update'))),
+              !window.DATA.live && React.createElement('button', { className: 'btn btn-ghost' }, 'Update'))),
         ),
         // invoices
         React.createElement(Bill, { pad: 0 },

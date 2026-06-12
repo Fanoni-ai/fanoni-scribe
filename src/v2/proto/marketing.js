@@ -70,14 +70,14 @@
     );
   }
 
-  function Field({ label, type = 'text', placeholder, value, onChange, icon, right }) {
+  function Field({ label, type = 'text', placeholder, value, onChange, icon, right, id }) {
     return React.createElement('div', { style: { marginBottom: 18 } },
       React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7 } },
         React.createElement('label', { className: 'label-eyebrow' }, label),
         right,
       ),
       React.createElement('div', { style: { position: 'relative' } },
-        React.createElement('input', { className: 'field', type, placeholder, value, onChange: e => onChange && onChange(e.target.value), style: icon ? { paddingRight: 44 } : {} }),
+        React.createElement('input', { className: 'field', id, type, placeholder, value, onChange: e => onChange && onChange(e.target.value), style: icon ? { paddingRight: 44 } : {} }),
         icon && React.createElement('span', { style: { position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)' } }, React.createElement(Icon, { name: icon, size: 17, color: 'var(--faint)' })),
       ),
     );
@@ -116,7 +116,7 @@
             agree && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           React.createElement('span', null, 'I agree to the ', React.createElement('b', { style: { color: 'var(--o-700)' } }, 'Business Associate Agreement'), ' on behalf of my clinic.'),
         ),
-        React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree && !busy ? 1 : 0.55, cursor: agree && !busy ? 'pointer' : 'not-allowed' } }, busy ? 'Creating clinic…' : 'Create clinic'),
+        React.createElement('button', { onClick: submit, disabled: !agree || busy, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree && !busy ? 1 : 0.55, cursor: agree && !busy ? 'pointer' : 'not-allowed' } }, busy ? 'Creating clinic…' : 'Create clinic'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'Already have an account? ',
           React.createElement('a', { onClick: () => go('signin'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Sign in')),
       ),
@@ -144,18 +144,20 @@
       React.createElement('div', { className: 'fade-up' },
         React.createElement('h2', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Welcome back'),
         React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, 'Sign in to your clinic workspace.'),
-        React.createElement(Field, { label: 'Email', type: 'email', value: email, onChange: setEmail }),
-        React.createElement(Field, { label: 'Password', type: 'password', value: password, onChange: setPassword, icon: 'lock',
-          right: React.createElement('a', { style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Forgot password?') }),
+        React.createElement(Field, { label: 'Email', type: 'email', id: 'email', value: email, onChange: setEmail }),
+        React.createElement(Field, { label: 'Password', type: 'password', id: 'password', value: password, onChange: setPassword, icon: 'lock',
+          right: React.createElement('a', { onClick: () => go('forgot-password'), style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Forgot password?') }),
         err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('label', { style: { display: 'flex', gap: 10, alignItems: 'center', fontSize: 14.5, color: 'var(--ink-2)', margin: '4px 0 22px', cursor: 'pointer' } },
           React.createElement('button', { type: 'button', onClick: () => setRemember(r => !r), style: { width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${remember ? 'var(--brand)' : 'var(--line-2)'}`, background: remember ? 'var(--brand)' : 'var(--surface)', display: 'grid', placeItems: 'center', flex: 'none', cursor: 'pointer' } },
             remember && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           'Remember me on this device'),
         React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: busy ? 0.6 : 1 } }, busy ? 'Signing in…' : 'Sign in'),
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
+        /* Google SSO button is a prototype stub (it faked a sign-in) —
+         * hidden on production builds until GIS wiring lands. */
+        !window.FANONI_LIVE_BUILD && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
           React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } }), 'or', React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } })),
-        React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
+        !window.FANONI_LIVE_BUILD && React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
           React.createElement(Icon, { name: 'google', size: 19, stroke: 0 }), 'Continue with Google'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'New to Fanoni? ',
           React.createElement('a', { onClick: () => go('signup'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Create a clinic')),
@@ -163,5 +165,5 @@
     );
   }
 
-  Object.assign(window, { Landing, SignUp, SignIn });
+  Object.assign(window, { Landing, SignUp, SignIn, AuthSplit, AuthField: Field });
 })();

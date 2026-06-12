@@ -851,6 +851,17 @@ export const templates = {
    *  if Gemini is unconfigured — UI should hide the panel in that case. */
   suggest: (body: { chiefComplaint: string; patientContext?: string; limit?: number }) =>
     api<{ suggestions: ApiTemplateSuggestion[] }>(`/templates/suggest`, { method: 'POST', body }),
+  create: (body: {
+    name: string; description?: string; category: ApiTemplate['category'];
+    sections: ApiTemplateSection[]; isDefault?: boolean;
+  }) => api<ApiTemplate>('/templates', { method: 'POST', body }),
+  update: (id: string, body: Partial<{
+    name: string; description: string | null; category: ApiTemplate['category'];
+    sections: ApiTemplateSection[]; isDefault: boolean;
+  }>) => api<ApiTemplate>(`/templates/${id}`, { method: 'PATCH', body }),
+  remove: (id: string) => api<{ ok: true }>(`/templates/${id}`, { method: 'DELETE' }),
+  /** Community templates are read-only — duplicate copies one into the tenant. */
+  duplicate: (id: string) => api<ApiTemplate>(`/templates/${id}/duplicate`, { method: 'POST' }),
 };
 
 export const clinical = {

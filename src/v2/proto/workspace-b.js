@@ -84,6 +84,27 @@
     const [pickRole, setPickRole] = React.useState(m ? m.role : 'Provider');
     const title = { role: 'Change role', remove: 'Remove member', resend: 'Resend invitation', invite: 'Invite member' }[type];
     const roleOpts = ['Owner', 'Admin', 'Provider', 'Reviewer'];
+    /* live wiring: invite goes through POST /api/team/invite; the other
+     * member actions have no backend endpoint yet and stay preview-only
+     * on live data (DESIGN_V2_PRODUCTION_REVIEW.md Phase 4). */
+    const live = !!D.live;
+    const gated = live && type !== 'invite';
+    const [invName, setInvName] = React.useState('');
+    const [invEmail, setInvEmail] = React.useState('');
+    const [busy, setBusy] = React.useState(false);
+    const [err, setErr] = React.useState(null);
+    const submit = () => {
+      if (!live || type !== 'invite') { onClose(); return; }
+      if (!invEmail.trim() || !invName.trim()) { setErr('Name and email are both required.'); return; }
+      setBusy(true); setErr(null);
+      window.fanoniTeam.invite({ name: invName.trim(), email: invEmail.trim(), role: pickRole })
+        .then((r) => {
+          window.fanoniToast('Invite sent', { body: r.emailSent ? `Invitation emailed to ${invEmail.trim()}.` : 'Invite created \u2014 email delivery is disabled in this environment.' });
+          if (window.fanoniReload) window.fanoniReload();
+          onClose();
+        })
+        .catch((e) => { setErr((e && e.message) || 'Invite failed.'); setBusy(false); });
+    };
     return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(42,32,24,.45)', display: 'grid', placeItems: 'center', padding: 24 } },
       React.createElement('div', { onClick: e => e.stopPropagation(), className: 'card fade-up', style: { width: 440, maxWidth: '100%', padding: 28, boxShadow: 'var(--sh-lg)' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 } },
@@ -102,15 +123,18 @@
             React.createElement('div', null, React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, r), React.createElement('div', { style: { fontSize: 12.5, color: 'var(--muted)' } }, (window.ROLES[r.toLowerCase()] || {}).desc)))),
         ),
         type === 'invite' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, margin: '6px 0 22px' } },
-          React.createElement('div', null, React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, 'Email'), React.createElement('input', { className: 'field', placeholder: 'name@clinic.com' })),
-          React.createElement(SSelect, { label: 'Role', value: 'Provider', options: roleOpts })),
+          React.createElement('div', null, React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, 'Name'), React.createElement('input', { className: 'field', placeholder: 'Dr. Lena Fox', value: invName, onChange: e => setInvName(e.target.value) })),
+          React.createElement('div', null, React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, 'Email'), React.createElement('input', { className: 'field', placeholder: 'name@clinic.com', value: invEmail, onChange: e => setInvEmail(e.target.value) })),
+          React.createElement(SSelect, { label: 'Role', value: pickRole, options: roleOpts, onChange: setPickRole }),
+          err && React.createElement('div', { role: 'alert', style: { padding: '9px 12px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13 } }, err)),
         (type === 'remove' || type === 'resend') && React.createElement('p', { style: { color: 'var(--ink-2)', fontSize: 14.5, lineHeight: 1.55, marginBottom: 22 } },
           type === 'remove' ? 'They will immediately lose access to this clinic. Their signed notes remain in the record. This cannot be undone.' : `We'll send a fresh invitation link to ${m && m.email}. The previous link will stop working.`),
 
+        gated && React.createElement('p', { style: { fontSize: 13, color: 'var(--muted)', marginBottom: 14 } }, 'Coming soon \u2014 this action isn\u2019t wired to the backend yet.'),
         React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12 } },
           React.createElement('button', { onClick: onClose, className: 'btn btn-ghost' }, 'Cancel'),
-          React.createElement('button', { onClick: onClose, className: 'btn btn-primary', style: type === 'remove' ? { background: 'var(--danger)' } : null },
-            { role: 'Save role', remove: 'Remove member', resend: 'Resend invite', invite: 'Send invite' }[type])),
+          React.createElement('button', { onClick: gated ? undefined : submit, disabled: gated || busy, className: 'btn btn-primary', style: Object.assign({}, type === 'remove' ? { background: 'var(--danger)' } : null, (gated || busy) ? { opacity: .5, cursor: 'not-allowed' } : null) },
+            busy ? 'Sending\u2026' : { role: 'Save role', remove: 'Remove member', resend: 'Resend invite', invite: 'Send invite' }[type])),
       ),
     );
   }
@@ -193,13 +217,14 @@
       background: v ? 'var(--brand)' : 'var(--line-2)', position: 'relative', transition: 'background .18s' } },
       React.createElement('span', { style: { position: 'absolute', top: 3, left: v ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'left .18s' } }));
   }
-  const SInp = ({ label, value, locked, full }) => React.createElement('div', { style: full ? { gridColumn: '1 / -1' } : null },
+  const SInp = ({ label, value, locked, full, onChange }) => React.createElement('div', { style: full ? { gridColumn: '1 / -1' } : null },
     React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, label),
-    React.createElement('input', { className: 'field', defaultValue: value, readOnly: locked, style: locked ? { background: 'var(--o-50)', borderColor: 'var(--o-100)', color: 'var(--o-700)' } : {} }),
+    React.createElement('input', Object.assign({ className: 'field', readOnly: locked, style: locked ? { background: 'var(--o-50)', borderColor: 'var(--o-100)', color: 'var(--o-700)' } : {} },
+      onChange ? { value: value == null ? '' : value, onChange: e => onChange(e.target.value) } : { defaultValue: value })),
   );
-  const SSelect = ({ label, value, options }) => React.createElement('div', null,
+  const SSelect = ({ label, value, options, onChange }) => React.createElement('div', null,
     React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, label),
-    React.createElement('select', { className: 'field', defaultValue: value, style: { cursor: 'pointer', appearance: 'none', backgroundImage: 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'16\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%238c8073\' stroke-width=\'2\' stroke-linecap=\'round\'%3E%3Cpath d=\'m6 9 6 6 6-6\'/%3E%3C/svg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 14px center', paddingRight: 40 } },
+    React.createElement('select', { className: 'field', ...(onChange ? { value, onChange: e => onChange(e.target.value) } : { defaultValue: value }), style: { cursor: 'pointer', appearance: 'none', backgroundImage: 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'16\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%238c8073\' stroke-width=\'2\' stroke-linecap=\'round\'%3E%3Cpath d=\'m6 9 6 6 6-6\'/%3E%3C/svg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 14px center', paddingRight: 40 } },
       (options || [value]).map((o, i) => React.createElement('option', { key: i }, o))),
   );
   function ToggleRow({ title, desc, on, last }) {
@@ -215,14 +240,74 @@
       desc && React.createElement('p', { style: { color: 'var(--muted)', fontSize: 14, marginTop: 5, marginBottom: 22 } }, desc),
       children);
   }
-  function SaveBar() {
-    return React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 4 } },
-      React.createElement('button', { className: 'btn btn-quiet' }, 'Cancel'),
-      React.createElement('button', { className: 'btn btn-primary' }, 'Save changes'));
+  function SaveBar({ onSave, busy } = {}) {
+    const gated = !!D.live && !onSave;   // wired sections pass onSave; the rest are preview-only on live data
+    return React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, marginTop: 4 } },
+      gated && React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)', marginRight: 'auto' } }, 'Preview \u2014 these controls aren\u2019t wired to your clinic yet.'),
+      React.createElement('button', { className: 'btn btn-quiet', disabled: gated, style: gated ? { opacity: .5, cursor: 'not-allowed' } : null }, 'Cancel'),
+      React.createElement('button', { className: 'btn btn-primary', disabled: gated || !!busy, onClick: onSave, style: gated ? { opacity: .5, cursor: 'not-allowed' } : null }, busy ? 'Saving\u2026' : 'Save changes'));
   }
   const grid = (cols, mb) => ({ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 18, marginBottom: mb });
 
+  /* live sections — bound to the real tenant settings (PATCH /api/tenant).
+   * Field set matches the backend contract: name/address/stateOfPractice/
+   * timezone, consentTemplate, audio+transcript retention. */
+  function useTenantSave() {
+    const [busy, setBusy] = React.useState(false);
+    const save = (patch) => {
+      setBusy(true);
+      window.fanoniTenant.save(patch)
+        .then(() => { window.fanoniToast('Settings saved', { body: 'Clinic configuration updated.' }); if (window.fanoniReload) window.fanoniReload(); })
+        .catch((e) => window.fanoniToast('Save failed', { body: (e && e.message) || 'Please try again.' }))
+        .finally(() => setBusy(false));
+    };
+    return { busy, save };
+  }
+  function TenantSectionLive() {
+    const t = D.tenant || {};
+    const [name, setName] = React.useState(t.name || '');
+    const [address, setAddress] = React.useState(t.address || '');
+    const [state, setState] = React.useState(t.stateOfPractice || '');
+    const [tz, setTz] = React.useState(t.timezone || 'America/Chicago');
+    const { busy, save } = useTenantSave();
+    return React.createElement(React.Fragment, null,
+      React.createElement(SCard, { title: 'Clinic profile', desc: 'Identifies your organisation on documents and the patient-facing consent screen.' },
+        React.createElement('div', { style: grid(2, 18) },
+          React.createElement(SInp, { label: 'Clinic name', value: name, onChange: setName }),
+          React.createElement(SInp, { label: 'State of practice', value: state, onChange: setState })),
+        React.createElement('div', { style: grid(2, 0) },
+          React.createElement(SInp, { label: 'Street address', value: address, onChange: setAddress }),
+          React.createElement(SInp, { label: 'Timezone (IANA)', value: tz, onChange: setTz }))),
+      React.createElement(SaveBar, { busy, onSave: () => save({ name, address, stateOfPractice: state, timezone: tz }) }));
+  }
+  function ConsentSectionLive() {
+    const t = D.tenant || {};
+    const [tpl, setTpl] = React.useState(t.consentTemplate || '');
+    const { busy, save } = useTenantSave();
+    return React.createElement(React.Fragment, null,
+      React.createElement(SCard, { title: 'Consent script', desc: 'Read or shown to the patient before a recorded visit. Placeholders: {provider}, {retention_days} \u2014 the retention number always reflects the Data-retention setting below.' },
+        React.createElement('textarea', { className: 'field', rows: 6, style: { resize: 'vertical', lineHeight: 1.55 }, value: tpl, onChange: e => setTpl(e.target.value), placeholder: 'Leave empty to use the standard consent copy.' })),
+      React.createElement(SaveBar, { busy, onSave: () => save({ consentTemplate: tpl.trim() ? tpl : null }) }));
+  }
+  function RetentionSectionLive() {
+    const t = D.tenant || {};
+    const [audio, setAudio] = React.useState(String(t.audioRetentionDays || 30));
+    const [txn, setTxn] = React.useState(String(t.transcriptRetentionDays || 365));
+    const { busy, save } = useTenantSave();
+    return React.createElement(React.Fragment, null,
+      React.createElement(SCard, { title: 'Retention periods', desc: 'How long each artifact is kept before automatic deletion. The audio number is quoted to patients on the consent screen and must match the storage lifecycle.' },
+        React.createElement('div', { style: grid(2, 0) },
+          React.createElement(SSelect, { label: 'Audio recordings (days)', value: audio, options: ['7', '14', '30', '60', '90'], onChange: setAudio }),
+          React.createElement(SSelect, { label: 'Transcripts (days)', value: txn, options: ['90', '180', '365', '1095', '2555'], onChange: setTxn }))),
+      React.createElement(SaveBar, { busy, onSave: () => save({ audioRetentionDays: Number(audio), transcriptRetentionDays: Number(txn) }) }));
+  }
+
   function SettingsContent({ id }) {
+    if (D.live) {
+      if (id === 'tenant') return React.createElement(TenantSectionLive);
+      if (id === 'consent') return React.createElement(ConsentSectionLive);
+      if (id === 'retention') return React.createElement(RetentionSectionLive);
+    }
     if (id === 'account') return React.createElement(React.Fragment, null,
       React.createElement(SCard, { title: 'About you', desc: 'This information appears on signed notes and audit records.' },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 18, marginBottom: 26 } },

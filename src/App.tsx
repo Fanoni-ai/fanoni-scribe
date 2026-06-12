@@ -3,16 +3,10 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { ThemeToggle } from './components/ThemeToggle';
 import { WebShell } from './components/WebShell';
 import { RequireAuth } from './components/RequireAuth';
-import { AuthSplit } from './components/AuthSplit';
 
 const V2AppLazy = lazy(() => import('./v2/V2App'));
 
-import { LoginPage } from './pages/mobile/LoginPage';
-import { SignupPage } from './pages/web/SignupPage';
 import { LegalPage } from './pages/web/LegalPage';
-import { ForgotPasswordPage } from './pages/web/ForgotPasswordPage';
-import { ResetPasswordPage } from './pages/web/ResetPasswordPage';
-import { AcceptInvitePage } from './pages/web/AcceptInvitePage';
 import { WorklistPage } from './pages/mobile/WorklistPage';
 import { BriefingPage } from './pages/mobile/BriefingPage';
 import { RecordingPage } from './pages/mobile/RecordingPage';
@@ -31,33 +25,25 @@ import { AdminPage } from './pages/web/AdminPage';
 import { AuditLogPage } from './pages/web/AuditLogPage';
 import { AnalyticsPage } from './pages/web/AnalyticsPage';
 
-/* Route topology (Phase 1 of shell unification):
+/* Route topology — V2 (the Figma design) IS the product:
  *
- *   Public:
- *     /         splash
- *     /login    login form
+ *   V2 catch-all (src/v2/V2App.tsx, lazy):
+ *     /                    landing (signed out) / redirect to dashboard
+ *     /signin /signup /forgot-password /reset-password /accept-invite
+ *     /dashboard /visits /visits/:id /patients /patients/:id
+ *     /team /analytics /settings /templates /templates/:id /community
+ *     /forms /audit /billing /profile
  *
- *   Authenticated, inside the responsive WebShell (sidebar + main):
- *     /web                         dashboard
- *     /web/visits                  visit list (desktop view)
- *     /web/visits/:id              visit detail / review
- *     /web/visits/:id/consent      patient consent screen
- *     /web/visits/:id/record       recording screen (mic + live preview)
- *     /web/visits/:id/review       review + sign (same page as detail)
- *     /web/patients                patient list
- *     /web/patients/:id            patient detail (with "Start visit" CTA)
- *     /web/patients/:id/start      briefing → creates visit → redirects to /web/visits/:id/consent
- *     /web/team, /web/analytics, /web/admin, /web/audit, /web/history
+ *   Static docs:  /baa /privacy
  *
- *   Legacy mobile-only routes (preserved for any bookmarked PWA URLs;
- *   redirect into the unified /web/* shell). The user no longer "falls out"
- *   of the desktop chrome into a mobile shell.
- *     /worklist                 → /web
- *     /history                  → /web/history
- *     /patient/:patientId       → /web/patients/:patientId/start
- *     /visit/:id/consent        → /web/visits/:id/consent
- *     /visit/:id/record         → /web/visits/:id/record
- *     /visit/:id/review         → /web/visits/:id/review
+ *   /web/* — the RETIRED shell. No UI links here anymore; it stays
+ *   mounted ONLY as scaffolding for the e2e specs that still drive the
+ *   old flows (multi-party consent, dictate/upload modes) until those
+ *   specs migrate to V2 (Phase 5 of DESIGN_V2_PRODUCTION_REVIEW.md
+ *   deletes the subtree + src/pages entirely).
+ *
+ *   Everything else legacy (/login, /worklist, /history, /today,
+ *   /patient/:id, /visit/:id/*) 30x-redirects into V2 paths.
  */
 
 export function App() {
@@ -65,26 +51,11 @@ export function App() {
     <>
       <ThemeToggle />
       <Routes>
-        {/* Public */}
-        <Route path="/" element={<HomeGate />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route path="/forgot-password" element={<AuthSplit><ForgotPasswordPage /></AuthSplit>} />
-        <Route path="/reset-password"  element={<AuthSplit><ResetPasswordPage /></AuthSplit>} />
-        <Route path="/accept-invite"   element={<AuthSplit><AcceptInvitePage /></AuthSplit>} />
+        {/* Static legal docs */}
         <Route path="/baa"     element={<LegalPage doc="baa" />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
 
-        {/* V2 design — the design pack's screens verbatim, running natively
-          * (mock data; API wiring lands per-screen). Lazy so the main bundle
-          * doesn't carry the prototype modules. */}
-        <Route path="/v2" element={
-          <Suspense fallback={null}>
-            <V2AppLazy />
-          </Suspense>
-        } />
-
-        {/* Web portal — single responsive shell that adapts at <1024px. */}
+        {/* Retired shell — e2e scaffolding only (see header comment). */}
         <Route path="/web" element={<RequireAuth><WebShell /></RequireAuth>}>
           <Route index                          element={<DashboardPage />} />
           <Route path="visits"                  element={<VisitsPage />} />
@@ -104,48 +75,43 @@ export function App() {
           <Route path="today"                   element={<WorklistPage />} />
         </Route>
 
-        {/* Legacy redirects — anything from the old mobile-only route tree
-         * lands at its /web equivalent so refresh/back/bookmarks keep working. */}
-        <Route path="/worklist"                  element={<Navigate to="/web/today" replace />} />
-        <Route path="/history"                   element={<Navigate to="/web/history" replace />} />
-        <Route path="/profile"                   element={<Navigate to="/web" replace />} />
-        <Route path="/settings"                  element={<Navigate to="/web/admin" replace />} />
-        <Route path="/patient/:patientId"        element={<LegacyToStart />} />
-        <Route path="/visit/:id/consent"         element={<LegacyVisit kind="consent" />} />
-        <Route path="/visit/:id/record"          element={<LegacyVisit kind="record" />} />
-        <Route path="/visit/:id/review"          element={<LegacyVisit kind="review" />} />
-        <Route path="/visit/:patientId/briefing" element={<LegacyToStart />} />
-        <Route path="/visit/new"                 element={<Navigate to="/web/patients" replace />} />
-        <Route path="/visit/:id/sign"            element={<LegacyVisit kind="review" />} />
+        {/* Legacy entry points → V2 equivalents */}
+        <Route path="/login"                     element={<Navigate to="/signin" replace />} />
+        <Route path="/v2"                        element={<Navigate to="/" replace />} />
+        <Route path="/v2/*"                      element={<Navigate to="/" replace />} />
+        <Route path="/worklist"                  element={<Navigate to="/dashboard" replace />} />
+        <Route path="/history"                   element={<Navigate to="/visits" replace />} />
+        <Route path="/today"                     element={<Navigate to="/dashboard" replace />} />
+        <Route path="/patient/:patientId"        element={<LegacyPatient />} />
+        <Route path="/visit/new"                 element={<Navigate to="/patients" replace />} />
+        <Route path="/visit/:id/consent"         element={<LegacyVisit />} />
+        <Route path="/visit/:id/record"          element={<LegacyVisit />} />
+        <Route path="/visit/:id/review"          element={<LegacyVisit />} />
+        <Route path="/visit/:id/sign"            element={<LegacyVisit />} />
+        <Route path="/visit/:patientId/briefing" element={<LegacyPatient />} />
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* V2 — the Figma design, every other path. */}
+        <Route path="*" element={
+          <Suspense fallback={null}>
+            <V2AppLazy />
+          </Suspense>
+        } />
       </Routes>
     </>
   );
 }
 
-/* Redirect a legacy /patient/:patientId → /web/patients/:patientId/start. */
-function LegacyToStart() {
+/* Legacy /patient/:patientId → the V2 patient detail. */
+function LegacyPatient() {
   const { patientId } = useParams<{ patientId: string }>();
-  if (!patientId) return <Navigate to="/web/patients" replace />;
-  return <Navigate to={`/web/patients/${patientId}/start`} replace />;
+  if (!patientId) return <Navigate to="/patients" replace />;
+  return <Navigate to={`/patients/${patientId}`} replace />;
 }
 
-/* Redirect a legacy /visit/:id/<kind> → /web/visits/:id/<kind>. */
-function LegacyVisit({ kind }: { kind: 'consent' | 'record' | 'review' }) {
+/* Legacy /visit/:id/<anything> → the V2 visit detail (record/consent run
+ * inside the V2 flow overlay now). */
+function LegacyVisit() {
   const { id } = useParams<{ id: string }>();
-  if (!id) return <Navigate to="/web/visits" replace />;
-  return <Navigate to={`/web/visits/${id}/${kind}`} replace />;
-}
-
-/* `/` — the V2 design (Figma) is the product's front door: its landing
- * for signed-out users, the workspace for signed-in ones (V2App handles
- * both). The legacy shell stays reachable at /web/* and /login until the
- * Phase 5 cutover deletes it (docs/DESIGN_V2_PRODUCTION_REVIEW.md). */
-function HomeGate() {
-  return (
-    <Suspense fallback={null}>
-      <V2AppLazy />
-    </Suspense>
-  );
+  if (!id) return <Navigate to="/visits" replace />;
+  return <Navigate to={`/visits/${id}`} replace />;
 }

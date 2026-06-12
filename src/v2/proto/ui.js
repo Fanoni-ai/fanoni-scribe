@@ -158,9 +158,11 @@
       React.createElement('div', { className: 'card', style: { position: 'absolute', top: 46, left: 6, width: 340, zIndex: 41, boxShadow: 'var(--sh-lg)', overflow: 'hidden' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--line)' } },
           React.createElement('h4', { style: { fontSize: 15 } }, 'Notifications'),
-          React.createElement('a', { style: { fontSize: 12.5, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer' } }, 'Mark all read')),
+          !window.DATA.live && React.createElement('a', { style: { fontSize: 12.5, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer' } }, 'Mark all read')),
         React.createElement('div', { style: { maxHeight: 340, overflowY: 'auto' } },
-          NOTIFS.map((n, i) => React.createElement('div', { key: i, style: { display: 'flex', gap: 12, padding: '13px 16px', borderTop: i ? '1px solid var(--line)' : 'none', background: n.unread ? 'var(--o-50)' : 'transparent' } },
+          window.DATA.live
+            ? React.createElement('div', { style: { padding: '26px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13.5 } }, 'You\u2019re all caught up \u2014 notifications are coming soon.')
+            : NOTIFS.map((n, i) => React.createElement('div', { key: i, style: { display: 'flex', gap: 12, padding: '13px 16px', borderTop: i ? '1px solid var(--line)' : 'none', background: n.unread ? 'var(--o-50)' : 'transparent' } },
             React.createElement('div', { style: { width: 34, height: 34, borderRadius: 9, background: 'var(--surface)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', flex: 'none' } },
               React.createElement(Icon, { name: n.icon, size: 16, color: 'var(--o-600)' })),
             React.createElement('div', { style: { flex: 1, minWidth: 0 } },

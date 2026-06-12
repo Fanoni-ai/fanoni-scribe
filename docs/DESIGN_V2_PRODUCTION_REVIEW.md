@@ -176,6 +176,20 @@ checklist (typecheck ×3, unit tests ×2, stack + Playwright), and
       emptied; persisted ids cleared on logout (S2).
 - [x] **P3**: PreviewBar renders only in dev builds.
 
+> **Cutover status 2026-06-12 (PM): Phases 1–3 shipped** on branch
+> `v2-phase0-safety-gates`. V2 serves every route (`/`, `/signin`,
+> `/dashboard`, `/visits/:id`, …); legacy paths redirect; `/web/*` is
+> unlinked e2e scaffolding only. Real record flow (visit create → mode
+> → annual multi-signer consent w/ signature + tenant retention →
+> MediaRecorder capture → upload → pipeline poll → real draft).
+> Settings (clinic/consent/retention), Team invite, and Templates
+> (list/detail/duplicate/create-via-duplicate) are live-wired; Billing/
+> Forms/Notifications/role-change honestly gated. Playwright: 30 passed;
+> only failures are the local EHR app's own sign-in (environmental).
+> Remaining tail: multi-party participant editor in the V2 flow, GIS
+> Google button on V2 signin, template section editing, per-screen empty
+> states, Phase 4 product decisions, Phase 5 deletion of `src/pages`.
+
 ### Phase 1 — flip-ready shell
 - [ ] **P2**: URL routing. Mount V2 under react-router paths
       (`/`, `/signin`, `/visits/:id`, `/patients/:id`, `/templates/:id`,

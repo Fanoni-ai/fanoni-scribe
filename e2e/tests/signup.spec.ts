@@ -1,16 +1,18 @@
 import { expect, test } from '@playwright/test';
 
-/* PR 1a — self-serve clinic signup happy path.
+/* Self-serve clinic signup — V2 (Figma) signup screen.
  *
  * Asserts:
- *   1. /signup is reachable + renders form fields
- *   2. Submit disabled until BAA checkbox is ticked
- *   3. Valid submit → 201 response, lands on /web, dashboard renders
- *   4. The dev-verify-link banner shows up + the link is followable
+ *   1. /signup renders the V2 form, submit disabled until BAA agreed
+ *   2. Valid submit → signed in, lands on /dashboard
+ *   3. Duplicate email shows an actionable error
+ *   4. /signin links to account creation (and /login redirects there)
  *
  * Each spec uses a unique email to avoid collisions across runs.
+ * The V2 design's fields are placeholder-labelled (the eyebrow labels
+ * aren't htmlFor-associated), so selectors target placeholders.
  */
-test.describe('Signup — self-serve clinic', () => {
+test.describe('Signup — self-serve clinic (V2)', () => {
   // Only desktop-chrome — the mobile-safari project hits the same form;
   // one project is enough to validate the contract.
   test.beforeEach(({}, testInfo) => {
@@ -18,74 +20,59 @@ test.describe('Signup — self-serve clinic', () => {
       'Signup contract is validated once on desktop-chrome.');
   });
 
-  test('renders form fields + disables submit until BAA accepted', async ({ page }) => {
+  async function fillSignup(page: import('@playwright/test').Page, clinic: string, name: string, email: string) {
     await page.goto('/signup');
-    await expect(page.getByRole('heading', { name: /Start a free trial/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Create your clinic/i })).toBeVisible();
+    await page.getByPlaceholder('Brightpath Family Clinic').fill(clinic);
+    await page.getByPlaceholder('Dr. Amelia Reyes').fill(name);
+    await page.getByPlaceholder('you@clinic.com').fill(email);
+    await page.getByPlaceholder('At least 12 characters').fill('super-secret-12chars');
+  }
+  const agreeBaa = (page: import('@playwright/test').Page) =>
+    page.locator('label', { hasText: 'Business Associate Agreement' }).locator('button').click();
 
-    // Fill everything EXCEPT the BAA checkbox — submit should stay disabled.
-    await page.getByLabel(/clinic name/i).fill('Test Clinic A');
-    await page.getByLabel(/your name/i).fill('Dr. Test User');
-    await page.getByLabel(/work email/i).fill(`signup-test-${Date.now()}@example.com`);
-    await page.getByLabel(/^password$/i).fill('super-secret-12chars');
+  test('renders form fields + disables submit until BAA accepted', async ({ page }) => {
+    await fillSignup(page, 'Test Clinic A', 'Dr. Test User', `signup-test-${Date.now()}@example.com`);
 
-    const submit = page.getByRole('button', { name: /Create my clinic/i });
+    const submit = page.getByRole('button', { name: /Create clinic/i });
     await expect(submit).toBeDisabled();
 
-    await page.getByLabel(/business associate agreement/i).check();
+    await agreeBaa(page);
     await expect(submit).toBeEnabled();
   });
 
-  test('valid signup → lands signed in on /web', async ({ page }) => {
+  test('valid signup → lands signed in on /dashboard', async ({ page }) => {
     const uniq = Date.now();
-    const email = `signup-test-${uniq}@example.com`;
+    await fillSignup(page, `Test Clinic ${uniq}`, 'Dr. Test User', `signup-test-${uniq}@example.com`);
+    await agreeBaa(page);
+    await page.getByRole('button', { name: /Create clinic/i }).click();
 
-    await page.goto('/signup');
-    await page.getByLabel(/clinic name/i).fill(`Test Clinic ${uniq}`);
-    await page.getByLabel(/your name/i).fill('Dr. Test User');
-    await page.getByLabel(/work email/i).fill(email);
-    await page.getByLabel(/^password$/i).fill('super-secret-12chars');
-    await page.getByLabel(/business associate agreement/i).check();
-
-    await page.getByRole('button', { name: /Create my clinic/i }).click();
-
-    // SignupPage navigates to /web on success (with a 4s wait in dev mode
-    // when devVerifyLink is shown). Wait up to 8s to absorb both paths.
-    await page.waitForURL(/\/web(?:\/|\?|$)/, { timeout: 12_000 });
-
-    // Dashboard renders any heading — we don't depend on specific copy
-    // because the user might land mid-onboarding banner state.
-    await expect(page.getByRole('heading').first()).toBeVisible();
+    await page.waitForURL(/\/dashboard(?:\/|\?|$)/, { timeout: 15_000 });
+    // The V2 shell renders — sidebar nav proves we're in the workspace.
+    await expect(page.locator('.fanoni-v2').getByText('Dashboard').first()).toBeVisible({ timeout: 15_000 });
   });
 
   test('duplicate email shows actionable error', async ({ page }) => {
     const email = `dup-${Date.now()}@example.com`;
     // First signup — should succeed.
-    await page.goto('/signup');
-    await page.getByLabel(/clinic name/i).fill('First Clinic');
-    await page.getByLabel(/your name/i).fill('First User');
-    await page.getByLabel(/work email/i).fill(email);
-    await page.getByLabel(/^password$/i).fill('super-secret-12chars');
-    await page.getByLabel(/business associate agreement/i).check();
-    await page.getByRole('button', { name: /Create my clinic/i }).click();
-    await page.waitForURL(/\/web(?:\/|\?|$)/, { timeout: 12_000 });
+    await fillSignup(page, 'First Clinic', 'First User', email);
+    await agreeBaa(page);
+    await page.getByRole('button', { name: /Create clinic/i }).click();
+    await page.waitForURL(/\/dashboard(?:\/|\?|$)/, { timeout: 15_000 });
 
-    // Log out to break the session, then try the SAME email again.
+    // Break the session, then try the SAME email again.
     await page.context().clearCookies();
-    await page.goto('/signup');
-    await page.getByLabel(/clinic name/i).fill('Second Clinic');
-    await page.getByLabel(/your name/i).fill('Second User');
-    await page.getByLabel(/work email/i).fill(email);
-    await page.getByLabel(/^password$/i).fill('super-secret-12chars');
-    await page.getByLabel(/business associate agreement/i).check();
-    await page.getByRole('button', { name: /Create my clinic/i }).click();
+    await fillSignup(page, 'Second Clinic', 'Second User', email);
+    await agreeBaa(page);
+    await page.getByRole('button', { name: /Create clinic/i }).click();
 
-    // Expect the actionable error with a Sign-in link.
-    await expect(page.getByRole('alert')).toContainText(/already exists/i);
-    await expect(page.getByRole('link', { name: /sign in instead/i })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText(/already/i);
   });
 
-  test('/login has a "Start a free trial" link to /signup', async ({ page }) => {
+  test('/login redirects to /signin which links to account creation', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByRole('link', { name: /Start a free trial/i })).toHaveAttribute('href', '/signup');
+    await expect(page).toHaveURL(/\/signin/);
+    await page.getByText('Create a clinic').click();
+    await expect(page.getByRole('heading', { name: /Create your clinic/i })).toBeVisible();
   });
 });

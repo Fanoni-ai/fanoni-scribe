@@ -49,7 +49,10 @@ test.describe('Template suggest — live api', () => {
 
     // 3. UI: panel appears once chief complaint is typed
     const patient = await createTestPatient(request, token);
-    await page.goto(`/patient/${patient.id}`);
+    // V2 cutover: /patient/:id now deep-links to the V2 patient detail.
+    // The briefing panel under test lives on the legacy scaffolding route
+    // until V2 grows a chief-complaint step (Phase 5 spec migration).
+    await page.goto(`/web/patients/${patient.id}/start`);
 
     // Panel hidden initially (no reason typed)
     await expect(page.getByTestId('template-suggest-panel')).toHaveCount(0);
