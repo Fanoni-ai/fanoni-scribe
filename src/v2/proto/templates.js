@@ -78,34 +78,44 @@
     );
   }
 
+  /* Community Templates — rebuilt per Figma 12883:3070: left-aligned
+   * title + sub, search, grid of cards (specialty tag, star count,
+   * author row, Use button). */
   function CommunityTemplates({ go, open }) {
-    const [page, setPage] = React.useState(1);
-    const { live, list } = useLiveTemplates();
-    const cards = live
-      ? (list || []).filter(t => t.isCommunity).map(t => ({ id: t.id, type: CAT_LABEL[t.category] || 'Note', title: t.name, author: 'Fanoni', role: (t.description || 'Community template'), uses: null }))
-      : TEMPLATES;
-    const pageBtn = (n) => React.createElement('button', { key: n, onClick: () => setPage(n), style: {
-      minWidth: 38, height: 38, borderRadius: 10, border: `1px solid ${page === n ? 'var(--o-200)' : 'transparent'}`, cursor: 'pointer',
-      background: page === n ? 'var(--o-50)' : 'transparent', color: page === n ? 'var(--o-700)' : 'var(--ink-2)', fontWeight: 600, fontSize: 14 } }, n);
-    return React.createElement('div', null,
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: 'var(--muted)', marginBottom: 18 } },
-        React.createElement('a', { onClick: () => go('templates'), style: { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 } }, React.createElement(Icon, { name: 'chevL', size: 15 }), 'My templates')),
-      React.createElement('h1', { className: 'serif', style: { fontSize: 46, fontWeight: 600, textAlign: 'center', letterSpacing: '-0.02em', marginBottom: 26 } }, 'Template Community'),
-      React.createElement('div', { style: { display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 32 } },
-        React.createElement(FilterChip, { label: 'Sort', value: 'Most Popular' }),
-        React.createElement(FilterChip, { label: 'Location', value: 'All' }),
-        React.createElement(FilterChip, { label: 'Specialty', value: 'All' }),
-        React.createElement(FilterChip, { label: 'Category', value: 'All' })),
-      live && list === null && React.createElement('p', { style: { textAlign: 'center', color: 'var(--muted)' } }, 'Loading templates\u2026'),
-      live && list && cards.length === 0 && React.createElement('p', { style: { textAlign: 'center', color: 'var(--muted)' } }, 'No community templates published yet.'),
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 } },
-        cards.map(t => React.createElement(TemplateCard, { key: t.id, tpl: t, open }))),
-      !live && React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 36 } },
-        React.createElement('button', { className: 'btn btn-quiet', disabled: page === 1, style: { opacity: page === 1 ? .4 : 1 } }, React.createElement(Icon, { name: 'chevL', size: 15 }), 'Previous'),
-        [1, 2, 3, 4, 5].map(pageBtn),
-        React.createElement('span', { style: { color: 'var(--faint)', padding: '0 4px' } }, '\u2026'),
-        pageBtn(124),
-        React.createElement('button', { className: 'btn btn-quiet', onClick: () => setPage(p => Math.min(124, p + 1)) }, 'Next', React.createElement(Icon, { name: 'chevR', size: 15 }))),
+    const e = React.createElement;
+    const { live, list, refresh } = useLiveTemplates();
+    const [q, setQ] = React.useState('');
+    const MOCK = [
+      { id: 'c1', tag: 'Endocrine', stars: '2.4k', title: 'Diabetes follow-up (ADA)', author: 'Dr. M. Cole' },
+      { id: 'c2', tag: 'Cardiology', stars: '1.8k', title: 'Heart failure visit', author: 'Dr. R. Singh' },
+      { id: 'c3', tag: 'Behavioral', stars: '3.1k', title: 'Depression / PHQ-9', author: 'Dr. L. Ortiz' },
+      { id: 'c4', tag: 'OB/GYN', stars: '1.2k', title: 'Prenatal visit', author: 'Dr. A. Kim' },
+      { id: 'c5', tag: 'Ortho', stars: '940', title: 'Sports injury / MSK', author: 'Dr. T. Owens' },
+      { id: 'c6', tag: 'Primary care', stars: '4.6k', title: 'URI / sick visit', author: 'Dr. P. Shah' },
+    ];
+    let cards = live
+      ? (list || []).filter(t => t.isCommunity).map(t => ({ id: t.id, tag: CAT_LABEL[t.category] || 'Note', stars: '\u2014', title: t.name, author: 'Fanoni', desc: t.description }))
+      : MOCK;
+    if (q.trim()) cards = cards.filter(c => (c.title + ' ' + c.tag + ' ' + c.author).toLowerCase().includes(q.toLowerCase()));
+    const use = (id) => live ? dupTemplate(id, () => go('templates')) : window.fanoniToast('Added to your library');
+    return e('div', null,
+      e('h1', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Community Templates'),
+      e('p', { style: { color: 'var(--muted)', marginTop: 4, marginBottom: 20 } }, 'Templates shared by clinicians on Fanoni'),
+      e('input', { className: 'field', placeholder: 'Search by specialty, condition, or author\u2026', value: q, onChange: ev => setQ(ev.target.value), style: { marginBottom: 22, maxWidth: 880 } }),
+      live && list === null && e('p', { style: { color: 'var(--muted)' } }, 'Loading templates\u2026'),
+      e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, maxWidth: 1100 } },
+        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 12 } },
+          e('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+            e('span', { className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)', padding: '3px 9px', fontSize: 11.5 } }, c.tag),
+            e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 } },
+              e(Icon, { name: 'star', size: 13, color: 'var(--o-500)' }), c.stars)),
+          e('h3', { style: { fontSize: 15.5, lineHeight: 1.3 } }, c.title),
+          e('div', { style: { display: 'flex', alignItems: 'center', gap: 9, marginTop: 'auto' } },
+            e(Avatar, { init: initials(c.author), size: 26 }),
+            e('span', { style: { flex: 1, fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, c.author),
+            e('button', { onClick: () => (live && open) ? open(c.id) : use(c.id), className: 'btn btn-ghost', style: { padding: '6px 16px', fontSize: 13, fontWeight: 700, color: 'var(--o-700)' } }, 'Use')))),
+      ),
+      live && list && cards.length === 0 && e('p', { style: { color: 'var(--muted)', marginTop: 14 } }, 'No community templates match.'),
     );
   }
 
@@ -234,91 +244,50 @@
         : React.createElement('button', { className: 'btn btn-primary', style: { marginTop: 22, padding: '13px 22px' } }, 'Create a Form template'));
   }
 
+  /* My Templates — rebuilt per Figma 12883:2357: a simple card grid
+   * (name, description, usage line, Edit) + "New template". */
   function MyTemplates({ go, open }) {
-    const [tab, setTab] = React.useState('all');
-    const [q, setQ] = React.useState('');
+    const e = React.createElement;
     const { live, list, refresh } = useLiveTemplates();
-    const tabs = [{ id: 'all', label: 'All' }, { id: 'notes', label: 'Notes', icon: 'pencil' }, { id: 'docs', label: 'Docs', icon: 'file' }, { id: 'forms', label: 'Forms', icon: 'form' }];
-    const typeFor = { notes: 'Note', docs: 'Document' };
-    let rows = live
-      ? (list || []).filter(t => !t.archivedAt).map(t => ({
-          id: t.id, title: t.name, type: CAT_LABEL[t.category] || 'Note',
-          edited: fmtDay(t.updatedAt), used: '\u2014',
-          creator: t.isCommunity ? 'Fanoni' : 'Your clinic',
-          vis: t.isCommunity ? 'Everyone' : 'Clinic', isCommunity: t.isCommunity,
-        }))
-      : LIB.filter(r => tab === 'all' ? true : r.type === typeFor[tab]);
-    if (q.trim()) rows = rows.filter(r => r.title.toLowerCase().includes(q.toLowerCase()));
+    const rel = (iso) => {
+      if (!iso) return '';
+      const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+      return d < 1 ? 'today' : d === 1 ? '1d ago' : `${d}d ago`;
+    };
+    const MOCK = [
+      { id: 'm1', title: 'SOAP \u2014 General', desc: 'Standard subjective, objective, assessment, plan.', use: 'Used 142\u00d7 \u00b7 2d ago' },
+      { id: 'm2', title: 'Follow-up visit', desc: 'Brief interval-history follow-up note.', use: 'Used 88\u00d7 \u00b7 5d ago' },
+      { id: 'm3', title: 'Annual physical', desc: 'Comprehensive exam with health maintenance.', use: 'Used 31\u00d7 \u00b7 1d ago' },
+      { id: 'm4', title: 'Procedure note', desc: 'Pre/post procedure with indications & technique.', use: 'Used 30\u00d7 \u00b7 2w ago' },
+      { id: 'm5', title: 'Telehealth visit', desc: 'Remote visit with consent & modality note.', use: 'Used 24\u00d7 \u00b7 3w ago' },
+      { id: 'm6', title: 'Pediatric well-child', desc: 'Growth, milestones, immunizations.', use: 'Used 19\u00d7 \u00b7 1mo ago' },
+    ];
+    const cards = live
+      ? (list || []).filter(t => !t.archivedAt).map(t => ({ id: t.id, title: t.name, desc: t.description || (CAT_LABEL[t.category] || 'Note') + ' template.', use: `Edited ${rel(t.updatedAt)}` + (t.isDefault ? ' \u00b7 default' : '') }))
+      : MOCK;
     const createTemplate = () => {
-      if (!live) return;
+      if (!live) { window.fanoniToast('New template'); return; }
       const base = (list || []).find(t => t.isCommunity && t.isDefault) || (list || []).find(t => t.isCommunity) || (list || [])[0];
       if (!base) { window.fanoniToast('No base template', { body: 'No template available to copy yet.' }); return; }
       dupTemplate(base.id, (t) => { refresh(); if (open) open(t.id); });
     };
-
-    return React.createElement('div', null,
-      React.createElement(PageHead, { title: 'My Templates',
-        actions: [
-          React.createElement('button', { key: 'b', onClick: () => go('community'), className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'globe', size: 16 }), 'Browse community'),
-          React.createElement('button', { key: 'c', onClick: createTemplate, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), 'Create template'),
-        ] }),
-
-      // tabs
-      React.createElement('div', { style: { display: 'flex', gap: 6, borderBottom: '1px solid var(--line)', marginBottom: 28 } },
-        tabs.map(t => React.createElement('button', { key: t.id, onClick: () => setTab(t.id), style: {
-          display: 'flex', alignItems: 'center', gap: 7, padding: '10px 14px', border: 'none', background: 'transparent', cursor: 'pointer',
-          fontSize: 14.5, fontWeight: 600, color: tab === t.id ? 'var(--ink)' : 'var(--muted)',
-          borderBottom: `2px solid ${tab === t.id ? 'var(--brand)' : 'transparent'}`, marginBottom: -1 } },
-          t.icon && React.createElement(Icon, { name: t.icon, size: 16 }), t.label)),
+    return e('div', null,
+      e(PageHead, { title: 'My Templates', sub: 'Note templates your clinic uses', actions: [
+        e('button', { key: 'b', onClick: () => go('community'), className: 'btn btn-ghost' }, e(Icon, { name: 'globe', size: 16 }), 'Browse community'),
+        e('button', { key: 'c', onClick: createTemplate, className: 'btn btn-primary' }, e(Icon, { name: 'plus', size: 16 }), 'New template'),
+      ] }),
+      live && list === null && e('p', { style: { color: 'var(--muted)' } }, 'Loading templates\u2026'),
+      e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, maxWidth: 1100 } },
+        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 8 } },
+          e('div', { style: { width: 34, height: 34, borderRadius: 9, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 2 } },
+            e(Icon, { name: 'fileText', size: 17, color: 'var(--o-600)' })),
+          e('h3', { style: { fontSize: 15.5 } }, c.title),
+          e('p', { style: { fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, flex: 1 } }, c.desc),
+          e('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 } },
+            e('span', { style: { fontSize: 12, color: 'var(--faint)' } }, c.use),
+            e('a', { onClick: () => open && open(c.id), style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Edit')))),
       ),
-
-      tab === 'forms'
-        ? React.createElement(FormsEmpty)
-        : React.createElement(React.Fragment, null,
-            // favourites
-            React.createElement('h3', { style: { fontSize: 17, marginBottom: 14 } }, 'Favourites'),
-            React.createElement('button', { style: { width: 200, height: 124, borderRadius: 'var(--r-lg)', border: '1.5px dashed var(--line-2)', background: 'var(--surface)', display: 'grid', placeItems: 'center', cursor: 'pointer', marginBottom: 32, transition: 'border-color .15s, background .15s' },
-              onMouseEnter: e => { e.currentTarget.style.borderColor = 'var(--o-300)'; e.currentTarget.style.background = 'var(--o-50)'; },
-              onMouseLeave: e => { e.currentTarget.style.borderColor = 'var(--line-2)'; e.currentTarget.style.background = 'var(--surface)'; } },
-              React.createElement(Icon, { name: 'plus', size: 26, color: 'var(--faint)' })),
-
-            // library
-            React.createElement('h3', { style: { fontSize: 17, marginBottom: 14 } }, 'Library'),
-            React.createElement('div', { style: { display: 'flex', gap: 12, marginBottom: 16, alignItems: 'center' } },
-              React.createElement('div', { style: { flex: 1, maxWidth: 380, position: 'relative' } },
-                React.createElement(Icon, { name: 'search', size: 16, color: 'var(--faint)', style: { position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' } }),
-                React.createElement('input', { className: 'field', placeholder: 'Search for a template', value: q, onChange: e => setQ(e.target.value), style: { paddingLeft: 40 } })),
-              React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, React.createElement(Icon, { name: 'calendar', size: 16, color: 'var(--muted)' }), 'Date', React.createElement(Icon, { name: 'chevD', size: 14, color: 'var(--muted)' })),
-              React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, React.createElement(Icon, { name: 'user', size: 16, color: 'var(--muted)' }), 'Created by'),
-              q.trim() && React.createElement('button', { onClick: () => setQ(''), className: 'btn btn-quiet' }, React.createElement(Icon, { name: 'x', size: 15 }), 'Reset')),
-
-            React.createElement('div', { className: 'card', style: { overflow: 'hidden' } },
-              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: COLS, gap: 16, padding: '13px 22px', borderBottom: '1px solid var(--line)' } },
-                [['Template name'], ['Last edited', 'chevD'], ['Last used'], ['Creator'], ['Visibility'], ['']].map((h, i) =>
-                  React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)' } }, h[0], h[1] && React.createElement(Icon, { name: h[1], size: 13, color: 'var(--muted)' })))),
-              live && list === null
-                ? React.createElement('div', { style: { padding: '40px', textAlign: 'center', color: 'var(--muted)' } }, 'Loading templates\u2026')
-                : rows.length === 0
-                ? React.createElement('div', { style: { padding: '40px', textAlign: 'center', color: 'var(--muted)' } }, 'No templates match your search.')
-                : rows.map((m, i) => React.createElement('div', { key: m.id || i, style: { display: 'grid', gridTemplateColumns: COLS, gap: 16, alignItems: 'center', padding: '14px 22px', borderTop: i ? '1px solid var(--line)' : 'none', transition: 'background .12s', cursor: m.id ? 'pointer' : 'default' },
-                    onClick: m.id && open ? () => open(m.id) : undefined,
-                    onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)', onMouseLeave: e => e.currentTarget.style.background = 'transparent' },
-                    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
-                      React.createElement('span', { style: { fontWeight: 600, fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, m.title),
-                      React.createElement(TypeTag, { t: m.type })),
-                    React.createElement('div', { className: 'mono', style: { fontSize: 13, color: m.edited === '\u2014' ? 'var(--faint)' : 'var(--ink-2)' } }, m.edited),
-                    React.createElement('div', { className: 'mono', style: { fontSize: 13, color: 'var(--faint)' } }, m.used),
-                    React.createElement('div', { style: { fontSize: 13.5, color: 'var(--ink-2)' } }, m.creator),
-                    React.createElement('div', { style: { fontSize: 13.5, color: 'var(--ink-2)' } }, m.vis),
-                    React.createElement('div', { style: { display: 'flex', gap: 2, justifySelf: 'end' }, onClick: e => e.stopPropagation() },
-                      React.createElement(RowAction, { icon: 'file', title: 'Duplicate', onClick: m.id ? () => dupTemplate(m.id, refresh) : undefined })))),
-            ),
-            // pagination
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 24 } },
-              React.createElement('button', { className: 'btn btn-quiet', disabled: true, style: { opacity: .4 } }, React.createElement(Icon, { name: 'chevL', size: 15 }), 'Previous'),
-              React.createElement('button', { style: { minWidth: 38, height: 38, borderRadius: 10, border: '1px solid var(--o-200)', background: 'var(--o-50)', color: 'var(--o-700)', fontWeight: 600, cursor: 'pointer' } }, '1'),
-              React.createElement('button', { className: 'btn btn-quiet' }, 'Next', React.createElement(Icon, { name: 'chevR', size: 15 }))),
-          ),
+      live && list && cards.length === 0 && e('p', { style: { color: 'var(--muted)', marginTop: 14 } }, 'No templates yet \u2014 copy one from the community.'),
     );
   }
 

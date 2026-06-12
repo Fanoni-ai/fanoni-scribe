@@ -61,8 +61,8 @@
   --sh-lg: 0 18px 48px rgba(74,37,17,.13), 0 4px 12px rgba(74,37,17,.07);
 
   /* type */
-  --serif: "Spectral", Georgia, "Times New Roman", serif;
-  --sans:  "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --serif: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; /* Figma file is Inter-only */
+  --sans:  "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono:  "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --hero-grad: linear-gradient(135deg, var(--o-600) 0%, var(--o-700) 48%, var(--o-800) 100%);

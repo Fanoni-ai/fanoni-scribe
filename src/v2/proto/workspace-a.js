@@ -6,7 +6,7 @@
   function PageHead({ title, sub, actions }) {
     return React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 26 } },
       React.createElement('div', null,
-        React.createElement('h1', { className: 'serif', style: { fontSize: 38, fontWeight: 600, letterSpacing: '-0.02em' } }, title),
+        React.createElement('h1', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, title),
         sub && React.createElement('p', { style: { color: 'var(--muted)', marginTop: 6, fontSize: 15 } }, sub),
       ),
       actions && React.createElement('div', { style: { display: 'flex', gap: 10, flex: 'none' } }, actions),

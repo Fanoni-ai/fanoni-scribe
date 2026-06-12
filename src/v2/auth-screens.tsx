@@ -21,7 +21,7 @@ function Shell({ children }: { children: ReactNode }) {
 function Title({ text, sub }: { text: string; sub: string }) {
   return (
     <>
-      {h('h2', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, text)}
+      {h('h2', { style: { fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em' } }, text)}
       {h('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, sub)}
     </>
   );
