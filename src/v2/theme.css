@@ -158,6 +158,23 @@
 .fanoni-v2 .field::placeholder { color: var(--faint); }
 .fanoni-v2 .field:focus { border-color: var(--o-400); box-shadow: 0 0 0 3px var(--o-100); }
 
+/* Visible keyboard focus on EVERY interactive control (WCAG 2.4.7).
+ * Mouse clicks won't show the ring (:focus-visible); keyboard tab will. */
+.fanoni-v2 button:focus-visible,
+.fanoni-v2 a:focus-visible,
+.fanoni-v2 [role="button"]:focus-visible,
+.fanoni-v2 select:focus-visible,
+.fanoni-v2 [tabindex]:focus-visible {
+  outline: 2px solid var(--o-500);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+/* On the dark sidebar the brand-blue ring is low-contrast — use white. */
+.fanoni-v2 aside button:focus-visible,
+.fanoni-v2 aside a:focus-visible {
+  outline-color: #ffffff;
+}
+
 /* fade/slide entrance — content is ALWAYS visible; motion is enhancement only. */
 @keyframes fadeUp { from { transform: translateY(9px); } to { transform: none; } }
 .fanoni-v2 .fade-up, .fanoni-v2 .fade-in { opacity: 1; }

@@ -115,8 +115,15 @@ export function RecordFlowLive({ patientId, onClose, onComplete }: {
 /* ---------------- shared chrome ---------------- */
 
 function Overlay({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+  // Escape closes the overlay (when closing is allowed for the step).
+  useEffect(() => {
+    if (!onClose) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 8000, background: 'color-mix(in srgb, var(--ink) 42%, transparent)', display: 'grid', placeItems: 'center', padding: 20, overflowY: 'auto' }}>
+    <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 8000, background: 'color-mix(in srgb, var(--ink) 42%, transparent)', display: 'grid', placeItems: 'center', padding: 20, overflowY: 'auto' }}>
       <div className="card" style={{ width: '100%', maxWidth: 560, padding: 28, position: 'relative', boxShadow: 'var(--sh-lg)' }}>
         {onClose && (
           <button aria-label="Close" onClick={onClose} className="btn btn-ghost" style={{ position: 'absolute', top: 18, right: 18, padding: '6px 10px' }}>✕</button>

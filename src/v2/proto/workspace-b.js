@@ -286,12 +286,21 @@
 
   const LANG_LABELS = { en: 'English (US)', es: 'Spanish', zh: 'Chinese', vi: 'Vietnamese', tl: 'Tagalog', ar: 'Arabic', fr: 'French', patient: "Patient's language" };
 
+  /* US states + common IANA zones for the compliance-relevant fields
+   * that were dropped in the redesign and are restored here. */
+  const US_STATES = ['', 'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
+  const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
+
   function Settings() {
     const t = D.tenant || {};
     const [name, setName] = React.useState(t.name || 'Brightpath Family Clinic');
     const [lang, setLang] = React.useState(t.documentationLanguage || 'en');
     const [audio, setAudio] = React.useState(String(t.audioRetentionDays || 30));
     const [consentTpl, setConsentTpl] = React.useState(t.consentTemplate || '');
+    const [stateP, setStateP] = React.useState(t.stateOfPractice || '');
+    const [tz, setTz] = React.useState(t.timezone || 'America/Chicago');
+    const [address, setAddress] = React.useState(t.address || '');
+    const [txnRet, setTxnRet] = React.useState(String(t.transcriptRetentionDays || 365));
     const { busy, save } = useTenantSave();
     const live = !!D.live;
     const onSave = () => save({
@@ -299,6 +308,10 @@
       documentationLanguage: lang,
       audioRetentionDays: Number(audio),
       consentTemplate: consentTpl.trim() ? consentTpl : null,
+      stateOfPractice: stateP || null,
+      timezone: tz,
+      address: address.trim() ? address : null,
+      transcriptRetentionDays: Number(txnRet),
     });
     return React.createElement('div', { style: { maxWidth: 860 } },
       React.createElement('h1', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Settings'),
@@ -306,6 +319,9 @@
 
       React.createElement(SCard, { title: 'Clinic profile', pad: '8px 28px 10px' },
         React.createElement(SRow, { label: 'Clinic name', control: sInput({ value: name, onChange: setName }) }),
+        React.createElement(SRow, { label: 'Street address', sub: 'Appears on documents and claims', control: sInput({ value: address, onChange: setAddress }) }),
+        React.createElement(SRow, { label: 'State of practice', sub: 'Drives state-specific consent and compliance text', control: sSelect({ value: stateP, options: US_STATES.map(s => ({ v: s, l: s || '— Select —' })), onChange: setStateP }) }),
+        React.createElement(SRow, { label: 'Timezone', sub: "Schedule and “today” are computed in this zone", control: sSelect({ value: tz, options: TIMEZONES, onChange: setTz }) }),
         React.createElement(SRow, { label: 'Specialty', control: sSelect({ value: 'Family medicine', options: ['Family medicine', 'Internal medicine', 'Pediatrics', 'Cardiology', 'Psychiatry'], disabled: live }) }),
         React.createElement(SRow, { label: 'NPI', last: true, control: React.createElement('span', { className: 'mono', style: { fontSize: 14, color: 'var(--ink-2)' } }, '1356824099') })),
 
@@ -318,6 +334,7 @@
       React.createElement(SCard, { title: 'Recording', pad: '8px 28px 10px' },
         React.createElement(SRow, { label: 'Transcription language', sub: 'Documentation language for drafted notes', control: sSelect({ value: lang, options: Object.entries(LANG_LABELS).map(([v, l]) => ({ v, l })), onChange: setLang }) }),
         React.createElement(SRow, { label: 'Audio retention', sub: 'Quoted to patients on the consent screen', control: sSelect({ value: audio, options: [{ v: '7', l: '7 days' }, { v: '14', l: '14 days' }, { v: '30', l: '30 days' }, { v: '60', l: '60 days' }, { v: '90', l: '90 days' }], onChange: setAudio }) }),
+        React.createElement(SRow, { label: 'Transcript retention', sub: 'How long unsigned draft transcripts are kept', control: sSelect({ value: txnRet, options: [{ v: '90', l: '90 days' }, { v: '180', l: '180 days' }, { v: '365', l: '1 year' }, { v: '1095', l: '3 years' }, { v: '2555', l: '7 years' }], onChange: setTxnRet }) }),
         React.createElement(SRow, { label: 'Consent prompt', sub: 'Require consent before recording', control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement(SRow, { label: 'Ambient mode', sub: 'Hands-free start on visit open', last: true, control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement('div', { style: { padding: '4px 0 16px' } },

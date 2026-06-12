@@ -227,7 +227,7 @@
           const items = g.items.filter(it => !it.cap || window.can(role, it.cap));
           if (!items.length) return null;
           return React.createElement('div', { key: gi, style: { marginBottom: 6 } },
-            React.createElement('div', { className: 'label-eyebrow', style: { padding: '12px 12px 6px', color: '#5a6b85' } }, g.sec),
+            React.createElement('div', { className: 'label-eyebrow', style: { padding: '12px 12px 6px', color: '#7c8aa5' } }, g.sec),
             items.map(it => React.createElement(NavItem, { key: it.id, it })),
           );
         }),
