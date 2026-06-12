@@ -13,71 +13,99 @@
     );
   }
 
+  /* Landing — rebuilt 1:1 from the Figma frame 12893:2409:
+   * top nav (Features/Pricing/Templates/Security · Sign in · Get started),
+   * hero copy + note-mock card, three feature cards, footer. */
   function Landing({ go }) {
+    const e = React.createElement;
+    const navLink = (l) => e('a', { key: l, style: { fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', cursor: 'pointer' } }, l);
+    const line = (w) => e('div', { style: { width: w, height: 9, borderRadius: 5, background: 'var(--bg-2)', marginTop: 7 } });
+    const msec = (label, lines) => e('div', { style: { marginBottom: 16 } },
+      e('div', { className: 'label-eyebrow', style: { fontSize: 10.5, color: 'var(--o-700)' } }, label),
+      lines.map((w, i) => e(React.Fragment, { key: i }, line(w))));
     const feats = [
-      { icon: 'mic',   title: 'Record the visit', body: 'One tap to capture the conversation, ambiently, in the background.' },
-      { icon: 'fileText', title: 'It drafts the note', body: 'A structured SOAP note — coded, cited, and organized in seconds.' },
-      { icon: 'check', title: 'Review & sign',  body: 'Skim the citations, fix anything, and sign. The chart is done.' },
+      { icon: 'mic',      title: 'Record the visit',  body: 'Tap once. Fanoni captures the conversation with consent and a live transcript.' },
+      { icon: 'fileText', title: 'AI drafts the note', body: 'A structured SOAP note appears in seconds, with citations back to the transcript.' },
+      { icon: 'check',    title: 'Review & sign',      body: 'Check the draft, accept ICD-10 codes, and sign to the chart — in under a minute.' },
     ];
-    return React.createElement('div', { style: { minHeight: '100vh', position: 'relative', overflow: 'hidden',
-      background: 'radial-gradient(1200px 700px at 80% -5%, var(--o-100), transparent 55%), radial-gradient(900px 600px at 5% 100%, var(--o-50), transparent 50%), var(--bg)' } },
-      React.createElement(TopBar, { go }),
-      React.createElement('div', { style: { maxWidth: 880, margin: '0 auto', padding: '150px 24px 80px', textAlign: 'center' } },
-        React.createElement('div', { className: 'fade-up', style: { display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 999, padding: '8px 16px', boxShadow: 'var(--sh-sm)', fontSize: 14, fontWeight: 600, color: 'var(--o-700)', whiteSpace: 'nowrap' } },
-          React.createElement('span', { className: 'dot dot-pulse', style: { background: 'var(--brand)' } }), 'Ambient AI medical scribe'),
-        React.createElement('h1', { className: 'serif fade-up', style: { fontSize: 'clamp(52px, 8vw, 96px)', lineHeight: 0.98, marginTop: 30, fontWeight: 600, letterSpacing: '-0.03em', animationDelay: '.05s' } },
-          'The note writes', React.createElement('br'),
-          React.createElement('span', { style: { color: 'var(--brand)', fontStyle: 'italic' } }, 'itself.')),
-        React.createElement('p', { className: 'fade-up', style: { fontSize: 19, color: 'var(--ink-2)', maxWidth: 620, margin: '28px auto 0', lineHeight: 1.6, animationDelay: '.1s' } },
-          'Record the visit. Fanoni transcribes the conversation and drafts a structured SOAP note — coded, cited, and ready for you to review and sign in seconds.'),
-        React.createElement('div', { className: 'fade-up', style: { display: 'flex', gap: 14, justifyContent: 'center', marginTop: 40, flexWrap: 'wrap', animationDelay: '.15s' } },
-          React.createElement('button', { onClick: () => go('signup'), className: 'btn btn-primary', style: { padding: '16px 26px', fontSize: 16, borderRadius: 14 } }, 'Create your clinic', React.createElement(Icon, { name: 'chevR', size: 18 })),
-          React.createElement('button', { onClick: () => go('signin'), className: 'btn btn-ghost', style: { padding: '16px 26px', fontSize: 16, borderRadius: 14 } }, 'Sign in'),
+    return e('div', { style: { minHeight: '100vh', background: 'radial-gradient(1200px 700px at 80% -5%, var(--o-100), transparent 55%), radial-gradient(900px 600px at 5% 100%, var(--o-50), transparent 50%), var(--bg)' } },
+      // top nav
+      e('div', { style: { display: 'flex', alignItems: 'center', gap: 28, padding: '0 clamp(24px, 5vw, 64px)', height: 80 } },
+        e(Logo, { size: 28 }),
+        e('div', { style: { display: 'flex', gap: 24, marginLeft: 16 } }, ['Features', 'Pricing', 'Templates', 'Security'].map(navLink)),
+        e('div', { style: { flex: 1 } }),
+        e('button', { onClick: () => go('signin'), style: { fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', cursor: 'pointer', border: 'none', background: 'transparent', padding: 0 } }, 'Sign in'),
+        e('button', { onClick: () => go('signup'), className: 'btn btn-primary', style: { padding: '12px 20px' } }, 'Get started'),
+      ),
+      // hero
+      e('div', { style: { display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 56, alignItems: 'center', maxWidth: 1320, margin: '0 auto', padding: '64px clamp(24px, 5vw, 64px) 48px' } },
+        e('div', null,
+          e('div', { className: 'fade-up', style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11.5, fontWeight: 700, letterSpacing: '.08em', color: 'var(--o-700)', background: 'var(--o-50)', border: '1px solid var(--o-100)', borderRadius: 999, padding: '6px 12px' } },
+            e(Icon, { name: 'mic', size: 14 }), 'AMBIENT AI SCRIBE'),
+          e('h1', { className: 'fade-up', style: { fontSize: 'clamp(40px, 4.5vw, 52px)', lineHeight: 1.18, marginTop: 22, fontWeight: 700, letterSpacing: '-0.02em', animationDelay: '.05s' } },
+            'Clinical notes that write themselves.'),
+          e('p', { className: 'fade-up', style: { fontSize: 17, color: 'var(--ink-2)', maxWidth: 620, marginTop: 18, lineHeight: 1.6, animationDelay: '.1s' } },
+            'Fanoni listens to the visit and drafts a structured, signed-ready SOAP note in seconds — with citations and ICD-10 suggestions. Spend less time typing and more time with patients.'),
+          e('div', { className: 'fade-up', style: { display: 'flex', gap: 12, marginTop: 28, flexWrap: 'wrap', animationDelay: '.15s' } },
+            e('button', { onClick: () => go('signup'), className: 'btn btn-primary', style: { padding: '13px 22px', fontSize: 14.5 } }, e(Icon, { name: 'chevR', size: 16 }), 'Start free trial'),
+            e('button', { onClick: () => go('signin'), className: 'btn btn-ghost', style: { padding: '13px 22px', fontSize: 14.5 } }, e(Icon, { name: 'play', size: 16 }), 'Watch demo')),
+          e('div', { className: 'fade-up', style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 26, fontSize: 13.5, fontWeight: 600, color: 'var(--muted)', animationDelay: '.2s' } },
+            e(Icon, { name: 'shield', size: 16, color: 'var(--o-600)' }), 'Trusted by 1,200+ clinicians \u00b7 SOC 2 \u00b7 HIPAA'),
         ),
-        React.createElement('p', { className: 'fade-up', style: { marginTop: 22, fontSize: 14, color: 'var(--muted)', fontWeight: 600, animationDelay: '.2s' } },
-          React.createElement('span', { style: { color: 'var(--o-600)' } }, 'HIPAA-shaped'), ' \u00b7 Multi-tenant \u00b7 No credit card to start'),
-        React.createElement('div', { className: 'fade-up', style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18, marginTop: 72, textAlign: 'left', animationDelay: '.25s' } },
-          feats.map((f, i) => React.createElement('div', { key: i, className: 'card', style: { padding: 24 } },
-            React.createElement('div', { style: { width: 44, height: 44, borderRadius: 12, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 16 } },
-              React.createElement(Icon, { name: f.icon, size: 22, color: 'var(--o-600)' })),
-            React.createElement('h3', { style: { fontSize: 17, marginBottom: 7 } }, f.title),
-            React.createElement('p', { style: { fontSize: 14.5, color: 'var(--ink-2)', lineHeight: 1.55 } }, f.body),
-          )),
-        ),
+        // note mock card
+        e('div', { className: 'card fade-up', style: { padding: 0, overflow: 'hidden', boxShadow: 'var(--sh-lg)', animationDelay: '.15s' } },
+          e('div', { style: { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--line)' } },
+            e('span', { style: { width: 34, height: 34, borderRadius: '50%', background: 'var(--o-100)', color: 'var(--o-700)', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 12.5 } }, 'GO'),
+            e('div', { style: { flex: 1 } },
+              e('div', { style: { fontWeight: 600, fontSize: 14.5 } }, 'Grace Okafor'),
+              e('div', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 1 } }, 'Hypertension follow-up \u00b7 18:33')),
+            e('span', { className: 'badge', style: { background: 'var(--ok-bg, #e7f7ec)', color: 'var(--ok, #16a34a)', border: '1px solid #cdeed8', gap: 6 } },
+              e('span', { className: 'dot', style: { background: 'var(--ok, #16a34a)' } }), 'Signed')),
+          e('div', { style: { padding: '18px 20px' } },
+            msec('CHIEF COMPLAINT', [360]),
+            msec('HISTORY OF PRESENT ILLNESS', [440, 440, 300]),
+            msec('ASSESSMENT & PLAN', [440, 380]))),
+      ),
+      // feature cards
+      e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18, maxWidth: 1320, margin: '0 auto', padding: '0 clamp(24px, 5vw, 64px) 56px' } },
+        feats.map((f, i) => e('div', { key: i, className: 'card fade-up', style: { padding: 24, animationDelay: `${.2 + i * .05}s` } },
+          e('div', { style: { width: 48, height: 48, borderRadius: 12, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 14 } },
+            e(Icon, { name: f.icon, size: 22, color: 'var(--o-600)' })),
+          e('h3', { style: { fontSize: 16.5, marginBottom: 6 } }, f.title),
+          e('p', { style: { fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.55 } }, f.body))),
+      ),
+      // footer
+      e('div', { style: { display: 'flex', alignItems: 'center', gap: 18, maxWidth: 1320, margin: '0 auto', padding: '18px clamp(24px, 5vw, 64px) 28px', borderTop: '1px solid var(--line)', fontSize: 13, color: 'var(--muted)' } },
+        e('span', null, '\u00a9 2026 Fanoni Health. All Rights Reserved'),
+        e('div', { style: { flex: 1 } }),
+        e('a', { onClick: () => go('privacy'), style: { cursor: 'pointer', fontWeight: 600 } }, 'Privacy'),
+        e('a', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Terms'),
+        e('a', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Security'),
+        e('a', { href: 'mailto:hello@fanoni.ai', style: { cursor: 'pointer', fontWeight: 600, color: 'var(--muted)', textDecoration: 'none' } }, 'Contact'),
       ),
     );
   }
 
+  /* Auth layout per the Figma frames (12893:2502/2534): a single
+   * centered card on the light canvas — logo, then the form. The old
+   * split-hero panel is not in the Figma file. */
   function AuthSplit({ children }) {
-    return React.createElement('div', { style: { minHeight: '100vh', display: 'grid', gridTemplateColumns: '1fr 1fr' } },
-      React.createElement('div', { style: { background: 'var(--hero-grad)', color: '#fff', padding: 'clamp(40px, 6vw, 72px)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', position: 'relative', overflow: 'hidden' } },
-        React.createElement('div', { style: { position: 'absolute', inset: 0, background: 'radial-gradient(700px 400px at 80% 10%, rgba(255,255,255,.12), transparent 60%)' } }),
-        React.createElement('div', { style: { position: 'relative' } }, React.createElement(Logo, { size: 36, light: true })),
-        React.createElement('div', { style: { position: 'relative' } },
-          React.createElement('h2', { className: 'serif', style: { fontSize: 'clamp(34px, 4vw, 50px)', lineHeight: 1.05, fontWeight: 600, letterSpacing: '-0.02em' } },
-            'Documentation that', React.createElement('br'), 'disappears into the visit.'),
-          React.createElement('p', { style: { fontSize: 17, lineHeight: 1.6, marginTop: 22, color: 'rgba(255,255,255,.85)', maxWidth: 440 } },
-            'Ambient AI that listens, drafts a structured SOAP note, and hands it back ready to review & sign — so you can stay present with the patient in front of you.'),
-        ),
-        React.createElement('div', { style: { position: 'relative', display: 'flex', gap: 26, fontSize: 14, fontWeight: 600, color: 'rgba(255,255,255,.85)' } },
-          React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 8 } }, React.createElement(Icon, { name: 'shield', size: 17 }), 'HIPAA-shaped'),
-          React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 8 } }, React.createElement(Icon, { name: 'lock', size: 16 }), 'Encrypted & multi-tenant'),
-        ),
-      ),
-      React.createElement('div', { style: { display: 'grid', placeItems: 'center', padding: 40, background: 'var(--bg)' } },
-        React.createElement('div', { style: { width: '100%', maxWidth: 420 } }, children),
+    return React.createElement('div', { style: { minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg)', padding: 24 } },
+      React.createElement('div', { className: 'card fade-up', style: { width: '100%', maxWidth: 440, padding: '40px 40px 36px', boxShadow: 'var(--sh-lg)' } },
+        React.createElement('div', { style: { marginBottom: 24 } }, React.createElement(Logo, { size: 30 })),
+        children,
       ),
     );
   }
 
-  function Field({ label, type = 'text', placeholder, value, onChange, icon, right }) {
+  function Field({ label, type = 'text', placeholder, value, onChange, icon, right, id }) {
     return React.createElement('div', { style: { marginBottom: 18 } },
       React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7 } },
         React.createElement('label', { className: 'label-eyebrow' }, label),
         right,
       ),
       React.createElement('div', { style: { position: 'relative' } },
-        React.createElement('input', { className: 'field', type, placeholder, value, onChange: e => onChange && onChange(e.target.value), style: icon ? { paddingRight: 44 } : {} }),
+        React.createElement('input', { className: 'field', id, type, placeholder, value, onChange: e => onChange && onChange(e.target.value), style: icon ? { paddingRight: 44 } : {} }),
         icon && React.createElement('span', { style: { position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)' } }, React.createElement(Icon, { name: icon, size: 17, color: 'var(--faint)' })),
       ),
     );
@@ -104,7 +132,7 @@
     };
     return React.createElement(AuthSplit, null,
       React.createElement('div', { className: 'fade-up' },
-        React.createElement('h2', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Create your clinic'),
+        React.createElement('h2', { style: { fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em' } }, 'Create your clinic'),
         React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, 'Set up a new workspace in under a minute.'),
         React.createElement(Field, { label: 'Clinic name', placeholder: 'Brightpath Family Clinic', value: clinic, onChange: setClinic }),
         React.createElement(Field, { label: 'Your name', placeholder: 'Dr. Amelia Reyes', value: name, onChange: setName }),
@@ -116,7 +144,7 @@
             agree && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           React.createElement('span', null, 'I agree to the ', React.createElement('b', { style: { color: 'var(--o-700)' } }, 'Business Associate Agreement'), ' on behalf of my clinic.'),
         ),
-        React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree && !busy ? 1 : 0.55, cursor: agree && !busy ? 'pointer' : 'not-allowed' } }, busy ? 'Creating clinic…' : 'Create clinic'),
+        React.createElement('button', { onClick: submit, disabled: !agree || busy, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree && !busy ? 1 : 0.55, cursor: agree && !busy ? 'pointer' : 'not-allowed' } }, busy ? 'Creating clinic…' : 'Create clinic'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'Already have an account? ',
           React.createElement('a', { onClick: () => go('signin'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Sign in')),
       ),
@@ -142,20 +170,22 @@
     };
     return React.createElement(AuthSplit, null,
       React.createElement('div', { className: 'fade-up' },
-        React.createElement('h2', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Welcome back'),
-        React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, 'Sign in to your clinic workspace.'),
-        React.createElement(Field, { label: 'Email', type: 'email', value: email, onChange: setEmail }),
-        React.createElement(Field, { label: 'Password', type: 'password', value: password, onChange: setPassword, icon: 'lock',
-          right: React.createElement('a', { style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Forgot password?') }),
+        React.createElement('h2', { style: { fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em' } }, 'Welcome back'),
+        React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8, marginBottom: 28 } }, 'Sign in to your Fanoni workspace.'),
+        React.createElement(Field, { label: 'Email', type: 'email', id: 'email', value: email, onChange: setEmail }),
+        React.createElement(Field, { label: 'Password', type: 'password', id: 'password', value: password, onChange: setPassword, icon: 'lock',
+          right: React.createElement('a', { onClick: () => go('forgot-password'), style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Forgot password?') }),
         err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('label', { style: { display: 'flex', gap: 10, alignItems: 'center', fontSize: 14.5, color: 'var(--ink-2)', margin: '4px 0 22px', cursor: 'pointer' } },
           React.createElement('button', { type: 'button', onClick: () => setRemember(r => !r), style: { width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${remember ? 'var(--brand)' : 'var(--line-2)'}`, background: remember ? 'var(--brand)' : 'var(--surface)', display: 'grid', placeItems: 'center', flex: 'none', cursor: 'pointer' } },
             remember && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           'Remember me on this device'),
         React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: busy ? 0.6 : 1 } }, busy ? 'Signing in…' : 'Sign in'),
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
+        /* Google SSO button is a prototype stub (it faked a sign-in) —
+         * hidden on production builds until GIS wiring lands. */
+        !window.FANONI_LIVE_BUILD && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
           React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } }), 'or', React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } })),
-        React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
+        !window.FANONI_LIVE_BUILD && React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
           React.createElement(Icon, { name: 'google', size: 19, stroke: 0 }), 'Continue with Google'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'New to Fanoni? ',
           React.createElement('a', { onClick: () => go('signup'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Create a clinic')),
@@ -163,5 +193,5 @@
     );
   }
 
-  Object.assign(window, { Landing, SignUp, SignIn });
+  Object.assign(window, { Landing, SignUp, SignIn, AuthSplit, AuthField: Field });
 })();

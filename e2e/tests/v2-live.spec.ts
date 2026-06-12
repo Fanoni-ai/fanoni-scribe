@@ -57,9 +57,7 @@ test.describe('Design V2 — live wiring full flow', () => {
     // auth path instead of piggybacking the seeding session (whose
     // refresh-rotation raced the app boot and flaked).
     await page.context().clearCookies();
-    await page.goto('/v2');
-    await page.evaluate(() => localStorage.setItem('fanoniV2.route', 'landing'));
-    await page.goto('/v2');
+    await page.goto('/');
 
     const v2 = page.locator('.fanoni-v2');
     await expect(v2).toBeVisible({ timeout: 15_000 });

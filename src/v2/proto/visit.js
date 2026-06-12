@@ -315,8 +315,12 @@
     const inFlight = lm && (lm.status === 'processing' || lm.status === 'recording' || lm.status === 'error');
     const criticalBlock = lm ? lm.alerts.some(a => a.severity === 'critical') : false;
     const hasAllergy = p.allergies.length > 0;
-    const chief = lm && lm.soap ? lm.soap.chief : (p.id === 'sofia' ? D.soap.chiefSofia : D.soap.chiefGrace);
-    const dur = v.duration === '—' ? '13:08' : v.duration;
+    /* B2: a live visit without a note shows an explicit placeholder —
+     * the sample chief complaints belong to the mock dataset only. */
+    const chief = lm && lm.soap ? lm.soap.chief
+      : D.live ? 'Not documented yet'
+      : (p.id === 'sofia' ? D.soap.chiefSofia : D.soap.chiefGrace);
+    const dur = v.duration === '—' && !D.live ? '13:08' : v.duration;
     const role = window.useRole();
     const canSign = window.can(role, 'sign');
     const fx = window.useFx();

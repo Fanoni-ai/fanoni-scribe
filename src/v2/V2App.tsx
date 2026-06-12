@@ -4,17 +4,21 @@
  * VERBATIM — landing, auth, dashboard, visits, visit detail, patients,
  * patient detail, team (+modals), analytics, settings, billing, profile,
  * audit, my templates, template community, my forms, recording-flow
- * overlay, roles/permissions, notifications, toasts. This file only
- * recreates the router/state glue that Fanoni.html provided, so the
- * whole prototype runs natively inside the product at /v2.
+ * overlay, roles/permissions, notifications, toasts. This file recreates
+ * the router/state glue — now on real react-router URLs (deep links,
+ * back button, bookmarkable entities) instead of the prototype's
+ * localStorage route state.
  *
- * Data is the design pack's mock dataset (proto/data.js). API wiring
- * happens per-screen by swapping window.DATA accessors — without
- * touching the screens' markup.
+ * Data: window.DATA is filled from the real API (live-data.ts) once
+ * signed in; the pack's mock module is a DEV-only fallback.
  */
 import { useEffect, useRef, useState, createElement as h } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth-context';
 import { loadLiveData } from './live-data';
+import { ForgotPassword, ResetPassword, AcceptInvite } from './auth-screens';
+import { LegalDoc } from './legal';
+import { RecordFlowLive } from './RecordFlowLive';
 
 import './globals';            // window.React — MUST precede proto imports
 import './theme.css';          // design tokens/styles, scoped to .fanoni-v2
@@ -35,16 +39,23 @@ import './proto/patient-detail.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const w = window as any;
+/* Proto modules can't read import.meta.env — expose the build flavor so
+ * they can hide prototype-only stubs (e.g. the fake Google button). */
+w.FANONI_LIVE_BUILD = !import.meta.env.DEV;
 
 /* ---- brand preset scales (verbatim from Fanoni.html) ---- */
 const SCALES: Record<string, { name: string; s: Record<string, string> }> = {
+  '#1f6db2': { name: 'Fanoni Blue', s: { 50: '#eef5fb', 100: '#d8e8f5', 150: '#c0daf0', 200: '#9cc5e6', 300: '#6ea9d8', 400: '#4288c5', 500: '#1f6db2', 600: '#185a96', 700: '#14497a', 800: '#11395e', 900: '#0c2740', 950: '#071a2c' } },
   '#c2641c': { name: 'Terracotta', s: { 50: '#fdf4ec', 100: '#f9e6d4', 150: '#f4d6ba', 200: '#edbf95', 300: '#e2a06a', 400: '#d57f3f', 500: '#c2641c', 600: '#a85316', 700: '#8a4214', 800: '#6b3413', 900: '#4a2511', 950: '#311807' } },
   '#e8660a': { name: 'Pumpkin',    s: { 50: '#fff4e9', 100: '#ffe6cc', 150: '#ffd6ab', 200: '#ffbe80', 300: '#ff9f4d', 400: '#fb7f1e', 500: '#e8660a', 600: '#cc5306', 700: '#a3410a', 800: '#7d330e', 900: '#52220c', 950: '#331405' } },
   '#a14a2c': { name: 'Clay',       s: { 50: '#fbf2ee', 100: '#f5e0d6', 150: '#eccab9', 200: '#dfac93', 300: '#cc8466', 400: '#b86345', 500: '#a14a2c', 600: '#8a3d23', 700: '#6f3120', 800: '#56281c', 900: '#3a1b14', 950: '#260f0a' } },
   '#d26a0a': { name: 'Marigold',   s: { 50: '#fff5e6', 100: '#ffe7c2', 150: '#fed79c', 200: '#fbc06b', 300: '#f5a23a', 400: '#ea8316', 500: '#d26a0a', 600: '#b35608', 700: '#8f430c', 800: '#6e340f', 900: '#48220b', 950: '#2e1505' } },
 };
 
-const DEFAULTS = { brand: '#d26a0a', role: 'owner', seatsFull: false };
+/* Brand = the Figma file's blue, exactly (#1f6db2 + derived scale).
+ * The terracotta presets stay available in the DEV PreviewBar only. */
+const FIGMA_BLUE = '#1f6db2';
+const DEFAULTS = { brand: FIGMA_BLUE, role: 'owner', seatsFull: false };
 const ROLES = ['owner', 'admin', 'provider', 'reviewer'];
 
 const ls = {
@@ -52,20 +63,59 @@ const ls = {
   set: (k: string, v: string) => localStorage.setItem(`fanoniV2.${k}`, v),
 };
 
+/* ---- URL ↔ route-id mapping. The proto screens speak route ids
+ * ('dashboard', 'visit', …); the browser speaks paths. go()/openX()
+ * below adapt between them so the screens' markup stays untouched. */
+const ROUTE_PATH: Record<string, string> = {
+  landing: '/', signin: '/signin', signup: '/signup',
+  'forgot-password': '/forgot-password', 'reset-password': '/reset-password', 'accept-invite': '/accept-invite',
+  baa: '/baa', privacy: '/privacy',
+  dashboard: '/dashboard', visits: '/visits', patients: '/patients', team: '/team',
+  analytics: '/analytics', settings: '/settings', templates: '/templates', community: '/community',
+  forms: '/forms', audit: '/audit', billing: '/billing', profile: '/profile',
+};
+const PATH_ROUTE: Record<string, string> = Object.fromEntries(
+  Object.entries(ROUTE_PATH).map(([r, p]) => [p, r]),
+);
+
+interface Parsed { route: string; visitId: string; patientId: string; templateId: string }
+function parsePath(pathname: string): Parsed {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const m = /^\/(visits|patients|templates)\/([^/]+)$/.exec(clean);
+  if (m) {
+    const [, kind, id] = m;
+    if (kind === 'visits') return { route: 'visit', visitId: id, patientId: '', templateId: '' };
+    if (kind === 'patients') return { route: 'patient', visitId: '', patientId: id, templateId: '' };
+    return { route: 'template', visitId: '', patientId: '', templateId: id };
+  }
+  const route = PATH_ROUTE[clean] ?? (clean === '/v2' ? 'landing' : 'dashboard');
+  return { route, visitId: '', patientId: '', templateId: '' };
+}
+
+const MARKETING = new Set(['landing', 'signin', 'signup', 'forgot-password', 'reset-password', 'accept-invite', 'baa', 'privacy']);
+
 export default function V2App() {
   const { user, loading: authLoading, signIn, signOut, signUp } = useAuth();
-  const [brand, setBrand] = useState(() => ls.get('brand', DEFAULTS.brand));
+  const location = useLocation();
+  const navigate = useNavigate();
+  /* production renders the Figma brand exactly; the brand picker (and a
+   * previously stored choice) only applies in DEV via the PreviewBar */
+  const [brand, setBrand] = useState(() => (import.meta.env.DEV ? ls.get('brand', DEFAULTS.brand) : DEFAULTS.brand));
   const [previewRole, setPreviewRole] = useState<string | null>(null);
   const [seatsFull, setSeatsFull] = useState(() => ls.get('seatsFull', '0') === '1');
-  const [route, setRoute] = useState(() => ls.get('route', 'landing'));
   const [dataTick, setDataTick] = useState(0);   // bumps when live DATA lands
+  /* live-data gate: the workspace renders ONLY once real data is in.
+   * In production a load failure shows an error screen — never the
+   * pack's sample patients (S1 in DESIGN_V2_PRODUCTION_REVIEW.md). */
+  const [dataState, setDataState] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  /* URL is the routing state — deep links and back button just work. */
+  const { route, visitId, patientId, templateId } = parsePath(location.pathname);
+  const onMarketing = MARKETING.has(route);
 
   /* real role from the session; the preview select can act *down* from it */
   const realRole = user ? user.role.toLowerCase() : DEFAULTS.role;
   const role = previewRole ?? realRole;
-  const [visitId, setVisitId] = useState(() => ls.get('visit', 'v4'));
-  const [templateId, setTemplateId] = useState(() => ls.get('template', 't1'));
-  const [patientId, setPatientId] = useState(() => ls.get('patient', 'sofia'));
   const [recording, setRecording] = useState<string | boolean | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -85,28 +135,36 @@ export default function V2App() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    const reload = () => loadLiveData(user).then(() => { if (!cancelled) setDataTick((t) => t + 1); })
-      .catch(() => { /* screens fall back to the pack's sample data */ });
+    const reload = () => {
+      setDataState('loading');
+      return loadLiveData(user)
+        .then(() => { if (!cancelled) { setDataTick((t) => t + 1); setDataState('ready'); } })
+        .catch(() => {
+          if (cancelled) return;
+          /* DEV: fall back to the pack's sample data so the prototype
+           * stays explorable offline. PROD: fail loud — a clinician
+           * must never mistake sample patients for real ones. */
+          setDataState(import.meta.env.DEV ? 'ready' : 'error');
+        });
+    };
     w.fanoniReload = reload;          // proto screens call this after sign/retry
     void reload();
     return () => { cancelled = true; delete w.fanoniReload; };
-  }, [user, route === 'landing' || route === 'signin' || route === 'signup' ? 'auth' : 'app']);
+  }, [user]);
 
   /* signed-in users skip the marketing screens; signed-out users can't
-   * reach the workspace */
+   * reach the workspace. (Reset/accept-invite stay reachable signed-in?
+   * No — both mint a fresh session; signed-in users go to the app.) */
   useEffect(() => {
     if (authLoading) return;
-    const onMarketing = route === 'landing' || route === 'signin' || route === 'signup';
-    if (user && onMarketing) setRoute('dashboard');
-    if (!user && !onMarketing) setRoute('landing');
-  }, [user, authLoading, route]);
+    if (route === 'baa' || route === 'privacy') return;   // legal docs are readable signed-in or out
+    if (user && onMarketing) navigate('/dashboard', { replace: true });
+    if (!user && !onMarketing) navigate('/signin', { replace: true });
+  }, [user, authLoading, onMarketing, navigate]);
 
-  useEffect(() => { ls.set('route', route); }, [route]);
-  useEffect(() => { ls.set('visit', visitId); }, [visitId]);
-  useEffect(() => { ls.set('template', templateId); }, [templateId]);
-  useEffect(() => { ls.set('patient', patientId); }, [patientId]);
   useEffect(() => { ls.set('brand', brand); }, [brand]);
   useEffect(() => { ls.set('seatsFull', seatsFull ? '1' : '0'); }, [seatsFull]);
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
 
   /* applyBrand — same scale swap as Fanoni.html, but written to the
    * .fanoni-v2 wrapper instead of <html> so the rest of the product
@@ -121,14 +179,17 @@ export default function V2App() {
   const toast = w.fanoniToast;
   const go = (id: string) => {
     if (id === '__logout') {
-      void signOut().finally(() => { setRoute('landing'); window.scrollTo(0, 0); });
+      /* drop persisted entity pointers — ids tied to PHI shouldn't
+       * survive the session on shared terminals (S2) */
+      for (const k of ['visit', 'patient', 'template', 'route']) localStorage.removeItem(`fanoniV2.${k}`);
+      void signOut().finally(() => { navigate('/', { replace: true }); });
       return;
     }
-    setRoute(id); window.scrollTo(0, 0);
+    navigate(ROUTE_PATH[id] ?? '/dashboard');
   };
-  const openVisit = (id: string) => { setVisitId(id); setRoute('visit'); window.scrollTo(0, 0); };
-  const openTemplate = (id: string) => { setTemplateId(id); setRoute('template'); window.scrollTo(0, 0); };
-  const openPatient = (id: string) => { setPatientId(id); setRoute('patient'); window.scrollTo(0, 0); };
+  const openVisit = (id: string) => navigate(`/visits/${id}`);
+  const openTemplate = (id: string) => navigate(`/templates/${id}`);
+  const openPatient = (id: string) => navigate(`/patients/${id}`);
   const startRecording = (pid?: string) => setRecording(pid || true);
   const fx = { toast, startRecording, openPatient, openVisit, go };
 
@@ -136,7 +197,19 @@ export default function V2App() {
   if (route === 'landing') body = h(w.Landing, { go });
   else if (route === 'signin') body = h(w.SignIn, { go });
   else if (route === 'signup') body = h(w.SignUp, { go });
-  else {
+  else if (route === 'forgot-password') body = h(ForgotPassword, { go });
+  else if (route === 'reset-password') body = h(ResetPassword, { go });
+  else if (route === 'accept-invite') body = h(AcceptInvite, { go });
+  else if (route === 'baa' || route === 'privacy') body = h(LegalDoc, { doc: route as 'baa' | 'privacy', go });
+  else if (!user || dataState !== 'ready') {
+    /* workspace routes render only with a session AND live data (S1);
+     * until then: loading shell, or a loud error with retry. */
+    body = h(LiveGate, {
+      state: !user || dataState === 'loading' ? 'loading' : 'error',
+      onRetry: () => { if (w.fanoniReload) void w.fanoniReload(); },
+      onSignOut: () => go('__logout'),
+    });
+  } else {
     let inner;
     if (!w.routeAllowed(role, route)) inner = h(w.NoAccess, { route, go });
     else if (route === 'visit') inner = h(w.VisitDetail, { visitId, go });
@@ -164,15 +237,57 @@ export default function V2App() {
       {h(w.RoleCtx.Provider, { value: { role, seatsFull } },
         h(w.FxCtx.Provider, { value: fx },
           body,
-          recording != null && h(w.RecordingFlow, {
+          recording != null && h(RecordFlowLive, {
             patientId: typeof recording === 'string' ? recording : null,
             onClose: () => setRecording(null),
-            onComplete: () => { setRecording(null); toast('Draft saved', { body: 'The note is ready to review and sign.' }); openVisit('v3'); },
+            onComplete: (newVisitId: string) => {
+              setRecording(null);
+              toast('Draft saved', { body: 'The note is ready to review and sign.' });
+              openVisit(newVisitId);
+            },
           }),
           h(w.ToastHost, null),
         ),
       )}
-      <PreviewBar role={role} setRole={(r) => setPreviewRole(r === realRole ? null : r)} brand={brand} setBrand={setBrand} seatsFull={seatsFull} setSeatsFull={setSeatsFull} />
+      {import.meta.env.DEV && (
+        <PreviewBar role={role} setRole={(r) => setPreviewRole(r === realRole ? null : r)} brand={brand} setBrand={setBrand} seatsFull={seatsFull} setSeatsFull={setSeatsFull} />
+      )}
+    </div>
+  );
+}
+
+/* Gate shown on workspace routes while live data loads — and the loud
+ * failure state that replaces the old silent fall-back to sample
+ * patients (S1/P9 in DESIGN_V2_PRODUCTION_REVIEW.md). */
+function LiveGate({ state, onRetry, onSignOut }: {
+  state: 'loading' | 'error'; onRetry: () => void; onSignOut: () => void;
+}) {
+  return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+      <div className="card" style={{ padding: '48px 56px', textAlign: 'center', maxWidth: 440 }}>
+        {state === 'error' ? (
+          <>
+            <h3 style={{ fontSize: 19, fontWeight: 700 }}>We couldn&rsquo;t load your clinic&rsquo;s data</h3>
+            <p style={{ color: 'var(--muted)', marginTop: 10, lineHeight: 1.5 }}>
+              The server didn&rsquo;t respond, and patient data can&rsquo;t be shown until it does.
+              Check your connection and try again.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 22 }}>
+              <button className="btn btn-ghost" onClick={onSignOut}>Sign out</button>
+              <button className="btn btn-primary" onClick={onRetry}>Retry</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div aria-label="Loading" style={{
+              width: 28, height: 28, margin: '0 auto', borderRadius: '50%',
+              border: '3px solid var(--line)', borderTopColor: 'var(--o-500)',
+              animation: 'spin 0.9s linear infinite',
+            }} />
+            <p style={{ color: 'var(--muted)', marginTop: 16 }}>Loading your workspace&hellip;</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }

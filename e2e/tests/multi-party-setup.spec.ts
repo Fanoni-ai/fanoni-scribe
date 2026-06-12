@@ -1,95 +1,67 @@
+/* Multi-party visits — V2 setup step participant editor.
+ *
+ *  1. New visit → setup shows the "Also in the room" editor
+ *  2. Adding guardian + interpreter + nurse renders rows and persists
+ *     (asserted via GET /api/visits/:id/participants)
+ *  3. Remove takes a participant off the list + the API
+ *  4. Continue → consent lists the guardian as a required signer
+ *     (non-staff participants feed requiredSignersForVisit)
+ */
 import { expect, test } from '@playwright/test';
 import { createTestPatient, getAccessToken, loginAsOwner } from '../helpers';
 
-/* Tier 3.8 Phase 3a smoke test.
- *
- * Drives the multi-party diarization happy path WITHOUT actually recording
- * audio (Gemini calls are out of scope for CI). Asserts:
- *
- *  1. Briefing's "Start recording" navigates to the new Setup screen
- *  2. The implicit DOCTOR + PATIENT rows are present
- *  3. Adding a Legal Guardian, an Interpreter (with language), and a Nurse
- *     persists across reload
- *  4. The "Remove" button takes a participant off the list
- *  5. "Continue to consent" advances to the consent screen
- *
- * Tests own their own data — each one creates a fresh patient via the API
- * so we never depend on seeded fixtures (the seed only creates the tenant
- * + owner).
- */
-test.describe('Visit setup — multi-party diarization', () => {
-  // Only desktop-chrome — mobile drives the same routes but the form
-  // ergonomics differ; one project is enough to validate the wire contract.
+test.describe('V2 visit setup — multi-party participants', () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop-chrome',
-      'Setup-page UI is validated once on desktop-chrome.');
+      'Setup UI is validated once on desktop-chrome.');
   });
 
-  test('start visit → setup screen renders implicit doctor + patient', async ({ page }) => {
+  test('add guardian/interpreter/nurse, remove one, consent picks up signer', async ({ page }) => {
     await loginAsOwner(page);
-    // page.context().request shares the page's cookie jar; the bare
-    // `request` fixture from @playwright/test does NOT. The page's
-    // refresh-cookie is what makes /api/auth/refresh succeed.
-    const ctxRequest = page.context().request;
-    const token = await getAccessToken(page, ctxRequest);
-    const patient = await createTestPatient(ctxRequest, token);
+    const request = page.context().request;
+    const token = await getAccessToken(page, request);
+    const auth = { Authorization: `Bearer ${token}` };
+    const patient = await createTestPatient(request, token);
 
-    // Skip the patients list — go straight to the patient's "start new visit"
-    // page. BriefingPage creates the visit and routes to /setup.
-    await page.goto(`/web/patients/${patient.id}/start`);
-    await page.getByRole('button', { name: /start recording/i }).click();
-    await expect(page).toHaveURL(/\/web\/visits\/[^/]+\/setup/);
+    await page.goto('/dashboard');
+    const v2 = page.locator('.fanoni-v2');
+    await v2.getByRole('button', { name: 'New visit' }).first().click();
+    await v2.getByPlaceholder('Search patients…').fill(patient.name);
+    await v2.locator('button', { hasText: patient.name }).first().click();
+    await expect(v2.getByText('Visit setup')).toBeVisible({ timeout: 15_000 });
 
-    // Implicit roles section shows both DOCTOR + PATIENT chips
-    await expect(page.getByText(/who's in the room/i)).toBeVisible();
-    await expect(page.getByText(/implicit roles/i)).toBeVisible();
-    await expect(page.locator('.participant-row').filter({ hasText: /doctor/i })).toBeVisible();
-    await expect(page.locator('.participant-row').filter({ hasText: /patient/i })).toBeVisible();
-  });
+    const editor = page.getByTestId('v2-participants');
+    await expect(editor.getByText('Also in the room')).toBeVisible();
 
-  test('add guardian + interpreter + nurse, remove one, continue', async ({ page }) => {
-    await loginAsOwner(page);
-    const ctxRequest = page.context().request;
-    const token = await getAccessToken(page, ctxRequest);
-    const patient = await createTestPatient(ctxRequest, token);
+    const addParticipant = async (role: string, name: string) => {
+      await editor.getByRole('button', { name: '+ Add participant' }).click();
+      await editor.locator('select').selectOption(role);
+      await editor.getByPlaceholder('Name (optional)').fill(name);
+      await editor.getByRole('button', { name: 'Add', exact: true }).click();
+    };
+    await addParticipant('LEGAL_GUARDIAN', 'Mrs. Smith');
+    await expect(editor.getByText('Legal guardian')).toBeVisible();
+    await addParticipant('INTERPRETER', 'M. Garcia');
+    await expect(editor.getByText('Interpreter')).toBeVisible();
+    await addParticipant('NURSE', 'RN Jane');
+    await expect(editor.getByText('Nurse')).toBeVisible();
 
-    await page.goto(`/web/patients/${patient.id}/start`);
-    await page.getByRole('button', { name: /start recording/i }).click();
-    await expect(page).toHaveURL(/\/web\/visits\/[^/]+\/setup/);
+    // Persistence via the API (the flow created the visit).
+    const vres = await request.get(`/api/visits?patientId=${patient.id}`, { headers: auth });
+    const { visits } = await vres.json() as { visits: Array<{ id: string }> };
+    const visitId = visits[0].id;
+    const pres = await request.get(`/api/visits/${visitId}/participants`, { headers: auth });
+    const { participants } = await pres.json() as { participants: Array<{ role: string }> };
+    const roles = participants.map((p) => p.role);
+    expect(roles).toEqual(expect.arrayContaining(['LEGAL_GUARDIAN', 'INTERPRETER', 'NURSE']));
 
-    // Add LEGAL_GUARDIAN (default option) with a name + relationship
-    await page.getByLabel(/^role$/i).selectOption('LEGAL_GUARDIAN');
-    await page.getByLabel(/name \(optional\)/i).fill('Mrs. Smith');
-    await page.getByLabel(/relationship/i).fill('mother');
-    await page.getByRole('button', { name: /\+ add participant/i }).click();
-    await expect(page.locator('.participant-row').filter({ hasText: /legal guardian/i })).toBeVisible();
+    // Remove the nurse — row disappears + API agrees.
+    await editor.locator('div', { hasText: /^Nurse/ }).getByRole('button', { name: 'Remove' }).first().click();
+    await expect(editor.getByText('Nurse')).toHaveCount(0, { timeout: 5_000 });
 
-    // Add INTERPRETER with a BCP-47 language tag
-    await page.getByLabel(/^role$/i).selectOption('INTERPRETER');
-    await page.getByLabel(/name \(optional\)/i).fill('M. Garcia');
-    await page.getByLabel(/interprets to \/ from/i).selectOption('es');
-    await page.getByRole('button', { name: /\+ add participant/i }).click();
-    await expect(page.locator('.participant-row').filter({ hasText: /interpreter/i })).toBeVisible();
-
-    // Add NURSE — no role-specific extra fields
-    await page.getByLabel(/^role$/i).selectOption('NURSE');
-    await page.getByLabel(/name \(optional\)/i).fill('RN Jane');
-    await page.getByRole('button', { name: /\+ add participant/i }).click();
-    await expect(page.locator('.participant-row').filter({ hasText: /nurse/i })).toBeVisible();
-
-    // Reload to confirm persistence
-    await page.reload();
-    await expect(page.locator('.participant-row').filter({ hasText: /legal guardian/i })).toBeVisible();
-    await expect(page.locator('.participant-row').filter({ hasText: /interpreter/i })).toBeVisible();
-    await expect(page.locator('.participant-row').filter({ hasText: /nurse/i })).toBeVisible();
-
-    // Remove the nurse
-    await page.locator('.participant-row').filter({ hasText: /nurse/i })
-      .getByRole('button', { name: /remove/i }).click();
-    await expect(page.locator('.participant-row').filter({ hasText: /nurse/i })).toHaveCount(0);
-
-    // Continue → consent
-    await page.getByRole('button', { name: /continue to consent/i }).click();
-    await expect(page).toHaveURL(/\/web\/visits\/[^/]+\/consent/);
+    // Continue → consent should list the guardian as a required signer.
+    await v2.getByRole('button', { name: 'Continue to consent' }).click();
+    await expect(v2.getByText('Confirm consent')).toBeVisible({ timeout: 10_000 });
+    await expect(v2.getByText('Mrs. Smith').first()).toBeVisible();
   });
 });

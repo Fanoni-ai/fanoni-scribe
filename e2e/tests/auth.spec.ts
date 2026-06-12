@@ -2,15 +2,15 @@ import { expect, test } from '@playwright/test';
 import { loginAsOwner } from '../helpers';
 
 test.describe('Authentication', () => {
-  test('unauthenticated user is bounced to /login from /web', async ({ page }) => {
+  test('unauthenticated user is bounced to /signin from /web', async ({ page }) => {
     await page.goto('/web');
-    await expect(page).toHaveURL(/\/login/);
+    await expect(page).toHaveURL(/\/signin/);
   });
 
   test('owner can log in and reach the dashboard', async ({ page }) => {
     await loginAsOwner(page);
-    // Either /web (desktop dashboard) or /web/today (mobile worklist on phone projects).
-    await expect(page).toHaveURL(/\/web(\/today)?$/);
+    // V2 cutover: the workspace home is /dashboard for every viewport.
+    await expect(page).toHaveURL(/\/dashboard$/);
   });
 
   test('health endpoint returns ok=true', async ({ request }) => {

@@ -10,6 +10,7 @@ import {
   audit as auditApi,
   patients as patientsApi,
   team as teamApi,
+  templates as templatesApi,
   tenant as tenantApi,
   visits as visitsApi,
   ApiError,
@@ -36,6 +37,21 @@ import {
   edit: (id: string, body: Parameters<typeof visitsApi.edit>[1]) => visitsApi.edit(id, body),
   transcribe: (id: string) => visitsApi.transcribe(id),
   audioUrl: (id: string) => visitsApi.audioUrl(id),
+};
+
+/* Bridges for the proto screens that write back (Settings / Team /
+ * Templates). Same pattern as fanoniVisits: the design's markup calls
+ * these; the API layer stays in TS. */
+(window as unknown as { fanoniTenant: unknown }).fanoniTenant = {
+  save: (patch: Parameters<typeof tenantApi.update>[0]) => tenantApi.update(patch),
+};
+(window as unknown as { fanoniTeam: unknown }).fanoniTeam = {
+  invite: (input: Parameters<typeof teamApi.invite>[0]) => teamApi.invite(input),
+};
+(window as unknown as { fanoniTemplates: unknown }).fanoniTemplates = {
+  list: () => templatesApi.list().then((r) => r.templates),
+  get: (id: string) => templatesApi.get(id),
+  duplicate: (id: string) => templatesApi.duplicate(id),
 };
 
 /* ---------- formatting helpers (match the mock data's shapes) ---------- */
@@ -145,6 +161,14 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     tenantApi.get(),
   ]);
 
+  /* S1: the core clinical fetches failing means we have nothing real to
+   * show — reject so V2App's LiveGate fails loud instead of rendering a
+   * silently-empty (or stale) workspace. Secondary fetches (team/audit/
+   * tenant) stay best-effort. */
+  if (visitsRes.status === 'rejected' && patientsRes.status === 'rejected') {
+    throw visitsRes.reason instanceof Error ? visitsRes.reason : new Error('live data unavailable');
+  }
+
   const apiVisits = visitsRes.status === 'fulfilled' ? visitsRes.value : [];
   const apiPatients = patientsRes.status === 'fulfilled' ? patientsRes.value : [];
   const apiTeam = teamRes.status === 'fulfilled' ? teamRes.value : [];
@@ -241,6 +265,9 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
    * pack's sample until W2. */
   Object.assign(w.DATA, {
     patients, visits, schedule, activity, icdCodes, team, audit, byId,
+    /* full tenant settings — Settings screen + record-flow consent
+     * (retention/template/language) read these (CLAUDE.md #7). */
+    tenant: apiTenant,
     me: { init: initials(user.name), name: user.name, sub: user.role },
     clinic: {
       name: apiTenant?.name ?? 'Your clinic',

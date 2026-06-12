@@ -21,7 +21,7 @@
       info:    { icon: 'bell',        fg: 'var(--ink)',   bd: 'var(--line-2)', bar: 'var(--o-400)' },
       warn:    { icon: 'alert',       fg: '#9a6a12',      bd: '#eed9a8',       bar: '#c98a1e' },
     };
-    return React.createElement('div', { style: { position: 'fixed', bottom: 24, right: 24, zIndex: 95, display: 'flex', flexDirection: 'column', gap: 10, width: 340, maxWidth: 'calc(100vw - 32px)' } },
+    return React.createElement('div', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false', style: { position: 'fixed', bottom: 24, right: 24, zIndex: 95, display: 'flex', flexDirection: 'column', gap: 10, width: 340, maxWidth: 'calc(100vw - 32px)' } },
       toasts.map(t => {
         const tn = tones[t.tone] || tones.success;
         return React.createElement('div', { key: t.id, className: 'card fade-up', style: { display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 16px', boxShadow: 'var(--sh-lg)', borderColor: tn.bd, overflow: 'hidden', position: 'relative' } },
