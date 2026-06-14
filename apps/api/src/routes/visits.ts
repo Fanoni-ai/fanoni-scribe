@@ -103,28 +103,51 @@ const LIST_JOINS = `
 
 visitsRouter.get('/', async (req, res, next) => {
   try {
+    // #44 — add date-range (from/to) + provider filters and a total count so
+    // the UI can paginate honestly instead of silently truncating at 50.
     const q = z.object({
       status: z.enum(['in-progress','processing','draft','signed','error','cancelled']).optional(),
       patientId: z.string().optional(),
+      providerId: z.string().optional(),
+      from: z.string().datetime().optional(),
+      to:   z.string().datetime().optional(),
       limit:  z.coerce.number().int().min(1).max(200).default(50),
       offset: z.coerce.number().int().min(0).default(0),
     }).parse(req.query);
 
-    const list = await withTenant(req.user!.tid, async (client) => {
-      const params: unknown[] = [q.limit, q.offset];
+    const result = await withTenant(req.user!.tid, async (client) => {
+      // Build the shared WHERE once; the count query reuses the same filter
+      // params (offset/limit are page-only, appended after).
+      const filterParams: unknown[] = [];
       const filters: string[] = [];
-      if (q.status)    { params.push(q.status);    filters.push(`v.status = $${params.length}`); }
-      if (q.patientId) { params.push(q.patientId); filters.push(`v.patient_id = $${params.length}`); }
+      if (q.status)     { filterParams.push(q.status);     filters.push(`v.status = $${filterParams.length}`); }
+      if (q.patientId)  { filterParams.push(q.patientId);  filters.push(`v.patient_id = $${filterParams.length}`); }
+      if (q.providerId) { filterParams.push(q.providerId); filters.push(`v.provider_id = $${filterParams.length}`); }
+      if (q.from)       { filterParams.push(q.from);       filters.push(`v.started_at >= $${filterParams.length}`); }
+      if (q.to)         { filterParams.push(q.to);         filters.push(`v.started_at <= $${filterParams.length}`); }
       const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+
+      const countRes = await client.query<{ n: string }>(
+        `SELECT COUNT(*)::text AS n FROM visits v ${where}`,
+        filterParams,
+      );
+      const total = parseInt(countRes.rows[0]?.n ?? '0', 10);
+
+      const pageParams = [...filterParams, q.limit, q.offset];
       const { rows } = await client.query<VisitRow>(
         `SELECT ${LIST_COLUMNS} ${LIST_JOINS} ${where}
           ORDER BY v.started_at DESC
-          LIMIT $1 OFFSET $2`,
-        params,
+          LIMIT $${filterParams.length + 1} OFFSET $${filterParams.length + 2}`,
+        pageParams,
       );
-      return rows;
+      return { rows, total };
     });
-    res.json({ visits: list.map(row2json) });
+    res.json({
+      visits: result.rows.map(row2json),
+      total: result.total,
+      limit: q.limit,
+      offset: q.offset,
+    });
   } catch (err) { next(err); }
 });
 
@@ -159,7 +182,7 @@ const CreateVisitInput = z.object({
   mode: z.enum(['record', 'upload', 'dictate', 'telehealth']).optional(),
 });
 
-visitsRouter.post('/', async (req, res, next) => {
+visitsRouter.post('/', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = CreateVisitInput.parse(req.body);
     const id = newId('vst');
@@ -199,7 +222,7 @@ visitsRouter.post('/', async (req, res, next) => {
 // Upserts the patient (linking their EHR FHIR Patient ID and refreshing the
 // chart snapshot) then creates a new in-progress visit in one transaction.
 // Returns { visitId, patientId } so the EHR can open the Scribe briefing page.
-visitsRouter.post('/from-ehr', async (req, res, next) => {
+visitsRouter.post('/from-ehr', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = z.object({
       ehrPatientId:   z.string().min(1),
@@ -266,7 +289,7 @@ const SoapUpdateInput = z.object({
   mode: z.enum(['record', 'upload', 'dictate', 'telehealth']).optional(),
 });
 
-visitsRouter.patch('/:id', async (req, res, next) => {
+visitsRouter.patch('/:id', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = SoapUpdateInput.parse(req.body);
 
@@ -522,7 +545,7 @@ visitsRouter.get('/:id/amendments', async (req, res, next) => {
  * { signed: true, fromExisting: true } without burning a fresh signature.
  * Otherwise it writes a person_consents row (valid 365 days) + mirrors
  * to document_references so the FHIR audit trail keeps working. */
-visitsRouter.post('/:id/consent', async (req, res, next) => {
+visitsRouter.post('/:id/consent', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = z.object({
       signaturePng: z.string().regex(/^data:image\/png;base64,/),
@@ -606,7 +629,7 @@ visitsRouter.get('/:id/consent', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-visitsRouter.post('/:id/cancel', async (req, res, next) => {
+visitsRouter.post('/:id/cancel', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const cancelled = await withTenant(req.user!.tid, async (client) => {
       const { rowCount } = await client.query(

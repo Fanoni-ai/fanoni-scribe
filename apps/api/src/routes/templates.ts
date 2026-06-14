@@ -38,7 +38,7 @@ interface TemplateRow {
   created_by: string | null;
 }
 
-function row2json(r: TemplateRow) {
+function row2json(r: TemplateRow & { is_favourite?: boolean }) {
   return {
     id: r.id,
     /** When null, the row is a community template (visible to all tenants). */
@@ -49,6 +49,7 @@ function row2json(r: TemplateRow) {
     sections: r.sections,
     isDefault: r.is_default,
     isCommunity: r.tenant_id === null,
+    isFavourite: r.is_favourite ?? false,
     archivedAt: r.archived_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -84,13 +85,21 @@ templatesRouter.get('/', async (req, res, next) => {
   try {
     const includeArchived = req.query.includeArchived === 'true';
     const rows = await withTenant(req.user!.tid, async (client) => {
-      const r = await client.query<TemplateRow>(
-        `SELECT ${COLS} FROM note_templates
-          ${includeArchived ? '' : 'WHERE archived_at IS NULL'}
+      // #52 — LEFT JOIN the caller's favourites so each row carries isFavourite.
+      const r = await client.query<TemplateRow & { is_favourite: boolean }>(
+        `SELECT nt.id, nt.tenant_id, nt.name, nt.description, nt.category, nt.sections,
+                nt.is_default, nt.archived_at, nt.created_at, nt.updated_at, nt.created_by,
+                (f.template_id IS NOT NULL) AS is_favourite
+           FROM note_templates nt
+           LEFT JOIN note_template_favourites f
+                  ON f.template_id = nt.id AND f.user_id = $1
+          ${includeArchived ? '' : 'WHERE nt.archived_at IS NULL'}
           ORDER BY
-            tenant_id IS NULL DESC,   -- community first
-            is_default DESC,
-            name ASC`,
+            is_favourite DESC,
+            nt.tenant_id IS NULL DESC,   -- community first
+            nt.is_default DESC,
+            nt.name ASC`,
+        [req.user!.sub],
       );
       return r.rows;
     });
@@ -274,6 +283,39 @@ templatesRouter.post('/:id/duplicate', requireRole('Owner', 'Admin'), async (req
       return r.rows[0];
     });
     res.status(201).json(row2json(row));
+  } catch (err) { next(err); }
+});
+
+/* #52 — POST /api/templates/:id/favourite — star a template for the caller.
+ *  Idempotent. Any authenticated member can favourite a template visible to
+ *  them (community or own-tenant). */
+templatesRouter.post('/:id/favourite', async (req, res, next) => {
+  try {
+    await withTenant(req.user!.tid, async (client) => {
+      // RLS on note_templates ensures the id is visible to this tenant.
+      const exists = await client.query('SELECT 1 FROM note_templates WHERE id = $1', [req.params.id]);
+      if (!exists.rows[0]) throw new HttpError(404, 'not-found', 'Template not found');
+      await client.query(
+        `INSERT INTO note_template_favourites (tenant_id, user_id, template_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, template_id) DO NOTHING`,
+        [req.user!.tid, req.user!.sub, req.params.id],
+      );
+    });
+    res.json({ ok: true, isFavourite: true });
+  } catch (err) { next(err); }
+});
+
+/* DELETE /api/templates/:id/favourite — un-star. */
+templatesRouter.delete('/:id/favourite', async (req, res, next) => {
+  try {
+    await withTenant(req.user!.tid, async (client) => {
+      await client.query(
+        `DELETE FROM note_template_favourites WHERE user_id = $1 AND template_id = $2`,
+        [req.user!.sub, req.params.id],
+      );
+    });
+    res.json({ ok: true, isFavourite: false });
   } catch (err) { next(err); }
 });
 

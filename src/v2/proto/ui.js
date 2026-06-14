@@ -153,37 +153,56 @@
   ];
 
   function NotifPanel({ onClose }) {
+    const D = window.DATA || {};
+    const live = D.live;
+    const items = live ? (D.notifications || []) : NOTIFS.map((n) => ({ ...n, read: !n.unread }));
+    const hasUnread = live ? items.some((n) => !n.read) : NOTIFS.some((n) => n.unread);
+    const fx = window.useFx ? window.useFx() : null;
+
+    const markAll = async () => {
+      if (!live) return;
+      try {
+        await window.fanoniNotifications.markAllRead();
+        if (window.fanoniReload) await window.fanoniReload();
+        if (fx) fx.toast('All caught up', { tone: 'info' });
+      } catch (e) {
+        if (fx) fx.toast('Could not update', { body: (e && e.message) || '', tone: 'error' });
+      }
+    };
+
     return React.createElement('div', null,
       React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 40 } }),
-      React.createElement('div', { className: 'card', style: { position: 'absolute', top: 46, left: 6, width: 340, zIndex: 41, boxShadow: 'var(--sh-lg)', overflow: 'hidden' } },
+      React.createElement('div', { className: 'card notif-panel', style: { position: 'absolute', top: 46, left: 6, width: 340, zIndex: 41, boxShadow: 'var(--sh-lg)', overflow: 'hidden' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--line)' } },
           React.createElement('h4', { style: { fontSize: 15 } }, 'Notifications'),
-          !window.DATA.live && React.createElement('a', { style: { fontSize: 12.5, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer' } }, 'Mark all read')),
+          hasUnread && React.createElement('button', { onClick: markAll, className: 'btn-quiet', style: { border: 'none', background: 'none', padding: 0, fontSize: 12.5, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer' } }, 'Mark all read')),
         React.createElement('div', { style: { maxHeight: 340, overflowY: 'auto' } },
-          window.DATA.live
-            ? React.createElement('div', { style: { padding: '26px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13.5 } }, 'You\u2019re all caught up \u2014 notifications are coming soon.')
-            : NOTIFS.map((n, i) => React.createElement('div', { key: i, style: { display: 'flex', gap: 12, padding: '13px 16px', borderTop: i ? '1px solid var(--line)' : 'none', background: n.unread ? 'var(--o-50)' : 'transparent' } },
+          items.length === 0
+            ? React.createElement('div', { style: { padding: '26px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13.5 } }, 'You\u2019re all caught up.')
+            : items.map((n, i) => React.createElement('div', { key: n.id || i, style: { display: 'flex', gap: 12, padding: '13px 16px', borderTop: i ? '1px solid var(--line)' : 'none', background: !n.read ? 'var(--o-50)' : 'transparent' } },
             React.createElement('div', { style: { width: 34, height: 34, borderRadius: 9, background: 'var(--surface)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', flex: 'none' } },
               React.createElement(Icon, { name: n.icon, size: 16, color: 'var(--o-600)' })),
             React.createElement('div', { style: { flex: 1, minWidth: 0 } },
               React.createElement('div', { style: { fontWeight: 600, fontSize: 13.5 } }, n.title),
-              React.createElement('div', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 2 } }, n.body)),
+              n.body && React.createElement('div', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 2 } }, n.body)),
             React.createElement('span', { style: { fontSize: 11.5, color: 'var(--faint)', flex: 'none' } }, n.time))),
         ),
       ),
     );
   }
 
-  function Sidebar({ route, go }) {
+  function Sidebar({ route, go, open, onNavigate }) {
     const role = window.useRole();
     /* live wiring (W1): real signed-in identity when the adapter has run */
     const D = window.DATA || {};
     const me = (D.live && D.me) || ME[role] || ME.owner;
     const [notifOpen, setNotifOpen] = React.useState(false);
+    /* On mobile the sidebar is a drawer — navigating closes it. */
+    const navTo = (id) => { if (onNavigate) onNavigate(); go(id); };
     const NavItem = ({ it }) => {
       const active = route === it.id;
       return React.createElement('button', {
-        onClick: () => go(it.id),
+        onClick: () => navTo(it.id),
         style: {
           /* Figma dark sidebar: active = solid brand pill, inactive #cbd5e1 */
           display: 'flex', alignItems: 'center', gap: 13, width: '100%', textAlign: 'left',
@@ -206,7 +225,7 @@
       );
     };
 
-    return React.createElement('aside', { style: {
+    return React.createElement('aside', { className: 'v2-sidebar' + (open ? ' open' : ''), style: {
       width: 252, flex: 'none', background: '#0f172a', border: 'none',
       borderRadius: 0, margin: 0, padding: 16,
       display: 'flex', flexDirection: 'column',
@@ -215,10 +234,10 @@
       React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px 14px', borderBottom: '1px solid rgba(255,255,255,.08)', position: 'relative' } },
         React.createElement(Logo, { size: 30, light: true }),
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 2 } },
-          React.createElement('button', { onClick: () => setNotifOpen(o => !o), className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: notifOpen ? 'rgba(255,255,255,.1)' : 'transparent', position: 'relative' } },
+          React.createElement('button', { onClick: () => setNotifOpen(o => !o), 'aria-label': 'Notifications', className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: notifOpen ? 'rgba(255,255,255,.1)' : 'transparent', position: 'relative' } },
             React.createElement(Icon, { name: 'bell', size: 18, color: notifOpen ? '#ffffff' : '#7c8aa5' }),
-            React.createElement('span', { style: { position: 'absolute', top: 5, right: 6, width: 7, height: 7, borderRadius: '50%', background: 'var(--o-500)', border: '1.5px solid #0f172a' } })),
-          React.createElement('button', { className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: 'transparent' } },
+            ((D.live ? (D.notifUnread > 0) : true)) && React.createElement('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: 5, right: 6, width: 7, height: 7, borderRadius: '50%', background: 'var(--o-500)', border: '1.5px solid #0f172a' } })),
+          React.createElement('button', { 'aria-label': 'Collapse panel', className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: 'transparent' } },
             React.createElement(Icon, { name: 'panel', size: 19, color: '#7c8aa5' }))),
         notifOpen && React.createElement(NotifPanel, { onClose: () => setNotifOpen(false) }),
       ),
@@ -244,14 +263,14 @@
               React.createElement('span', { className: 'dot', style: { background: 'var(--o-500)', width: 5, height: 5 } }), (D.live && D.clinic ? D.clinic.location : `${me.sub} \u00b7 Austin, TX`))),
           React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--faint)', style: { flex: 'none' } })),
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-          React.createElement('button', { onClick: () => go('profile'), style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', padding: '6px 6px', borderRadius: 10, transition: 'background .14s' },
+          React.createElement('button', { onClick: () => navTo('profile'), style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', padding: '6px 6px', borderRadius: 10, transition: 'background .14s' },
             onMouseEnter: e => e.currentTarget.style.background = 'rgba(255,255,255,.06)', onMouseLeave: e => e.currentTarget.style.background = 'transparent' },
             React.createElement(Avatar, { init: me.init, size: 36 }),
             React.createElement('div', { style: { flex: 1, minWidth: 0 } },
               React.createElement('div', { style: { fontWeight: 600, fontSize: 13.5, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, me.name),
               React.createElement('div', { style: { fontSize: 12, color: '#7c8aa5' } }, me.sub)),
           ),
-          React.createElement('button', { onClick: () => go('__logout'), className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center', flex: 'none' } },
+          React.createElement('button', { onClick: () => navTo('__logout'), 'aria-label': 'Sign out', className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center', flex: 'none' } },
             React.createElement(Icon, { name: 'logout', size: 17, color: '#7c8aa5' })),
         ),
       ),
@@ -259,11 +278,21 @@
   }
 
   function AppShell({ route, go, children }) {
+    const [navOpen, setNavOpen] = React.useState(false);
+    /* Close the drawer on route change (covers programmatic navigation too). */
+    React.useEffect(() => { setNavOpen(false); }, [route]);
     return React.createElement('div', { style: { display: 'flex', minHeight: '100vh', background: 'var(--bg)', position: 'relative' } },
       React.createElement('div', { style: { position: 'fixed', inset: 0, pointerEvents: 'none',
         background: 'radial-gradient(1100px 500px at 78% -8%, var(--o-50), transparent 60%), radial-gradient(900px 420px at 10% 110%, var(--o-50), transparent 55%)' } }),
-      React.createElement(Sidebar, { route, go }),
+      navOpen && React.createElement('div', { className: 'v2-nav-backdrop', onClick: () => setNavOpen(false), 'aria-hidden': 'true' }),
+      React.createElement(Sidebar, { route, go, open: navOpen, onNavigate: () => setNavOpen(false) }),
       React.createElement('main', { style: { flex: 1, minWidth: 0, position: 'relative', zIndex: 1 } },
+        // Mobile-only top bar (hidden ≥820px via .v2-mobile-top) with the
+        // hamburger that opens the drawer.
+        React.createElement('div', { className: 'v2-mobile-top' },
+          React.createElement('button', { onClick: () => setNavOpen(true), 'aria-label': 'Open menu', className: 'btn-quiet', style: { border: '1px solid var(--line-2)', width: 38, height: 38, borderRadius: 9, display: 'grid', placeItems: 'center', background: 'var(--surface)', cursor: 'pointer' } },
+            React.createElement(Icon, { name: 'panel', size: 19, color: 'var(--ink-2)' })),
+          React.createElement(Logo, { size: 26 })),
         React.createElement('div', { key: route, className: 'fade-in', style: { padding: '32px 40px 56px', maxWidth: 1320, margin: '0 auto' } }, children),
       ),
     );

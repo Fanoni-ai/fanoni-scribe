@@ -248,6 +248,12 @@
   /* Amend modal for SIGNED live visits (#45) — design-language modal;
    * reason gating mirrors the API contract (min 5 chars). */
   function AmendModal({ lv, onClose, onAmended }) {
+    React.useEffect(() => {
+      const h = (ev) => { if (ev.key === 'Escape') onClose(); };
+      window.addEventListener('keydown', h);
+      return () => window.removeEventListener('keydown', h);
+    }, [onClose]);
+    const trapRef = window.useModalFocus ? window.useModalFocus() : null;   // #79
     const sp = lv.soap || {};
     const [cc, setCc] = React.useState(sp.chiefComplaint || '');
     const [hpi, setHpi] = React.useState(sp.hpi || '');
@@ -278,10 +284,10 @@
       React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 6 } }, label),
       React.createElement('textarea', { className: 'field', rows: rows || 3, value: val, onChange: e => set(e.target.value), style: { resize: 'vertical', lineHeight: 1.5, fontSize: 14 } }));
     return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(42,32,24,.5)', display: 'grid', placeItems: 'center', padding: 24 } },
-      React.createElement('div', { onClick: e => e.stopPropagation(), className: 'card fade-up', style: { width: 620, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 28, boxShadow: 'var(--sh-lg)' } },
+      React.createElement('div', { ref: trapRef, onClick: e => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Amend signed note', className: 'card fade-up', style: { width: 620, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 28, boxShadow: 'var(--sh-lg)' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 } },
           React.createElement('h3', { style: { fontSize: 20, fontWeight: 700 } }, 'Amend signed note'),
-          React.createElement('button', { onClick: onClose, className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'x', size: 18, color: 'var(--muted)' }))),
+          React.createElement('button', { onClick: onClose, 'aria-label': 'Close', className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'x', size: 18, color: 'var(--muted)' }))),
         React.createElement('p', { style: { color: 'var(--muted)', fontSize: 13.5, marginBottom: 18 } }, 'The original signature is preserved; this records a HIPAA amendment with your reason in the audit trail.'),
         area('Chief complaint', cc, setCc, 2),
         area('HPI', hpi, setHpi, 4),
