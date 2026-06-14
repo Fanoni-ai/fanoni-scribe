@@ -126,6 +126,8 @@ export interface ApiUser {
   role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
   tenantId: string;
   lastLoginAt?: string | null;
+  phone?: string | null;
+  specialty?: string | null;
 }
 
 export interface ApiPatient {
@@ -307,6 +309,15 @@ export const auth = {
   async me(): Promise<ApiUser> {
     return api<ApiUser>('/auth/me');
   },
+  /* Update the signed-in user's own profile (name / phone / specialty).
+   * email + role are not editable here. */
+  async updateMe(patch: { name?: string; phone?: string | null; specialty?: string | null }): Promise<ApiUser> {
+    return api<ApiUser>('/auth/me', { method: 'PATCH', body: patch });
+  },
+  /* #56 — change the signed-in user's password. Revokes other sessions. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ ok: true }> {
+    return api<{ ok: true }>('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } });
+  },
   /* Try to silently restore a session via the refresh cookie. */
   async tryRestore(): Promise<ApiUser | null> {
     const token = await ensureRefresh();
@@ -433,8 +444,8 @@ export const patients = {
 };
 
 export const visits = {
-  list:   (params?: { status?: ApiVisit['status']; patientId?: string; limit?: number; offset?: number }) =>
-    api<{ visits: ApiVisit[] }>(`/visits${qs(params)}`),
+  list:   (params?: { status?: ApiVisit['status']; patientId?: string; providerId?: string; from?: string; to?: string; limit?: number; offset?: number }) =>
+    api<{ visits: ApiVisit[]; total: number; limit: number; offset: number }>(`/visits${qs(params)}`),
   get:    (id: string) => api<ApiVisit>(`/visits/${id}`),
   create: (patientId: string, chiefComplaint?: string, templateId?: string) =>
     api<ApiVisit>('/visits', { method: 'POST', body: { patientId, chiefComplaint, templateId } }),
@@ -515,6 +526,11 @@ export const team = {
     api<{ ok: true; emailSent: boolean; devInviteLink?: string }>(
       `/team/invites/${id}/resend`, { method: 'POST' },
     ),
+  /* #48 — member lifecycle */
+  changeRole: (id: string, role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer') =>
+    api<{ ok: true; id: string; role: string }>(`/team/${id}/role`, { method: 'PATCH', body: { role } }),
+  deactivate: (id: string) =>
+    api<{ ok: true }>(`/team/${id}`, { method: 'DELETE' }),
 };
 
 /* Multi-party visit roles. The two-person default (DOCTOR + PATIENT) is
@@ -700,9 +716,11 @@ export const admin = {
 };
 
 export const audit = {
-  list: (params?: { outcome?: 'success' | 'failure'; action?: string; limit?: number }) =>
+  list: (params?: { outcome?: 'success' | 'failure'; action?: string; limit?: number; offset?: number }) =>
     api<{ events: ApiAuditEvent[] }>(`/audit${qs(params)}`),
-  exportCsvUrl: () => `${BASE}/audit/export.csv`,
+  /** #51 — export honors the active filters so the CSV matches the on-screen list. */
+  exportCsvUrl: (params?: { outcome?: 'success' | 'failure'; action?: string }) =>
+    `${BASE}/audit/export.csv${qs(params)}`,
 };
 
 export interface ApiHealth {
@@ -831,6 +849,7 @@ export interface ApiTemplate {
   sections: ApiTemplateSection[];
   isDefault: boolean;
   isCommunity: boolean;
+  isFavourite?: boolean;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -862,6 +881,28 @@ export const templates = {
   remove: (id: string) => api<{ ok: true }>(`/templates/${id}`, { method: 'DELETE' }),
   /** Community templates are read-only — duplicate copies one into the tenant. */
   duplicate: (id: string) => api<ApiTemplate>(`/templates/${id}/duplicate`, { method: 'POST' }),
+  /** #52 — per-user favourites. */
+  favourite:   (id: string) => api<{ ok: true; isFavourite: true }>(`/templates/${id}/favourite`, { method: 'POST' }),
+  unfavourite: (id: string) => api<{ ok: true; isFavourite: false }>(`/templates/${id}/favourite`, { method: 'DELETE' }),
+};
+
+// — analytics (#49) —
+
+export interface ApiAnalyticsSummary {
+  total: number;
+  notesSigned: number;
+  avgNoteTimeSec: number;
+  firstPassRate: number;
+  visitsPerWeek: Array<{ week: string; count: number }>;
+  notesByProvider: Array<{ provider: string; count: number }>;
+  topIcd: Array<{ code: string; display: string; count: number }>;
+}
+
+export const analytics = {
+  summary: (params?: { from?: string; to?: string }) =>
+    api<ApiAnalyticsSummary>(`/analytics/summary${qs(params)}`),
+  exportCsvUrl: (params?: { from?: string; to?: string }) =>
+    `${BASE}/analytics/export.csv${qs(params)}`,
 };
 
 export const clinical = {
@@ -873,4 +914,89 @@ export const clinical = {
     api<{ observations: ApiObservation[] }>(`/patients/${patientId}/observations${qs({ kind })}`),
   documents:     (patientId: string) => api<{ documents:     ApiDocumentRef[]   }>(`/patients/${patientId}/documents`),
   visitBundle:   (visitId: string)   => api<ApiVisitClinicalBundle>(`/visits/${visitId}/clinical`),
+};
+
+// — notifications (the V2 bell) —
+
+export interface ApiNotification {
+  id: string;
+  kind: 'info' | 'visit' | 'draft' | 'signed' | 'error' | 'invite' | 'billing' | 'system';
+  title: string;
+  body: string | null;
+  link: string | null;
+  read: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export const notifications = {
+  list: (opts?: { unread?: boolean; limit?: number }) =>
+    api<{ notifications: ApiNotification[]; unread: number }>(
+      `/notifications${qs({ unread: opts?.unread ? 'true' : undefined, limit: opts?.limit })}`,
+    ),
+  markRead: (id: string) => api<ApiNotification>(`/notifications/${id}/read`, { method: 'POST' }),
+  markAllRead: () => api<{ ok: true; marked: number }>(`/notifications/read-all`, { method: 'POST' }),
+};
+
+// — clinic forms (intake / clinical questionnaires) —
+
+export interface ApiFormField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'select' | 'checkbox' | 'date' | 'number';
+  required?: boolean;
+  options?: string[];
+}
+
+export interface ApiForm {
+  id: string;
+  name: string;
+  description: string | null;
+  fields: ApiFormField[];
+  status: 'draft' | 'published' | 'archived';
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  responseCount?: number;
+}
+
+export interface ApiFormResponse {
+  id: string;
+  formId: string;
+  patientId: string | null;
+  visitId: string | null;
+  answers: Record<string, unknown>;
+  submittedAt: string;
+}
+
+export const forms = {
+  list: (includeArchived = false) =>
+    api<{ forms: ApiForm[] }>(`/forms${qs({ includeArchived: includeArchived ? 'true' : undefined })}`),
+  get: (id: string) => api<ApiForm>(`/forms/${id}`),
+  create: (body: { name: string; description?: string; fields?: ApiFormField[]; status?: 'draft' | 'published' }) =>
+    api<ApiForm>('/forms', { method: 'POST', body }),
+  update: (id: string, body: Partial<{ name: string; description: string | null; fields: ApiFormField[]; status: 'draft' | 'published' | 'archived' }>) =>
+    api<ApiForm>(`/forms/${id}`, { method: 'PATCH', body }),
+  remove: (id: string) => api<ApiForm>(`/forms/${id}`, { method: 'DELETE' }),
+  responses: (id: string) => api<{ responses: ApiFormResponse[] }>(`/forms/${id}/responses`),
+  submit: (id: string, body: { patientId?: string | null; visitId?: string | null; answers: Record<string, unknown> }) =>
+    api<ApiFormResponse>(`/forms/${id}/responses`, { method: 'POST', body }),
+};
+
+// — billing (Stripe subscription) —
+
+export interface ApiBilling {
+  configured: boolean;
+  status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'incomplete' | 'unpaid';
+  plan: string | null;
+  seats: number;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  hasSubscription: boolean;
+}
+
+export const billing = {
+  get: () => api<ApiBilling>('/billing'),
+  checkout: (seats: number) => api<{ url: string | null }>('/billing/checkout', { method: 'POST', body: { seats } }),
+  portal: () => api<{ url: string | null }>('/billing/portal', { method: 'POST' }),
 };
