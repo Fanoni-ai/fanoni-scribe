@@ -8,7 +8,7 @@ import { writeAudit } from '../audit.js';
 import { storage } from '../services/storage.js';
 import { runTranscribePipeline } from '../services/pipeline.js';
 import { enqueueTranscribe, isQueueEnabled } from '../queue.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
@@ -21,9 +21,40 @@ const upload = multer({
   limits: { fileSize: env.MAX_AUDIO_MB * 1024 * 1024 },
 });
 
-audioRouter.post('/:visitId/audio', upload.single('audio'), async (req, res, next) => {
+/* #70 — the client-supplied Content-Type is not trustworthy. Sniff the file's
+ * magic bytes and accept only real audio/video-audio containers. Prevents a
+ * caller from smuggling, e.g., an HTML/SVG/script payload past the pipeline +
+ * storage by mislabelling it as audio/wav. */
+function isAudioBuffer(buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  const ascii = (start: number, len: number) => buf.toString('latin1', start, start + len);
+  // WAV / AVI (RIFF container) — bytes 8..12 must be 'WAVE'.
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WAVE') return true;
+  // OGG / Opus.
+  if (ascii(0, 4) === 'OggS') return true;
+  // FLAC.
+  if (ascii(0, 4) === 'fLaC') return true;
+  // MP3: ID3 tag, or a frame sync (0xFF 0xEn/0xFn).
+  if (ascii(0, 3) === 'ID3') return true;
+  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return true;
+  // MP4 / M4A / 3GP: 'ftyp' box at offset 4.
+  if (ascii(4, 4) === 'ftyp') return true;
+  // WebM / Matroska (EBML header).
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return true;
+  // AIFF (FORM....AIFF).
+  if (ascii(0, 4) === 'FORM' && ascii(8, 4).startsWith('AIF')) return true;
+  // AMR.
+  if (ascii(0, 5) === '#!AMR') return true;
+  return false;
+}
+
+audioRouter.post('/:visitId/audio', requireRole('Owner', 'Admin', 'Provider'), upload.single('audio'), async (req, res, next) => {
   try {
     if (!req.file) throw new HttpError(400, 'validation', 'No audio file');
+    // #70 — validate the actual bytes, not the client-claimed Content-Type.
+    if (!isAudioBuffer(req.file.buffer)) {
+      throw new HttpError(415, 'unsupported-media-type', 'Uploaded file is not a recognized audio format');
+    }
 
     const result = await withTenant(req.user!.tid, async (client) => {
       const { rows } = await client.query<{ status: string }>(
@@ -83,7 +114,7 @@ audioRouter.get('/:visitId/audio', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-audioRouter.post('/:visitId/transcribe', async (req, res, next) => {
+audioRouter.post('/:visitId/transcribe', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const visit = await withTenant(req.user!.tid, async (client) => {
       const { rows } = await client.query<{ status: string; audio_path: string | null }>(

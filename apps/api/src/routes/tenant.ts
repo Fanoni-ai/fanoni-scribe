@@ -5,7 +5,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from '../db.js';
+import { withTenant } from '../db.js';
 import { writeAudit } from '../audit.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
@@ -47,11 +47,16 @@ function row2json(r: TenantRow) {
 
 tenantRouter.get('/', async (req, res, next) => {
   try {
-    const { rows } = await query<TenantRow>(
-      `SELECT ${TENANT_COLS} FROM tenants WHERE id = $1`,
-      [req.user!.tid],
-    );
-    const t = rows[0];
+    // #82 — all DB access goes through withTenant() (RLS-everywhere invariant),
+    // even though `tenants` isn't itself RLS-protected. The explicit WHERE id is
+    // kept as defense-in-depth so the row can only ever be the caller's tenant.
+    const t = await withTenant(req.user!.tid, async (client) => {
+      const { rows } = await client.query<TenantRow>(
+        `SELECT ${TENANT_COLS} FROM tenants WHERE id = $1`,
+        [req.user!.tid],
+      );
+      return rows[0];
+    });
     if (!t) throw new HttpError(404, 'not-found', 'Tenant not found');
     res.json(row2json(t));
   } catch (err) { next(err); }
@@ -92,18 +97,24 @@ tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => 
 
     if (fields.length === 0) {
       // No-op update — just return current row.
-      const { rows } = await query<TenantRow>(
-        `SELECT ${TENANT_COLS} FROM tenants WHERE id = $1`,
-        [req.user!.tid],
-      );
-      res.json(row2json(rows[0]));
+      const cur = await withTenant(req.user!.tid, async (client) => {
+        const { rows } = await client.query<TenantRow>(
+          `SELECT ${TENANT_COLS} FROM tenants WHERE id = $1`,
+          [req.user!.tid],
+        );
+        return rows[0];
+      });
+      res.json(row2json(cur));
       return;
     }
-    const { rows } = await query<TenantRow>(
-      `UPDATE tenants SET ${fields.join(', ')} WHERE id = $1
-       RETURNING ${TENANT_COLS}`,
-      params,
-    );
+    const rows = await withTenant(req.user!.tid, async (client) => {
+      const r = await client.query<TenantRow>(
+        `UPDATE tenants SET ${fields.join(', ')} WHERE id = $1
+         RETURNING ${TENANT_COLS}`,
+        params,
+      );
+      return r.rows;
+    });
     // HIPAA: clinic-config changes (retention, consent script, language)
     // must be in the audit trail. Log the field names changed, not values.
     await writeAudit({

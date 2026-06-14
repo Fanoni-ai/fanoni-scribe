@@ -47,6 +47,7 @@ interface UserRow {
   password_hash: string;
   name: string;
   role: 'Owner' | 'Admin' | 'Provider' | 'Reviewer';
+  status?: 'active' | 'deactivated';
 }
 
 const REFRESH_COOKIE = 'fanoni_refresh';
@@ -74,7 +75,7 @@ authRouter.post('/login', async (req, res, next) => {
 
     // users is NOT under RLS — safe to look up by email across tenants.
     const { rows } = await query<UserRow>(
-      'SELECT id, tenant_id, email, password_hash, name, role FROM users WHERE email = $1 LIMIT 1',
+      'SELECT id, tenant_id, email, password_hash, name, role, status FROM users WHERE email = $1 LIMIT 1',
       [email],
     );
     const user = rows[0];
@@ -87,6 +88,17 @@ authRouter.post('/login', async (req, res, next) => {
           outcome: 'failure', req,
         });
       }
+      throw new HttpError(401, 'unauthenticated', 'Invalid email or password');
+    }
+
+    // #67 — deactivated accounts cannot authenticate. Same opaque message as a
+    // bad password so we don't leak which addresses are deactivated.
+    if (user.status === 'deactivated') {
+      await writeAudit({
+        tenantId: user.tenant_id, actorId: user.id, actorName: user.name,
+        action: 'login.failure', targetKind: 'user', targetId: user.id, targetLabel: user.email,
+        outcome: 'failure', req,
+      });
       throw new HttpError(401, 'unauthenticated', 'Invalid email or password');
     }
 
@@ -903,11 +915,16 @@ authRouter.post('/sso/ehr', async (req, res, next) => {
     })();
 
     // 3. Look up existing scribe user by email.
-    const { rows } = await query<Pick<UserRow, 'id' | 'tenant_id' | 'email' | 'name' | 'role'>>(
-      'SELECT id, tenant_id, email, name, role FROM users WHERE email = $1 LIMIT 1',
+    const { rows } = await query<Pick<UserRow, 'id' | 'tenant_id' | 'email' | 'name' | 'role' | 'status'>>(
+      'SELECT id, tenant_id, email, name, role, status FROM users WHERE email = $1 LIMIT 1',
       [email],
     );
     let user = rows[0];
+
+    // #67 — a deactivated account cannot sign in via SSO either.
+    if (user?.status === 'deactivated') {
+      throw new HttpError(401, 'unauthenticated', 'This account has been deactivated.');
+    }
 
     // 4. Auto-provision tenant + user on first login.
     if (!user) {
@@ -930,18 +947,16 @@ authRouter.post('/sso/ehr', async (req, res, next) => {
           log.info('SSO: auto-created scribe tenant', { tenantId, tName, projectId });
         }
       } else {
-        // No projectId supplied — create an isolated tenant per email domain.
-        const domain = email.split('@')[1] ?? 'unknown';
-        const { rows: tRows } = await query<{ id: string }>(
-          `SELECT id FROM tenants WHERE name = $1 AND fhir_project_id IS NULL LIMIT 1`,
-          [domain],
+        // #74 — SECURITY: never auto-provision a tenant keyed by email domain.
+        // Two unrelated clinics that both use, e.g., gmail.com would otherwise
+        // merge into one tenant and cross-expose PHI. A new clinic can only be
+        // auto-provisioned when the EHR supplies a projectId to bind the tenant
+        // to (fhir_project_id). Without it we refuse rather than guess.
+        throw new HttpError(
+          400, 'projectId-required',
+          'A projectId is required to provision a new clinic via EHR SSO. ' +
+          'Pre-provision the Practitioner, or supply the FHIR projectId.',
         );
-        if (tRows[0]) {
-          tenantId = tRows[0].id;
-        } else {
-          tenantId = newId('tnt');
-          await query('INSERT INTO tenants (id, name) VALUES ($1,$2)', [tenantId, tenantName ?? domain]);
-        }
       }
 
       // Create the Provider account (no password — SSO only).
@@ -1026,11 +1041,17 @@ authRouter.post('/refresh', async (req, res, next) => {
       }
 
       const user = await client.query<UserRow>(
-        'SELECT id, tenant_id, email, password_hash, name, role FROM users WHERE id = $1',
+        'SELECT id, tenant_id, email, password_hash, name, role, status FROM users WHERE id = $1',
         [claims.sub],
       );
       const u = user.rows[0];
       if (!u) throw new HttpError(401, 'unauthenticated', 'User not found');
+      // #67 — a deactivated user's outstanding refresh token must not mint new
+      // access tokens. Revoke all their tokens so the session dies everywhere.
+      if (u.status === 'deactivated') {
+        await client.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL', [claims.sub]);
+        throw new HttpError(401, 'unauthenticated', 'User not found');
+      }
       // Belt-and-braces: claims.tid must match the user's current tenant_id.
       if (u.tenant_id !== claims.tid) throw new HttpError(401, 'unauthenticated', 'Tenant mismatch');
 
@@ -1098,8 +1119,8 @@ authRouter.post('/logout', async (req, res, next) => {
 authRouter.get('/me', requireAuth, async (req, res, next) => {
   try {
     // users is NOT under RLS — plain query() is fine here.
-    const { rows } = await query<UserRow & { last_login_at: string | null }>(
-      `SELECT id, tenant_id, email, name, role, last_login_at, password_hash
+    const { rows } = await query<UserRow & { last_login_at: string | null; phone: string | null; specialty: string | null }>(
+      `SELECT id, tenant_id, email, name, role, last_login_at, phone, specialty, password_hash
        FROM users WHERE id = $1`,
       [req.user!.sub],
     );
@@ -1108,7 +1129,99 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
     res.json({
       id: u.id, email: u.email, name: u.name, role: u.role,
       tenantId: u.tenant_id, lastLoginAt: u.last_login_at,
+      phone: u.phone ?? null, specialty: u.specialty ?? null,
     });
+  } catch (err) { next(err); }
+});
+
+// PATCH /api/auth/me — update the signed-in user's own profile. Editable:
+// name, phone, specialty. email/role/tenant are NOT editable here (email is
+// the login identity; role is changed via the team admin flow). The new name
+// is reflected on the next token refresh (access claims carry `name`).
+const MeUpdate = z.object({
+  name:      z.string().min(1).max(120).optional(),
+  phone:     z.string().max(40).nullable().optional(),
+  specialty: z.string().max(120).nullable().optional(),
+}).refine((o) => Object.keys(o).length > 0, { message: 'No fields to update' });
+
+authRouter.patch('/me', requireAuth, async (req, res, next) => {
+  try {
+    const input = MeUpdate.parse(req.body);
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (input.name      !== undefined) { params.push(input.name);      sets.push(`name = $${params.length}`); }
+    if (input.phone     !== undefined) { params.push(input.phone);     sets.push(`phone = $${params.length}`); }
+    if (input.specialty !== undefined) { params.push(input.specialty); sets.push(`specialty = $${params.length}`); }
+    params.push(req.user!.sub);
+    const { rows } = await query<UserRow & { phone: string | null; specialty: string | null; last_login_at: string | null }>(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length}
+       RETURNING id, tenant_id, email, name, role, last_login_at, phone, specialty`,
+      params,
+    );
+    const u = rows[0];
+    if (!u) throw new HttpError(404, 'not-found', 'User not found');
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: u.name,
+      action: 'user.profile.updated', targetId: u.id, targetLabel: u.email,
+      outcome: 'success',
+    }).catch(() => {});
+    res.json({
+      id: u.id, email: u.email, name: u.name, role: u.role,
+      tenantId: u.tenant_id, lastLoginAt: u.last_login_at,
+      phone: u.phone ?? null, specialty: u.specialty ?? null,
+    });
+  } catch (err) { next(err); }
+});
+
+// #56 — POST /api/auth/change-password. Authenticated self-service password
+// change: verify currentPassword, set the new one, revoke EVERY other refresh
+// token so other sessions are signed out, and email + audit the change.
+const ChangePasswordInput = z.object({
+  currentPassword: z.string().min(1),
+  newPassword:     z.string().min(8, 'New password must be at least 8 characters').max(200),
+});
+
+authRouter.post('/change-password', requireAuth, async (req, res, next) => {
+  try {
+    const input = ChangePasswordInput.parse(req.body);
+    const { rows } = await query<{ password_hash: string | null; email: string; name: string; tenant_id: string; tenant_name: string }>(
+      `SELECT u.password_hash, u.email, u.name, u.tenant_id,
+              (SELECT name FROM tenants WHERE id = u.tenant_id) AS tenant_name
+         FROM users u WHERE u.id = $1`,
+      [req.user!.sub],
+    );
+    const u = rows[0];
+    if (!u) throw new HttpError(404, 'not-found', 'User not found');
+    // SSO-only accounts have no password to change.
+    if (!u.password_hash) {
+      throw new HttpError(409, 'no-password', 'This account signs in with SSO and has no password to change.');
+    }
+    if (!(await verifyPassword(input.currentPassword, u.password_hash))) {
+      throw new HttpError(401, 'bad-password', 'Current password is incorrect.');
+    }
+
+    const newHash = await hashPassword(input.newPassword);
+    await query('UPDATE users SET password_hash = $2 WHERE id = $1', [req.user!.sub, newHash]);
+
+    // Sign out everywhere else: revoke all the user's refresh tokens. (The
+    // current access token stays valid until its short TTL expires.)
+    await withTenant(u.tenant_id, async (client) => {
+      await client.query(
+        'UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL',
+        [req.user!.sub],
+      );
+    });
+
+    await sendPasswordChangedEmail({
+      to: u.email, recipientName: u.name, clinicName: u.tenant_name ?? 'your clinic',
+      changedAt: new Date(), changedFromIp: req.ip ?? undefined, via: 'settings',
+    }).catch(() => {});
+    await writeAudit({
+      tenantId: u.tenant_id, actorId: req.user!.sub, actorName: u.name,
+      action: 'auth.password-changed', targetKind: 'user', targetId: req.user!.sub,
+      targetLabel: u.email, outcome: 'success', req,
+    });
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 

@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { withTenant } from '../db.js';
 import { writeAudit } from '../audit.js';
 import { newId } from '../lib/id.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { ALL_SPEAKER_ROLES } from '../services/gemini.js';
 
@@ -84,7 +84,7 @@ visitParticipantsRouter.get('/:visitId/participants', async (req, res, next) => 
 });
 
 /* POST /api/visits/:visitId/participants — add one. */
-visitParticipantsRouter.post('/:visitId/participants', async (req, res, next) => {
+visitParticipantsRouter.post('/:visitId/participants', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = CreateInput.parse(req.body);
     const id = newId('vp');
@@ -135,7 +135,7 @@ visitParticipantsRouter.post('/:visitId/participants', async (req, res, next) =>
 });
 
 /* DELETE /api/visits/:visitId/participants/:id */
-visitParticipantsRouter.delete('/:visitId/participants/:id', async (req, res, next) => {
+visitParticipantsRouter.delete('/:visitId/participants/:id', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const deletedRole = await withTenant(req.user!.tid, async (client) => {
       const { rows: vrows } = await client.query<{ status: string }>(

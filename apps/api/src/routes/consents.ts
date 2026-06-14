@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { withTenant } from '../db.js';
 import { writeAudit } from '../audit.js';
 import { newId } from '../lib/id.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import {
   listConsentsForPatient,
@@ -48,7 +48,7 @@ const PostInput = z.object({
   templateText: z.string().max(8000).optional(),
 });
 
-consentsRouter.post('/visits/:visitId/consents', async (req, res, next) => {
+consentsRouter.post('/visits/:visitId/consents', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = PostInput.parse(req.body);
     const base64 = input.signaturePng.replace(/^data:image\/png;base64,/, '');
@@ -155,7 +155,7 @@ const PatientSignInput = z.object({
   templateText: z.string().max(8000).optional(),
 });
 
-consentsRouter.post('/patients/:patientId/consents', async (req, res, next) => {
+consentsRouter.post('/patients/:patientId/consents', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = PatientSignInput.parse(req.body);
     const base64 = input.signaturePng.replace(/^data:image\/png;base64,/, '');
@@ -193,7 +193,7 @@ const RevokeInput = z.object({
   reason: z.string().max(500).optional(),
 });
 
-consentsRouter.delete('/patients/:patientId/consents/:id', async (req, res, next) => {
+consentsRouter.delete('/patients/:patientId/consents/:id', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
     const input = RevokeInput.parse(req.body ?? {});
     const result = await withTenant(req.user!.tid, async (client) => {

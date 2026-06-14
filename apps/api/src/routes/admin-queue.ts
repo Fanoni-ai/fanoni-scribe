@@ -19,14 +19,16 @@ adminQueueRouter.get('/', async (_req, res, next) => {
 adminQueueRouter.get('/failed', async (req, res, next) => {
   try {
     const q = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(req.query);
-    res.json({ failed: await listFailedJobs(q.limit) });
+    // #70 — scope failed-job visibility to the caller's tenant.
+    res.json({ failed: await listFailedJobs(req.user!.tid, q.limit) });
   } catch (err) { next(err); }
 });
 
 adminQueueRouter.post('/failed/retry', async (req, res, next) => {
   try {
     const body = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(req.body ?? {});
-    res.json(await retryFailedJobs(body.limit));
+    // #70 — only retry the caller's own tenant's failed jobs.
+    res.json(await retryFailedJobs(req.user!.tid, body.limit));
   } catch (err) { next(err); }
 });
 
