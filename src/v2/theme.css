@@ -189,3 +189,63 @@
 @media (prefers-reduced-motion: reduce) {
   .fanoni-v2 *, .fanoni-v2 *::before, .fanoni-v2 *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* ─── Responsive ──────────────────────────────────────────────────────────
+ * The design pack is desktop-first with layout in inline styles. Rather than
+ * re-authoring every screen, we (1) collapse multi-column grids to a single
+ * column below the breakpoint via an attribute selector that matches the
+ * inline grid-template-columns, and (2) turn the fixed 252px sidebar into an
+ * off-canvas drawer (AppShell renders a mobile top bar + backdrop). This
+ * mirrors the Figma 375px mobile frames: stacked cards, full-width content. */
+
+.fanoni-v2 .v2-mobile-top { display: none; }
+.fanoni-v2 .v2-nav-backdrop { display: none; }
+
+@media (max-width: 600px) {
+  .fanoni-v2 .forms-grid { gap: 14px; }
+}
+
+/* Tablet — relax 3+ column grids to 2 where they're dense. */
+@media (max-width: 1024px) {
+  .fanoni-v2 [style*="repeat(3"] { grid-template-columns: repeat(2, 1fr) !important; }
+  .fanoni-v2 [style*="repeat(4"] { grid-template-columns: repeat(2, 1fr) !important; }
+}
+
+/* Phone / small tablet — single column, drawer sidebar, tighter padding. */
+@media (max-width: 820px) {
+  /* Collapse every inline multi-column grid to one column. */
+  .fanoni-v2 [style*="grid-template-columns"] { grid-template-columns: 1fr !important; }
+
+  /* Sidebar → off-canvas drawer. */
+  .fanoni-v2 .v2-sidebar {
+    position: fixed !important;
+    top: 0; left: 0; bottom: 0;
+    height: 100dvh !important;
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform .22s cubic-bezier(.2,.7,.3,1);
+    box-shadow: 0 0 40px rgba(0,0,0,.3);
+  }
+  .fanoni-v2 .v2-sidebar.open { transform: translateX(0); }
+
+  .fanoni-v2 .v2-nav-backdrop {
+    display: block;
+    position: fixed; inset: 0; z-index: 55;
+    background: rgba(15,23,42,.5);
+  }
+
+  /* Mobile top bar with the hamburger + logo. */
+  .fanoni-v2 .v2-mobile-top {
+    display: flex; align-items: center; gap: 12px;
+    position: sticky; top: 0; z-index: 30;
+    padding: 12px 16px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* Content gutters shrink on phones. */
+  .fanoni-v2 main > .fade-in { padding: 16px 16px 48px !important; }
+
+  /* Modals / record overlay: full-width sheets with breathing room. */
+  .fanoni-v2 .notif-panel { left: 8px !important; right: 8px !important; width: auto !important; }
+}

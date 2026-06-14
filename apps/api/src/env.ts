@@ -150,6 +150,16 @@ const Env = z.object({
   // We confirm only requests signed by ARNs starting with this prefix to prevent
   // a malicious actor from co-opting our endpoint into their own SNS topic.
   AWS_SNS_TOPIC_ARN:    z.string().optional(),
+
+  // Stripe billing (Phase 4). All optional: when STRIPE_SECRET_KEY is unset the
+  // billing route reports `configured: false` and the V2 screen stays in pilot
+  // mode (no checkout/portal). Set all four to go live.
+  STRIPE_SECRET_KEY:      z.string().optional(),
+  STRIPE_WEBHOOK_SECRET:  z.string().optional(),   // whsec_… — verifies webhook signatures
+  STRIPE_PRICE_ID:        z.string().optional(),   // the per-seat price the checkout subscribes to
+  // Where Stripe redirects back to after checkout / portal. Defaults to the
+  // first FRONTEND_ORIGIN + /billing when unset.
+  STRIPE_RETURN_URL:      z.string().optional(),
 });
 
 const parsed = Env.safeParse(process.env);

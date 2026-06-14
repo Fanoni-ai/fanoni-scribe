@@ -6,7 +6,8 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { auth, configure, setAccessToken, type ApiUser } from './api';
+import { auth, configure, setAccessToken, ApiError, type ApiUser } from './api';
+import { signInWithGoogle as gsiToken } from './google-oauth';
 
 interface AuthState {
   user: ApiUser | null;
@@ -19,6 +20,12 @@ interface AuthState {
   signUp(input: {
     clinicName: string; name: string; email: string; password: string; acceptedBaa: true;
   }): Promise<{ tenant: { id: string; name: string; status: string }; verifyEmailSent: boolean; devVerifyLink?: string }>;
+  /* Google SSO sign-in for an EXISTING account. Throws `{ needsSignup: true }`
+   * (an Error with that flag) when no Scribe account matches the Google email,
+   * so the caller can switch to the signup screen. */
+  signInWithGoogle(): Promise<void>;
+  /* Google SSO sign-UP — creates a new clinic + Owner from the Google profile. */
+  signUpWithGoogle(input: { clinicName: string }): Promise<{ tenant: { id: string; name: string; status: string } }>;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -71,9 +78,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const signInWithGoogle = useCallback(async () => {
+    const idToken = await gsiToken();
+    try {
+      const res = await auth.ssoGoogle(idToken);
+      setUser(res.user);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        const e = new Error('No Scribe account for this Google address — sign up first.') as Error & { needsSignup?: boolean };
+        e.needsSignup = true;
+        throw e;
+      }
+      throw err;
+    }
+  }, []);
+
+  const signUpWithGoogle = useCallback(async (input: { clinicName: string }) => {
+    const idToken = await gsiToken();
+    const res = await auth.signupGoogle({ googleIdToken: idToken, clinicName: input.clinicName, acceptedBaa: true });
+    setUser(res.user);
+    return { tenant: res.tenant };
+  }, []);
+
   const value = useMemo<AuthState>(
-    () => ({ user, loading, signIn, signOut, signUp }),
-    [user, loading, signIn, signOut, signUp],
+    () => ({ user, loading, signIn, signOut, signUp, signInWithGoogle, signUpWithGoogle }),
+    [user, loading, signIn, signOut, signUp, signInWithGoogle, signUpWithGoogle],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

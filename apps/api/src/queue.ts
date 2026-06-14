@@ -53,28 +53,38 @@ export async function getQueueStats() {
   return { enabled: true, name: TRANSCRIBE_QUEUE, counts };
 }
 
-export async function listFailedJobs(limit = 25) {
+/* #70 — the BullMQ queue is global across tenants. A tenant Owner/Admin must
+ * only ever see / retry THEIR OWN tenant's jobs, otherwise they can read other
+ * clinics' visit ids and trigger their (paid) pipelines. We scan a wider window
+ * and filter by job.data.tenantId before applying the caller's limit. */
+export async function listFailedJobs(tenantId: string, limit = 25) {
   const q = getQueue();
   if (!q) return [];
-  const jobs = await q.getJobs(['failed'], 0, Math.max(0, limit - 1), false);
-  return jobs.map((job) => ({
-    id: job.id,
-    name: job.name,
-    visitId: job.data.visitId,
-    attemptsMade: job.attemptsMade,
-    failedReason: job.failedReason,
-    timestamp: job.timestamp,
-    processedOn: job.processedOn,
-    finishedOn: job.finishedOn,
-  }));
+  // Scan up to 1000 failed jobs (the retention cap) so the tenant filter has a
+  // representative window; then slice to the caller's limit.
+  const jobs = await q.getJobs(['failed'], 0, 999, false);
+  return jobs
+    .filter((job) => job.data?.tenantId === tenantId)
+    .slice(0, limit)
+    .map((job) => ({
+      id: job.id,
+      name: job.name,
+      visitId: job.data.visitId,
+      attemptsMade: job.attemptsMade,
+      failedReason: job.failedReason,
+      timestamp: job.timestamp,
+      processedOn: job.processedOn,
+      finishedOn: job.finishedOn,
+    }));
 }
 
-export async function retryFailedJobs(limit = 25) {
+export async function retryFailedJobs(tenantId: string, limit = 25) {
   const q = getQueue();
   if (!q) return { retried: 0 };
-  const jobs = await q.getJobs(['failed'], 0, Math.max(0, limit - 1), false);
+  const jobs = await q.getJobs(['failed'], 0, 999, false);
+  const mine = jobs.filter((job) => job.data?.tenantId === tenantId).slice(0, limit);
   let retried = 0;
-  for (const job of jobs) {
+  for (const job of mine) {
     await job.retry('failed');
     retried++;
   }

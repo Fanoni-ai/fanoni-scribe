@@ -15,6 +15,8 @@
 import { useEffect, useRef, useState, createElement as h } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth-context';
+import { isGoogleConfigured, preloadGoogleSignIn } from '../lib/google-oauth';
+import { auth as authApi } from '../lib/api';
 import { loadLiveData } from './live-data';
 import { ForgotPassword, ResetPassword, AcceptInvite } from './auth-screens';
 import { LegalDoc } from './legal';
@@ -95,7 +97,10 @@ function parsePath(pathname: string): Parsed {
 const MARKETING = new Set(['landing', 'signin', 'signup', 'forgot-password', 'reset-password', 'accept-invite', 'baa', 'privacy']);
 
 export default function V2App() {
-  const { user, loading: authLoading, signIn, signOut, signUp } = useAuth();
+  const { user, loading: authLoading, signIn, signOut, signUp, signInWithGoogle, signUpWithGoogle } = useAuth();
+  /* Google SSO is shown only when BOTH the frontend client id and the backend
+   * are configured. Resolve once and expose to the proto auth screens. */
+  const [googleReady, setGoogleReady] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   /* production renders the Figma brand exactly; the brand picker (and a
@@ -127,9 +132,27 @@ export default function V2App() {
         await signUp({ ...input, acceptedBaa: true });
       },
       signOut: async () => { await signOut(); },
+      /* Google SSO. signInWithGoogle throws err.needsSignup when no account
+       * exists — the proto SignIn screen routes to /signup on that flag. */
+      googleSignIn: async () => { await signInWithGoogle(); },
+      googleSignUp: async (input: { clinicName: string }) => { await signUpWithGoogle(input); },
     };
     return () => { delete w.fanoniAuth; };
-  }, [signIn, signOut, signUp]);
+  }, [signIn, signOut, signUp, signInWithGoogle, signUpWithGoogle]);
+
+  /* Decide whether to show the Google button: frontend client id present AND
+   * backend reports configured. Preload GSI so the popup opens on first click. */
+  useEffect(() => {
+    let cancelled = false;
+    if (!isGoogleConfigured()) { setGoogleReady(false); return; }
+    void authApi.googleStatus()
+      .then((s) => { if (!cancelled && s.configured) { setGoogleReady(true); void preloadGoogleSignIn(); } })
+      .catch(() => { if (!cancelled) setGoogleReady(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  /* Expose readiness to the proto auth screens (they read window.FANONI_GOOGLE). */
+  useEffect(() => { w.FANONI_GOOGLE = googleReady; }, [googleReady]);
 
   /* ---- live data: fill window.DATA from the real API once signed in ---- */
   useEffect(() => {

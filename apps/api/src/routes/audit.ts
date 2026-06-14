@@ -58,9 +58,23 @@ auditRouter.get('/', async (req, res, next) => {
 
 auditRouter.get('/export.csv', async (req, res, next) => {
   try {
+    // #51 — the export must honor the SAME filters as the on-screen list, so a
+    // user who filters to "failures" and clicks Export gets the failures, not
+    // the entire (unfiltered) trail.
+    const q = z.object({
+      outcome: z.enum(['success', 'failure']).optional(),
+      action:  z.string().optional(),
+    }).parse(req.query);
+
     const rows = await withTenant(req.user!.tid, async (client) => {
+      const params: unknown[] = [];
+      const filters: string[] = [];
+      if (q.outcome) { params.push(q.outcome); filters.push(`outcome = $${params.length}`); }
+      if (q.action)  { params.push(q.action);  filters.push(`action = $${params.length}`);  }
+      const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
       const r = await client.query<AuditRow>(
-        `SELECT * FROM audit_events ORDER BY at DESC LIMIT 10000`,
+        `SELECT * FROM audit_events ${where} ORDER BY at DESC LIMIT 10000`,
+        params,
       );
       return r.rows;
     });
@@ -68,7 +82,7 @@ auditRouter.get('/export.csv', async (req, res, next) => {
     await writeAudit({
       tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
       action: 'export.audit-log', outcome: 'success', req,
-      meta: { count: rows.length },
+      meta: { count: rows.length, filters: { outcome: q.outcome ?? null, action: q.action ?? null } },
     });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

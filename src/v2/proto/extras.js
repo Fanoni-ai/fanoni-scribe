@@ -53,30 +53,86 @@
     );
   }
 
+  /* Default field set for a freshly-created form \u2014 immediately usable. */
+  const STARTER_FIELDS = [
+    { key: 'fullName', label: 'Full name', type: 'text', required: true },
+    { key: 'dateOfBirth', label: 'Date of birth', type: 'date', required: true },
+    { key: 'reasonForVisit', label: 'Reason for visit', type: 'textarea' },
+  ];
+  const MOCK_FORMS = [
+    { title: 'New patient intake', fields: 18, used: 142, status: 'Published' },
+    { title: 'Consent to record', fields: 4, used: 320, status: 'Published' },
+    { title: 'Pre-visit questionnaire', fields: 11, used: 88, status: 'Published' },
+    { title: 'PHQ-9 depression screen', fields: 9, used: 54, status: 'Published' },
+    { title: 'Annual wellness checklist', fields: 22, used: 0, status: 'Draft' },
+  ];
+
   function MyForms({ go }) {
     const fx = window.useFx();
-    const forms = [
-      { title: 'New patient intake', fields: 18, used: 142, status: 'Published' },
-      { title: 'Consent to record', fields: 4, used: 320, status: 'Published' },
-      { title: 'Pre-visit questionnaire', fields: 11, used: 88, status: 'Published' },
-      { title: 'PHQ-9 depression screen', fields: 9, used: 54, status: 'Published' },
-      { title: 'Annual wellness checklist', fields: 22, used: 0, status: 'Draft' },
-    ];
+    const role = window.useRole();
+    const D = window.DATA || {};
+    const live = D.live;
+    const canEdit = role === 'owner' || role === 'admin';
+    const [busy, setBusy] = React.useState(false);
+    const forms = live ? (D.forms || []) : MOCK_FORMS;
+
+    const createForm = async () => {
+      const name = window.prompt('Name your new form', 'New patient intake');
+      if (!name || !name.trim()) return;
+      setBusy(true);
+      try {
+        await window.fanoniForms.create({ name: name.trim(), fields: STARTER_FIELDS, status: 'draft' });
+        if (window.fanoniReload) await window.fanoniReload();
+        fx.toast('Form created', { body: `"${name.trim()}" is ready to edit.`, tone: 'success' });
+      } catch (e) {
+        fx.toast('Could not create form', { body: (e && e.message) || 'Please try again.', tone: 'error' });
+      } finally { setBusy(false); }
+    };
+
+    const deleteForm = async (e, f) => {
+      e.stopPropagation();
+      if (!window.confirm(`Archive "${f.title}"? Existing responses are kept.`)) return;
+      try {
+        await window.fanoniForms.remove(f.id);
+        if (window.fanoniReload) await window.fanoniReload();
+        fx.toast('Form archived', { tone: 'info' });
+      } catch (err) {
+        fx.toast('Could not archive form', { body: (err && err.message) || 'Please try again.', tone: 'error' });
+      }
+    };
+
+    const openForm = (f) => {
+      fx.toast(f.title, { body: live ? `${f.fields} fields \u00b7 ${f.used} responses` : 'This is a sample form.', tone: 'info' });
+    };
+
+    const actions = canEdit
+      ? [React.createElement('button', { key: 'c', disabled: busy, onClick: createForm, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), busy ? 'Creating\u2026' : 'Create form')]
+      : [];
+
     return React.createElement('div', null,
-      React.createElement(PageHead, { title: 'My Forms', sub: 'Reusable intake & assessment forms patients can complete before a visit.',
-        actions: [React.createElement('button', { key: 'c', onClick: () => fx.toast('Form builder', { body: 'This is where you\u2019d build a new form.', tone: 'info' }), className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), 'Create form')] }),
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 } },
-        forms.map((f, i) => React.createElement('button', { key: i, onClick: () => fx.toast('Opened form', { body: f.title, tone: 'info' }), className: 'card', style: { padding: 22, textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 16, transition: 'transform .15s, box-shadow .15s, border-color .15s' },
-          onMouseEnter: e => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = 'var(--sh)'; e.currentTarget.style.borderColor = 'var(--o-150)'; },
-          onMouseLeave: e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = 'var(--sh-sm)'; e.currentTarget.style.borderColor = 'var(--line)'; } },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' } },
-            React.createElement('div', { style: { width: 42, height: 42, borderRadius: 11, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'form', size: 21, color: 'var(--o-600)' })),
-            React.createElement(Pill, { tone: f.status === 'Draft' ? 'plain' : 'brand' }, f.status)),
-          React.createElement('div', null,
-            React.createElement('h3', { style: { fontSize: 16.5 } }, f.title),
-            React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 6, display: 'flex', gap: 14 } },
-              React.createElement('span', null, `${f.fields} fields`), React.createElement('span', null, `${f.used} responses`))))),
-      ),
+      React.createElement(PageHead, { title: 'My Forms', sub: 'Reusable intake & assessment forms patients can complete before a visit.', actions }),
+      forms.length === 0
+        ? React.createElement('div', { className: 'card', style: { padding: '48px 26px', textAlign: 'center' } },
+            React.createElement('div', { style: { width: 52, height: 52, borderRadius: 13, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', margin: '0 auto 14px' } }, React.createElement(Icon, { name: 'form', size: 24, color: 'var(--o-600)' })),
+            React.createElement('h3', { style: { fontSize: 17 } }, 'No forms yet'),
+            React.createElement('p', { style: { color: 'var(--muted)', fontSize: 14, marginTop: 6 } }, canEdit ? 'Create your first intake or assessment form.' : 'Your clinic hasn\u2019t published any forms yet.'))
+        : React.createElement('div', { className: 'forms-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 } },
+            forms.map((f, i) => React.createElement('button', { key: f.id || i, onClick: () => openForm(f), className: 'card', style: { padding: 22, textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 16, position: 'relative', transition: 'transform .15s, box-shadow .15s, border-color .15s' },
+              onMouseEnter: e => { e.currentTarget.style.transform = 'translateY(-3px)'; e.currentTarget.style.boxShadow = 'var(--sh)'; e.currentTarget.style.borderColor = 'var(--o-150)'; },
+              onMouseLeave: e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = 'var(--sh-sm)'; e.currentTarget.style.borderColor = 'var(--line)'; } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' } },
+                React.createElement('div', { style: { width: 42, height: 42, borderRadius: 11, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'form', size: 21, color: 'var(--o-600)' })),
+                React.createElement(Pill, { tone: f.status === 'Draft' ? 'plain' : f.status === 'Archived' ? 'warn' : 'brand' }, f.status)),
+              React.createElement('div', null,
+                React.createElement('h3', { style: { fontSize: 16.5 } }, f.title),
+                React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 6, display: 'flex', gap: 14 } },
+                  React.createElement('span', null, `${f.fields} fields`), React.createElement('span', null, `${f.used} responses`))),
+              (live && canEdit && f.id) ? React.createElement('span', { role: 'button', tabIndex: 0, 'aria-label': `Archive ${f.title}`,
+                onClick: (e) => deleteForm(e, f),
+                onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); deleteForm(e, f); } },
+                style: { position: 'absolute', top: 14, right: 14, width: 28, height: 28, borderRadius: 8, display: 'none', placeItems: 'center', cursor: 'pointer' },
+                className: 'form-del' }, React.createElement(Icon, { name: 'trash', size: 14, color: 'var(--muted)' })) : null)),
+          ),
     );
   }
 

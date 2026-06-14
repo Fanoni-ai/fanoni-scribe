@@ -8,6 +8,40 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
+## Status reconciliation — 2026-06-14 (#81)
+
+This tracker drifted from reality (it predates the Figma cutover and uses a
+different vocabulary than the code's `W1–W5`). Authoritative status now lives in
+**`DESIGN_V2_PRODUCTION_READINESS.md`** (per-screen matrix) + the GitHub issues
+(#42–#56). What has actually shipped to the V2 UI as of this date:
+
+- **Shipped & live-wired:** Auth + Landing (#42), Dashboard (#43), Visits list
+  (#44 — total-count + date/provider filters), Visit detail incl. sign/amend/ICD
+  provenance (#45), Patients roster + server search (#46 partial), Team list +
+  invite + **role-change + deactivate** (#48), Analytics with a real
+  `/api/analytics/summary` endpoint (#49), Settings round-trip incl. restored
+  State/Timezone/Address (#50), Templates list/detail/duplicate + **favourites**
+  (#52), Community templates (#53 partial), Audit log + filtered CSV export
+  (#51), **Notifications + Profile + change-password** (#56), **My Forms CRUD**
+  (#54 — patient-facing fill still TODO), **Billing/Stripe** gated until prod
+  keys (#55), Google SSO wiring, full responsive layouts, modal a11y (Esc +
+  focus-trap + focus-restore, #79).
+- **Security hardening (same pass):** access revocation (#67), EHR-SSO
+  domain-merge fix (#74), Reviewer read-only guards (#75), JWT alg pin +
+  admin-queue tenant scoping + audio MIME sniff + CORS-null (#70), PHI-free
+  pipeline logs (#69), auth rate-limits + telemed gating (#76), CSP + HSTS (#68),
+  RLS-everywhere in tenant.ts (#82).
+- **Still genuinely open (large / non-code):** patient-facing form fill (#54
+  tail), proto→TS typed seam (#80), hallucination-guardrails architecture (#66),
+  Ask-the-chart (#60), recording-flow consent-signature parity gate before any
+  `/`-default cutover (#47), compliance packet (#61), desktop on-demand spikes
+  (#58/#59), dev-tooling major bumps in #71 (vite/vitest/esbuild — breaking).
+
+The per-task checkboxes below are retained for history but are **superseded** by
+the readiness matrix. Don't trust a stale `[ ]` here over the running app.
+
+---
+
 ## How to build & verify ANY task (standard loop)
 
 ```sh

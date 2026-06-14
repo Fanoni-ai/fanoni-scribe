@@ -7,7 +7,12 @@
  * structured) stay on the pack's sample until W2 wires them per-visit.
  */
 import {
+  analytics as analyticsApi,
   audit as auditApi,
+  auth as authApi,
+  billing as billingApi,
+  forms as formsApi,
+  notifications as notificationsApi,
   patients as patientsApi,
   team as teamApi,
   templates as templatesApi,
@@ -15,6 +20,9 @@ import {
   visits as visitsApi,
   ApiError,
   type ApiAuditEvent,
+  type ApiBilling,
+  type ApiForm,
+  type ApiNotification,
   type ApiPatient,
   type ApiUser,
   type ApiVisit,
@@ -47,11 +55,57 @@ import {
 };
 (window as unknown as { fanoniTeam: unknown }).fanoniTeam = {
   invite: (input: Parameters<typeof teamApi.invite>[0]) => teamApi.invite(input),
+  changeRole: (id: string, role: Parameters<typeof teamApi.changeRole>[1]) => teamApi.changeRole(id, role),
+  deactivate: (id: string) => teamApi.deactivate(id),
 };
 (window as unknown as { fanoniTemplates: unknown }).fanoniTemplates = {
   list: () => templatesApi.list().then((r) => r.templates),
   get: (id: string) => templatesApi.get(id),
   duplicate: (id: string) => templatesApi.duplicate(id),
+  favourite: (id: string) => templatesApi.favourite(id),
+  unfavourite: (id: string) => templatesApi.unfavourite(id),
+};
+(window as unknown as { fanoniAnalytics: unknown }).fanoniAnalytics = {
+  summary: (params?: { from?: string; to?: string }) => analyticsApi.summary(params),
+  exportCsvUrl: (params?: { from?: string; to?: string }) => analyticsApi.exportCsvUrl(params),
+};
+(window as unknown as { fanoniPatients: unknown }).fanoniPatients = {
+  create: (body: Parameters<typeof patientsApi.create>[0]) => patientsApi.create(body),
+  update: (id: string, body: Parameters<typeof patientsApi.update>[1]) => patientsApi.update(id, body),
+};
+
+/* Phase 4 bridges: notifications, forms, billing, profile. Same pattern —
+ * the proto markup calls these; the API layer stays in TS. After a mutation
+ * the screen calls window.fanoniReload() to refresh window.DATA. */
+(window as unknown as { fanoniNotifications: unknown }).fanoniNotifications = {
+  markRead: (id: string) => notificationsApi.markRead(id),
+  markAllRead: () => notificationsApi.markAllRead(),
+};
+(window as unknown as { fanoniForms: unknown }).fanoniForms = {
+  list: () => formsApi.list().then((r) => r.forms),
+  get: (id: string) => formsApi.get(id),
+  create: (body: Parameters<typeof formsApi.create>[0]) => formsApi.create(body),
+  update: (id: string, body: Parameters<typeof formsApi.update>[1]) => formsApi.update(id, body),
+  remove: (id: string) => formsApi.remove(id),
+  responses: (id: string) => formsApi.responses(id).then((r) => r.responses),
+  submit: (id: string, body: Parameters<typeof formsApi.submit>[1]) => formsApi.submit(id, body),
+};
+(window as unknown as { fanoniBilling: unknown }).fanoniBilling = {
+  get: () => billingApi.get(),
+  checkout: async (seats: number) => {
+    const { url } = await billingApi.checkout(seats);
+    if (url) window.location.assign(url);
+    return url;
+  },
+  portal: async () => {
+    const { url } = await billingApi.portal();
+    if (url) window.location.assign(url);
+    return url;
+  },
+};
+(window as unknown as { fanoniProfile: unknown }).fanoniProfile = {
+  save: (patch: Parameters<typeof authApi.updateMe>[0]) => authApi.updateMe(patch),
+  changePassword: (current: string, next: string) => authApi.changePassword(current, next),
 };
 
 /* ---------- formatting helpers (match the mock data's shapes) ---------- */
@@ -153,13 +207,18 @@ export interface LiveData {
 export async function loadLiveData(user: ApiUser): Promise<void> {
   const canAudit = user.role === 'Owner' || user.role === 'Admin';
 
-  const [visitsRes, patientsRes, teamRes, auditRes, tenantRes] = await Promise.allSettled([
-    visitsApi.list({ limit: 200 }).then((r) => r.visits),
-    patientsApi.list().then((r) => r.patients),
-    teamApi.list().then((r) => r.team),
-    canAudit ? auditApi.list({ limit: 50 }).then((r) => r.events) : Promise.resolve<ApiAuditEvent[]>([]),
-    tenantApi.get(),
-  ]);
+  const [visitsRes, patientsRes, teamRes, auditRes, tenantRes, notifsRes, formsRes, billingRes, meRes] =
+    await Promise.allSettled([
+      visitsApi.list({ limit: 200 }).then((r) => r.visits),
+      patientsApi.list().then((r) => r.patients),
+      teamApi.list().then((r) => r.team),
+      canAudit ? auditApi.list({ limit: 50 }).then((r) => r.events) : Promise.resolve<ApiAuditEvent[]>([]),
+      tenantApi.get(),
+      notificationsApi.list({ limit: 30 }),
+      formsApi.list().then((r) => r.forms),
+      billingApi.get(),
+      authApi.me(),
+    ]);
 
   /* S1: the core clinical fetches failing means we have nothing real to
    * show — reject so V2App's LiveGate fails loud instead of rendering a
@@ -174,6 +233,10 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
   const apiTeam = teamRes.status === 'fulfilled' ? teamRes.value : [];
   const apiAudit = auditRes.status === 'fulfilled' ? auditRes.value : [];
   const apiTenant = tenantRes.status === 'fulfilled' ? tenantRes.value : null;
+  const apiNotifs = notifsRes.status === 'fulfilled' ? notifsRes.value : { notifications: [] as ApiNotification[], unread: 0 };
+  const apiForms = formsRes.status === 'fulfilled' ? formsRes.value : [];
+  const apiBilling: ApiBilling | null = billingRes.status === 'fulfilled' ? billingRes.value : null;
+  const apiMe = meRes.status === 'fulfilled' ? meRes.value : null;
 
   const patients = apiPatients.map(shapePatient);
   const known = new Set(patients.map((p) => p.id));
@@ -236,6 +299,7 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
 
   const ROLE_TONE: Record<string, string> = { Owner: 'brand', Admin: 'blue', Provider: 'neutral', Reviewer: 'warn' };
   const team = apiTeam.map((m) => ({
+    id: m.id,
     init: initials(m.name),
     name: m.name,
     email: m.email,
@@ -243,6 +307,7 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     roleTone: ROLE_TONE[m.role] ?? 'neutral',
     active: m.lastLoginAt ? rel(m.lastLoginAt) : 'Never',
     joined: fmtDate(m.createdAt),
+    isSelf: m.id === user.id,
   }));
 
   const audit = apiAudit.map((e) => ({
@@ -255,6 +320,57 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     ip: e.ip ?? '—',
   }));
 
+  /* notifications → bell panel shape */
+  const NOTIF_ICON: Record<string, string> = {
+    info: 'bell', visit: 'mic', draft: 'fileText', signed: 'check',
+    error: 'alert', invite: 'users', billing: 'card', system: 'settings',
+  };
+  const notifications = apiNotifs.notifications.map((n: ApiNotification) => ({
+    id: n.id,
+    icon: NOTIF_ICON[n.kind] ?? 'info',
+    kind: n.kind,
+    title: n.title,
+    body: n.body ?? '',
+    time: rel(n.createdAt),
+    read: n.read,
+    link: n.link,
+  }));
+  const notifUnread = apiNotifs.unread;
+
+  /* forms → My Forms card grid shape */
+  const forms = apiForms.map((f: ApiForm) => ({
+    id: f.id,
+    title: f.name,
+    description: f.description ?? '',
+    fields: Array.isArray(f.fields) ? f.fields.length : 0,
+    fieldDefs: f.fields,
+    used: f.responseCount ?? 0,
+    status: f.status === 'published' ? 'Published' : f.status === 'archived' ? 'Archived' : 'Draft',
+  }));
+
+  /* billing → Billing screen shape (null/pilot-safe) */
+  const billing = apiBilling
+    ? {
+        configured: apiBilling.configured,
+        status: apiBilling.status,
+        plan: apiBilling.plan,
+        seats: apiBilling.seats,
+        currentPeriodEnd: apiBilling.currentPeriodEnd ? fmtDate(apiBilling.currentPeriodEnd) : null,
+        cancelAtPeriodEnd: apiBilling.cancelAtPeriodEnd,
+        hasSubscription: apiBilling.hasSubscription,
+      }
+    : { configured: false, status: 'none', plan: null, seats: 0, currentPeriodEnd: null, cancelAtPeriodEnd: false, hasSubscription: false };
+
+  /* profile → editable account fields (real, from /auth/me) */
+  const profile = {
+    name: apiMe?.name ?? user.name,
+    email: apiMe?.email ?? '',
+    phone: apiMe?.phone ?? '',
+    specialty: apiMe?.specialty ?? '',
+    role: apiMe?.role ?? user.role,
+    init: initials(apiMe?.name ?? user.name),
+  };
+
   const w = window as unknown as { DATA: Record<string, unknown> };
   const byId = (id: string) => patients.find((p) => p.id === id);
 
@@ -265,6 +381,8 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
    * pack's sample until W2. */
   Object.assign(w.DATA, {
     patients, visits, schedule, activity, icdCodes, team, audit, byId,
+    /* Phase 4 live surfaces */
+    notifications, notifUnread, forms, billing, profile,
     /* full tenant settings — Settings screen + record-flow consent
      * (retention/template/language) read these (CLAUDE.md #7). */
     tenant: apiTenant,

@@ -81,6 +81,12 @@
 
   function TeamModal({ modal, onClose }) {
     const { type, m } = modal;
+    React.useEffect(() => {
+      const h = (ev) => { if (ev.key === 'Escape') onClose(); };
+      window.addEventListener('keydown', h);
+      return () => window.removeEventListener('keydown', h);
+    }, [onClose]);
+    const trapRef = window.useModalFocus ? window.useModalFocus() : null;   // #79
     const [pickRole, setPickRole] = React.useState(m ? m.role : 'Provider');
     const title = { role: 'Change role', remove: 'Remove member', resend: 'Resend invitation', invite: 'Invite member' }[type];
     const roleOpts = ['Owner', 'Admin', 'Provider', 'Reviewer'];
@@ -88,28 +94,44 @@
      * member actions have no backend endpoint yet and stay preview-only
      * on live data (DESIGN_V2_PRODUCTION_REVIEW.md Phase 4). */
     const live = !!D.live;
-    const gated = live && type !== 'invite';
+    // #48 \u2014 invite, role change, and member removal are all wired now. Only the
+    // member-level "resend" (an invite concept) stays preview on a member row.
+    const gated = live && !['invite', 'role', 'remove'].includes(type);
     const [invName, setInvName] = React.useState('');
     const [invEmail, setInvEmail] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const [err, setErr] = React.useState(null);
+    const done = (msg) => { window.fanoniToast(msg); if (window.fanoniReload) window.fanoniReload(); onClose(); };
+    const fail = (e) => { setErr((e && e.message) || 'Something went wrong.'); setBusy(false); };
     const submit = () => {
-      if (!live || type !== 'invite') { onClose(); return; }
-      if (!invEmail.trim() || !invName.trim()) { setErr('Name and email are both required.'); return; }
-      setBusy(true); setErr(null);
-      window.fanoniTeam.invite({ name: invName.trim(), email: invEmail.trim(), role: pickRole })
-        .then((r) => {
-          window.fanoniToast('Invite sent', { body: r.emailSent ? `Invitation emailed to ${invEmail.trim()}.` : 'Invite created \u2014 email delivery is disabled in this environment.' });
-          if (window.fanoniReload) window.fanoniReload();
-          onClose();
-        })
-        .catch((e) => { setErr((e && e.message) || 'Invite failed.'); setBusy(false); });
+      if (!live) { onClose(); return; }
+      if (type === 'invite') {
+        if (!invEmail.trim() || !invName.trim()) { setErr('Name and email are both required.'); return; }
+        setBusy(true); setErr(null);
+        window.fanoniTeam.invite({ name: invName.trim(), email: invEmail.trim(), role: pickRole })
+          .then((r) => done(r.emailSent ? `Invitation emailed to ${invEmail.trim()}.` : 'Invite created \u2014 email delivery is disabled here.'))
+          .catch(fail);
+        return;
+      }
+      if (type === 'role') {
+        if (!m || !m.id) { onClose(); return; }
+        setBusy(true); setErr(null);
+        window.fanoniTeam.changeRole(m.id, pickRole).then(() => done(`${m.name} is now ${pickRole}.`)).catch(fail);
+        return;
+      }
+      if (type === 'remove') {
+        if (!m || !m.id) { onClose(); return; }
+        setBusy(true); setErr(null);
+        window.fanoniTeam.deactivate(m.id).then(() => done(`${m.name} was removed from the clinic.`)).catch(fail);
+        return;
+      }
+      onClose();
     };
     return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(42,32,24,.45)', display: 'grid', placeItems: 'center', padding: 24 } },
-      React.createElement('div', { onClick: e => e.stopPropagation(), className: 'card fade-up', style: { width: 440, maxWidth: '100%', padding: 28, boxShadow: 'var(--sh-lg)' } },
+      React.createElement('div', { ref: trapRef, onClick: e => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-label': title, className: 'card fade-up', style: { width: 440, maxWidth: '100%', padding: 28, boxShadow: 'var(--sh-lg)' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 } },
           React.createElement('h3', { style: { fontSize: 20, fontWeight: 700 } }, title),
-          React.createElement('button', { onClick: onClose, className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'x', size: 18, color: 'var(--muted)' }))),
+          React.createElement('button', { onClick: onClose, 'aria-label': 'Close', className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'x', size: 18, color: 'var(--muted)' }))),
         m && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, padding: '14px 0 18px' } },
           React.createElement(Avatar, { init: m.init, size: 42 }),
           React.createElement('div', null, React.createElement('div', { style: { fontWeight: 600 } }, m.name), React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, m.email))),
@@ -131,6 +153,7 @@
           type === 'remove' ? 'They will immediately lose access to this clinic. Their signed notes remain in the record. This cannot be undone.' : `We'll send a fresh invitation link to ${m && m.email}. The previous link will stop working.`),
 
         gated && React.createElement('p', { style: { fontSize: 13, color: 'var(--muted)', marginBottom: 14 } }, 'Coming soon \u2014 this action isn\u2019t wired to the backend yet.'),
+        (err && type !== 'invite') && React.createElement('div', { role: 'alert', style: { padding: '9px 12px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13, marginBottom: 14 } }, err),
         React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12 } },
           React.createElement('button', { onClick: onClose, className: 'btn btn-ghost' }, 'Cancel'),
           React.createElement('button', { onClick: gated ? undefined : submit, disabled: gated || busy, className: 'btn btn-primary', style: Object.assign({}, type === 'remove' ? { background: 'var(--danger)' } : null, (gated || busy) ? { opacity: .5, cursor: 'not-allowed' } : null) },
@@ -211,12 +234,12 @@
   }
 
   /* ---------- SETTINGS ---------- */
-  function Toggle({ on }) {
+  function Toggle({ on, label }) {
     const [v, setV] = React.useState(!!on);
-    return React.createElement('button', { onClick: () => setV(x => !x), style: {
+    return React.createElement('button', { onClick: () => setV(x => !x), role: 'switch', 'aria-checked': v, 'aria-label': label, style: {
       width: 44, height: 26, borderRadius: 99, border: 'none', cursor: 'pointer', flex: 'none',
       background: v ? 'var(--brand)' : 'var(--line-2)', position: 'relative', transition: 'background .18s' } },
-      React.createElement('span', { style: { position: 'absolute', top: 3, left: v ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'left .18s' } }));
+      React.createElement('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: 3, left: v ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'left .18s' } }));
   }
   const SInp = ({ label, value, locked, full, onChange }) => React.createElement('div', { style: full ? { gridColumn: '1 / -1' } : null },
     React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, label),
@@ -233,7 +256,7 @@
       React.createElement('div', { style: { flex: 1 } },
         React.createElement('div', { style: { fontWeight: 600, fontSize: 15 } }, title),
         desc && React.createElement('div', { style: { fontSize: 13.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 } }, desc)),
-      React.createElement(Toggle, { on }));
+      React.createElement(Toggle, { on, label: title }));
   }
   function SCard({ title, desc, children, pad = 28 }) {
     return React.createElement('div', { className: 'card', style: { padding: pad, marginBottom: 20 } },

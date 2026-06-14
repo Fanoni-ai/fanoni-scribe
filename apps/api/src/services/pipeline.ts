@@ -303,7 +303,8 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
             agreed: augmented.agreed.length,
             addedByComprehend: augmented.onlyComprehend.length,
             droppedAsNegated: augmented.droppedAsNegated.length,
-            droppedAsNegatedDetail: augmented.droppedAsNegated,
+            // #69 — do NOT log droppedAsNegated detail: it carries raw symptom
+            // text (PHI). The count above is enough for monitoring.
             comprehendOnlyAtLowScore: icd10Res.value.length - augmented.agreed.length - augmented.onlyComprehend.length - augmented.droppedAsNegated.length,
           });
         } else if (icd10Res.status === 'rejected') {
@@ -324,19 +325,24 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
           const negated = rxRes.value.filter((r) => r.negated);
           const past    = rxRes.value.filter((r) => r.pastHistory);
           if (negated.length > 0 || past.length > 0) {
+            // #69 — log RxCUI codes + counts, never the free-text med names (PHI).
             log.info('pipeline: comprehend rxnorm flagged trait-bearing meds', {
               visitId: ctx.visitId,
-              negated: negated.map((r) => ({ text: r.text, rxcui: r.rxcui })),
-              pastHistory: past.map((r) => ({ text: r.text, rxcui: r.rxcui })),
+              negatedCount: negated.length,
+              pastHistoryCount: past.length,
+              negatedRxcui: negated.map((r) => r.rxcui).filter(Boolean),
+              pastHistoryRxcui: past.map((r) => r.rxcui).filter(Boolean),
             });
           }
           const active = activeMedsFromComprehend(rxRes.value);
           medicationInteractions = findInteractions(active);
           if (medicationInteractions.length > 0) {
+            // #69 — drug names tied to a visit are PHI-adjacent; log severities
+            // + count only. Full pairs are persisted on the SOAP, not in logs.
             log.info('pipeline: drug-drug interactions detected', {
               visitId: ctx.visitId,
               count: medicationInteractions.length,
-              pairs: medicationInteractions.map((i) => `${i.drugA}+${i.drugB} (${i.severity})`),
+              severities: medicationInteractions.map((i) => i.severity),
             });
           }
         }
@@ -348,9 +354,12 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         if (snomedRes.status === 'fulfilled' && pmh.length > 0) {
           const conflicts = detectPmhConflicts(pmh, snomedRes.value);
           if (conflicts.length > 0) {
+            // #69 — log conflict reasons (categories) + count, not the matched
+            // clinical free-text (llmDisplay / comprehendText are PHI).
             log.warn('pipeline: comprehend snomed flagged PMH conflicts (review for hallucination)', {
               visitId: ctx.visitId,
-              conflicts: conflicts.map((c) => `${c.llmDisplay} → ${c.reason} (matched "${c.comprehendText}")`),
+              conflictCount: conflicts.length,
+              reasons: conflicts.map((c) => c.reason),
             });
           }
         }

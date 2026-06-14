@@ -18,7 +18,16 @@
    * hero copy + note-mock card, three feature cards, footer. */
   function Landing({ go }) {
     const e = React.createElement;
-    const navLink = (l) => e('a', { key: l, style: { fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', cursor: 'pointer' } }, l);
+    const scrollTo = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const navActions = {
+      Features: () => scrollTo('v2-features'),
+      Pricing: () => go('signup'),
+      Templates: () => go('signup'),
+      Security: () => go('baa'),
+    };
+    /* Real <button> (keyboard-operable) styled as a nav link. */
+    const navLink = (l) => e('button', { key: l, onClick: navActions[l] || (() => go('signup')),
+      style: { fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, font: 'inherit' } }, l);
     const line = (w) => e('div', { style: { width: w, height: 9, borderRadius: 5, background: 'var(--bg-2)', marginTop: 7 } });
     const msec = (label, lines) => e('div', { style: { marginBottom: 16 } },
       e('div', { className: 'label-eyebrow', style: { fontSize: 10.5, color: 'var(--o-700)' } }, label),
@@ -67,7 +76,7 @@
             msec('ASSESSMENT & PLAN', [440, 380]))),
       ),
       // feature cards
-      e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18, maxWidth: 1320, margin: '0 auto', padding: '0 clamp(24px, 5vw, 64px) 56px' } },
+      e('div', { id: 'v2-features', style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18, maxWidth: 1320, margin: '0 auto', padding: '0 clamp(24px, 5vw, 64px) 56px', scrollMarginTop: 90 } },
         feats.map((f, i) => e('div', { key: i, className: 'card fade-up', style: { padding: 24, animationDelay: `${.2 + i * .05}s` } },
           e('div', { style: { width: 48, height: 48, borderRadius: 12, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 14 } },
             e(Icon, { name: f.icon, size: 22, color: 'var(--o-600)' })),
@@ -78,9 +87,9 @@
       e('div', { style: { display: 'flex', alignItems: 'center', gap: 18, maxWidth: 1320, margin: '0 auto', padding: '18px clamp(24px, 5vw, 64px) 28px', borderTop: '1px solid var(--line)', fontSize: 13, color: 'var(--muted)' } },
         e('span', null, '\u00a9 2026 Fanoni Health. All Rights Reserved'),
         e('div', { style: { flex: 1 } }),
-        e('a', { onClick: () => go('privacy'), style: { cursor: 'pointer', fontWeight: 600 } }, 'Privacy'),
-        e('a', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Terms'),
-        e('a', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Security'),
+        e('button', { onClick: () => go('privacy'), style: { cursor: 'pointer', fontWeight: 600, border: 'none', background: 'transparent', color: 'var(--muted)', font: 'inherit', padding: 0 } }, 'Privacy'),
+        e('button', { onClick: () => go('baa'), style: { cursor: 'pointer', fontWeight: 600, border: 'none', background: 'transparent', color: 'var(--muted)', font: 'inherit', padding: 0 } }, 'Terms'),
+        e('button', { onClick: () => go('baa'), style: { cursor: 'pointer', fontWeight: 600, border: 'none', background: 'transparent', color: 'var(--muted)', font: 'inherit', padding: 0 } }, 'Security'),
         e('a', { href: 'mailto:hello@fanoni.ai', style: { cursor: 'pointer', fontWeight: 600, color: 'var(--muted)', textDecoration: 'none' } }, 'Contact'),
       ),
     );
@@ -145,6 +154,20 @@
           React.createElement('span', null, 'I agree to the ', React.createElement('b', { style: { color: 'var(--o-700)' } }, 'Business Associate Agreement'), ' on behalf of my clinic.'),
         ),
         React.createElement('button', { onClick: submit, disabled: !agree || busy, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: agree && !busy ? 1 : 0.55, cursor: agree && !busy ? 'pointer' : 'not-allowed' } }, busy ? 'Creating clinic…' : 'Create clinic'),
+        /* Google SSO sign-up — needs the clinic name + BAA, then the Google
+         * profile supplies name/email. Shown only when configured. */
+        window.FANONI_GOOGLE && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
+          React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } }), 'or', React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } })),
+        window.FANONI_GOOGLE && React.createElement('button', { disabled: busy, onClick: () => {
+          if (busy) return;
+          if (!clinic.trim()) { setErr('Enter your clinic name first.'); return; }
+          if (!agree) { setErr('Please accept the Business Associate Agreement.'); return; }
+          setBusy(true); setErr(null);
+          window.fanoniAuth.googleSignUp({ clinicName: clinic.trim() })
+            .then(() => go('dashboard'))
+            .catch((e) => { setErr((e && e.message) || 'Google sign-up failed.'); setBusy(false); });
+        }, className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
+          React.createElement(Icon, { name: 'google', size: 19, stroke: 0 }), 'Sign up with Google'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'Already have an account? ',
           React.createElement('a', { onClick: () => go('signin'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Sign in')),
       ),
@@ -181,11 +204,20 @@
             remember && React.createElement(Icon, { name: 'check', size: 13, color: '#fff' })),
           'Remember me on this device'),
         React.createElement('button', { onClick: submit, className: 'btn btn-primary', style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: busy ? 0.6 : 1 } }, busy ? 'Signing in…' : 'Sign in'),
-        /* Google SSO button is a prototype stub (it faked a sign-in) —
-         * hidden on production builds until GIS wiring lands. */
-        !window.FANONI_LIVE_BUILD && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
+        /* Google SSO — shown only when GIS + backend are both configured
+         * (window.FANONI_GOOGLE, set by V2App). Real popup via window.fanoniAuth. */
+        window.FANONI_GOOGLE && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, margin: '22px 0', color: 'var(--faint)', fontSize: 13 } },
           React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } }), 'or', React.createElement('div', { style: { flex: 1, height: 1, background: 'var(--line)' } })),
-        !window.FANONI_LIVE_BUILD && React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
+        window.FANONI_GOOGLE && React.createElement('button', { disabled: busy, onClick: () => {
+          if (busy) return;
+          setBusy(true); setErr(null);
+          window.fanoniAuth.googleSignIn()
+            .then(() => go('dashboard'))
+            .catch((e) => {
+              if (e && e.needsSignup) { setBusy(false); go('signup'); return; }
+              setErr((e && e.message) || 'Google sign-in failed.'); setBusy(false);
+            });
+        }, className: 'btn btn-ghost', style: { width: '100%', justifyContent: 'center', padding: 14, fontSize: 15.5 } },
           React.createElement(Icon, { name: 'google', size: 19, stroke: 0 }), 'Continue with Google'),
         React.createElement('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, 'New to Fanoni? ',
           React.createElement('a', { onClick: () => go('signup'), style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, 'Create a clinic')),

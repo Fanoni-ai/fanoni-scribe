@@ -295,3 +295,105 @@ teamRouter.post('/invites/:id/resend', requireRole('Owner', 'Admin'), async (req
     });
   } catch (err) { next(err); }
 });
+
+/* ─── #48 — Member lifecycle: role change + deactivate ───────────────── */
+
+const RoleChangeInput = z.object({
+  role: z.enum(['Owner', 'Admin', 'Provider', 'Reviewer']),
+});
+
+/* PATCH /api/team/:id/role — change a member's role. Owner/Admin only; only an
+ * Owner may grant or revoke the Owner role; you cannot change your own role
+ * (prevents an Owner locking themselves out); the last active Owner cannot be
+ * demoted. users is NOT under RLS, so every query carries an explicit
+ * tenant_id filter. */
+teamRouter.patch('/:id/role', requireRole('Owner', 'Admin'), async (req, res, next) => {
+  try {
+    const { role } = RoleChangeInput.parse(req.body);
+    if (req.params.id === req.user!.sub) {
+      throw new HttpError(400, 'self-role', 'You cannot change your own role.');
+    }
+
+    const { rows: targetRows } = await query<{ role: string; email: string; name: string }>(
+      `SELECT role, email, name FROM users WHERE id = $1 AND tenant_id = $2 AND COALESCE(status,'active') = 'active'`,
+      [req.params.id, req.user!.tid],
+    );
+    const target = targetRows[0];
+    if (!target) throw new HttpError(404, 'not-found', 'Member not found');
+
+    // Only an Owner can grant or revoke the Owner role.
+    if ((role === 'Owner' || target.role === 'Owner') && req.user!.role !== 'Owner') {
+      throw new HttpError(403, 'forbidden', 'Only an Owner can grant or revoke the Owner role.');
+    }
+
+    // Don't allow demoting the last active Owner.
+    if (target.role === 'Owner' && role !== 'Owner') {
+      const { rows: owners } = await query<{ n: string }>(
+        `SELECT COUNT(*)::text AS n FROM users WHERE tenant_id = $1 AND role = 'Owner' AND COALESCE(status,'active') = 'active'`,
+        [req.user!.tid],
+      );
+      if (parseInt(owners[0]?.n ?? '0', 10) <= 1) {
+        throw new HttpError(409, 'last-owner', 'This is the only Owner — promote another member first.');
+      }
+    }
+
+    await query(
+      `UPDATE users SET role = $3 WHERE id = $1 AND tenant_id = $2`,
+      [req.params.id, req.user!.tid, role],
+    );
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'team.role-changed', targetKind: 'user', targetId: req.params.id,
+      targetLabel: target.email, outcome: 'success', req, meta: { from: target.role, to: role },
+    });
+    res.json({ ok: true, id: req.params.id, role });
+  } catch (err) { next(err); }
+});
+
+/* DELETE /api/team/:id — deactivate a member (soft). Owner/Admin only; you
+ * cannot deactivate yourself or the last active Owner. Deactivation flips
+ * users.status (login/SSO/refresh are gated on it — #67) and revokes the
+ * member's refresh tokens so any live session dies immediately. */
+teamRouter.delete('/:id', requireRole('Owner', 'Admin'), async (req, res, next) => {
+  try {
+    if (req.params.id === req.user!.sub) {
+      throw new HttpError(400, 'self-remove', 'You cannot deactivate your own account.');
+    }
+    const { rows: targetRows } = await query<{ role: string; email: string }>(
+      `SELECT role, email FROM users WHERE id = $1 AND tenant_id = $2 AND COALESCE(status,'active') = 'active'`,
+      [req.params.id, req.user!.tid],
+    );
+    const target = targetRows[0];
+    if (!target) throw new HttpError(404, 'not-found', 'Member not found or already deactivated');
+
+    if (target.role === 'Owner' && req.user!.role !== 'Owner') {
+      throw new HttpError(403, 'forbidden', 'Only an Owner can deactivate another Owner.');
+    }
+    if (target.role === 'Owner') {
+      const { rows: owners } = await query<{ n: string }>(
+        `SELECT COUNT(*)::text AS n FROM users WHERE tenant_id = $1 AND role = 'Owner' AND COALESCE(status,'active') = 'active'`,
+        [req.user!.tid],
+      );
+      if (parseInt(owners[0]?.n ?? '0', 10) <= 1) {
+        throw new HttpError(409, 'last-owner', 'This is the only Owner — promote another member first.');
+      }
+    }
+
+    await query(
+      `UPDATE users SET status = 'deactivated' WHERE id = $1 AND tenant_id = $2`,
+      [req.params.id, req.user!.tid],
+    );
+    await withTenant(req.user!.tid, async (client) => {
+      await client.query(
+        `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+        [req.params.id],
+      );
+    });
+    await writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'team.member-deactivated', targetKind: 'user', targetId: req.params.id,
+      targetLabel: target.email, outcome: 'success', req,
+    });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});

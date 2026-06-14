@@ -263,8 +263,13 @@
       { id: 'm6', title: 'Pediatric well-child', desc: 'Growth, milestones, immunizations.', use: 'Used 19\u00d7 \u00b7 1mo ago' },
     ];
     const cards = live
-      ? (list || []).filter(t => !t.archivedAt).map(t => ({ id: t.id, title: t.name, desc: t.description || (CAT_LABEL[t.category] || 'Note') + ' template.', use: `Edited ${rel(t.updatedAt)}` + (t.isDefault ? ' \u00b7 default' : '') }))
+      ? (list || []).filter(t => !t.archivedAt).map(t => ({ id: t.id, title: t.name, desc: t.description || (CAT_LABEL[t.category] || 'Note') + ' template.', use: `Edited ${rel(t.updatedAt)}` + (t.isDefault ? ' \u00b7 default' : ''), fav: !!t.isFavourite }))
       : MOCK;
+    const toggleFav = (c) => {
+      if (!live) return;
+      const op = c.fav ? window.fanoniTemplates.unfavourite(c.id) : window.fanoniTemplates.favourite(c.id);
+      op.then(() => refresh()).catch((e) => window.fanoniToast('Could not update favourite', { body: (e && e.message) || '', tone: 'error' }));
+    };
     const createTemplate = () => {
       if (!live) { window.fanoniToast('New template'); return; }
       const base = (list || []).find(t => t.isCommunity && t.isDefault) || (list || []).find(t => t.isCommunity) || (list || [])[0];
@@ -278,9 +283,13 @@
       ] }),
       live && list === null && e('p', { style: { color: 'var(--muted)' } }, 'Loading templates\u2026'),
       e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, maxWidth: 1100 } },
-        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 8 } },
-          e('div', { style: { width: 34, height: 34, borderRadius: 9, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 2 } },
-            e(Icon, { name: 'fileText', size: 17, color: 'var(--o-600)' })),
+        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 8, position: 'relative' } },
+          e('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' } },
+            e('div', { style: { width: 34, height: 34, borderRadius: 9, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 2 } },
+              e(Icon, { name: 'fileText', size: 17, color: 'var(--o-600)' })),
+            live && e('button', { onClick: () => toggleFav(c), 'aria-label': c.fav ? 'Unfavourite' : 'Favourite', 'aria-pressed': !!c.fav,
+              className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', cursor: 'pointer', background: 'transparent' } },
+              e(Icon, { name: 'star', size: 17, color: c.fav ? 'var(--o-500)' : 'var(--faint)', fill: c.fav ? 'var(--o-500)' : 'none' }))),
           e('h3', { style: { fontSize: 15.5 } }, c.title),
           e('p', { style: { fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, flex: 1 } }, c.desc),
           e('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 } },
