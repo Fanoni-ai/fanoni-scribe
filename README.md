@@ -5,6 +5,8 @@
 **Live:** https://scribe.fanoni.ai · (Cloud Run direct: https://fanoni-scribe-7tcanprtja-uc.a.run.app)
 **Default owner:** `admin@fanoni.local` (password printed by `deploy/scripts/03-secrets.sh` on first provisioning; or retrieve from Secret Manager `fanoni-scribe-owner-password`).
 
+**Last production verification:** 2026-06-16. `fanoni-api` revision `fanoni-api-00048-rsn` serves signed telehealth patient-token exchange for Fanoni EHR waiting-room links.
+
 ---
 
 ## What's shipped
@@ -62,6 +64,12 @@ The product runs the V2 design system (terracotta brand, Spectral serif display 
 - Secret Manager (JWT × 2, DB password, owner password)
 - Artifact Registry for container images
 - All BAA-eligible Google services
+
+### Telehealth waiting-room token exchange
+- `POST /api/telemed/room` is authenticated for Owner/Admin/Provider and returns `roomUrl`, provider/patient Daily tokens, plus `patientJoinToken`.
+- `POST /api/telemed/patient-token` is public by design, but only accepts signed `patientJoinToken` values. It validates encounter binding and expiry before minting a non-owner Daily guest token.
+- Fanoni EHR stores `patientJoinToken` on the Encounter and sends patients to `/waiting-room?enc={encounterId}&t={patientJoinToken}`. Tokenless or tampered links return `403 invalid-link`.
+- Live smoke on 2026-06-16: invalid token returned `403 invalid-link`; valid signed token returned `200` with `roomUrl` and `patientToken`.
 
 ---
 
@@ -451,7 +459,8 @@ Everything shipped lives in the sections above. Open items:
 | Cloud Monitoring alerts (2.6) | 🔴 pending |
 | Co-signing for residents (3.6) | 🔴 |
 | Right-to-be-forgotten (3.7) | 🔴 |
-| Telehealth end-to-end audio capture | 🟡 Daily.co schema/route shipped, capture pending |
+| Telehealth waiting-room patient token exchange | ✅ live — signed `patientJoinToken` via `/api/telemed/patient-token`, verified 2026-06-16 |
+| Telehealth end-to-end audio capture | 🟡 Daily.co room/token flow live; mixed-call audio capture still pending |
 | Audit 7-year retention enforcement cron (2.5) | 🔴 pending |
 | **Gemini 3.x migration** (2.5 retires from Vertex 2026-10-16) | 🟡 readiness shipped (`GEMINI_LOCATION=global`); flip + validate when `gemini-3.5-pro` hits GA |
 | **Design V2 wiring W2–W5** (visit detail, recording flow, team/settings/templates, flip `/v2` default) | 🟡 W1 live; see `docs/DESIGN_V2_TASKS.md` |
