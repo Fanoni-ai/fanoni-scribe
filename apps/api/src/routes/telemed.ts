@@ -8,14 +8,14 @@
  * small and avoid an extra dep.
  */
 import { Router } from 'express';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { withTenant } from '../db.js';
-import { env } from '../env.js';
+import { env, telemedJoinSecret } from '../env.js';
 
 export const telemedRouter = Router();
-telemedRouter.use(requireAuth);
 
 const DAILY_BASE = 'https://api.daily.co/v1';
 const ROOM_TTL_S = 3600; // 1 h
@@ -23,6 +23,71 @@ const ROOM_TTL_S = 3600; // 1 h
 const CreateRoomBody = z.object({
   encounterId: z.string().min(1),
 });
+
+const PatientTokenBody = z.object({
+  encounterId: z.string().min(1),
+  joinToken: z.string().min(20),
+  participantName: z.string().trim().min(1).max(80).optional(),
+});
+
+interface TelemedJoinClaims extends jwt.JwtPayload {
+  typ: 'telemed-patient';
+  encounterId: string;
+  roomUrl: string;
+  roomName: string;
+}
+
+function dailyHeaders(): Record<string, string> {
+  if (!env.DAILY_API_KEY) {
+    throw new HttpError(503, 'not-configured', 'Daily.co API key not set — telemedicine is not available');
+  }
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${env.DAILY_API_KEY}`,
+  };
+}
+
+async function mintMeetingToken(roomName: string, isOwner: boolean, exp: number, userName?: string): Promise<string> {
+  const resp = await fetch(`${DAILY_BASE}/meeting-tokens`, {
+    method: 'POST',
+    headers: dailyHeaders(),
+    body: JSON.stringify({ properties: { room_name: roomName, is_owner: isOwner, exp, user_name: userName } }),
+  });
+  if (!resp.ok) {
+    const err = await resp.text();
+    throw new HttpError(502, 'daily-error', `Daily.co token creation failed: ${err}`);
+  }
+  const { token } = await resp.json() as { token: string };
+  return token;
+}
+
+telemedRouter.post('/patient-token', async (req, res, next) => {
+  try {
+    const { encounterId, joinToken, participantName } = PatientTokenBody.parse(req.body);
+    let claims: TelemedJoinClaims;
+    try {
+      claims = jwt.verify(joinToken, telemedJoinSecret) as TelemedJoinClaims;
+    } catch {
+      throw new HttpError(403, 'invalid-link', 'Telehealth link is invalid or expired');
+    }
+    if (
+      claims.typ !== 'telemed-patient' ||
+      claims.encounterId !== encounterId ||
+      !claims.roomUrl ||
+      !claims.roomName
+    ) {
+      throw new HttpError(403, 'invalid-link', 'Telehealth link is invalid or expired');
+    }
+
+    const exp = Math.floor(Date.now() / 1000) + ROOM_TTL_S;
+    const patientToken = await mintMeetingToken(claims.roomName, false, exp, participantName ?? 'Patient');
+    res.json({ ok: true, roomUrl: claims.roomUrl, patientToken });
+  } catch (err) {
+    next(err);
+  }
+});
+
+telemedRouter.use(requireAuth);
 
 telemedRouter.post('/room', requireRole('Owner', 'Admin', 'Provider'), async (req, res, next) => {
   try {
@@ -48,11 +113,7 @@ telemedRouter.post('/room', requireRole('Owner', 'Admin', 'Provider'), async (re
 
     const exp = Math.floor(Date.now() / 1000) + ROOM_TTL_S;
     const roomName = `enc-${encounterId}-${Date.now()}`;
-
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.DAILY_API_KEY}`,
-    };
+    const headers = dailyHeaders();
 
     // 1. Create private room
     const roomResp = await fetch(`${DAILY_BASE}/rooms`, {
@@ -71,30 +132,17 @@ telemedRouter.post('/room', requireRole('Owner', 'Admin', 'Provider'), async (re
     const room = await roomResp.json() as { url: string; name: string };
 
     // 2. Provider token (owner = can start the call, admit guests)
-    const provResp = await fetch(`${DAILY_BASE}/meeting-tokens`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ properties: { room_name: room.name, is_owner: true, exp } }),
-    });
-    if (!provResp.ok) {
-      const err = await provResp.text();
-      throw new HttpError(502, 'daily-error', `Provider token creation failed: ${err}`);
-    }
-    const { token: providerToken } = await provResp.json() as { token: string };
+    const providerToken = await mintMeetingToken(room.name, true, exp);
 
     // 3. Patient token (non-owner)
-    const patResp = await fetch(`${DAILY_BASE}/meeting-tokens`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ properties: { room_name: room.name, is_owner: false, exp } }),
-    });
-    if (!patResp.ok) {
-      const err = await patResp.text();
-      throw new HttpError(502, 'daily-error', `Patient token creation failed: ${err}`);
-    }
-    const { token: patientToken } = await patResp.json() as { token: string };
+    const patientToken = await mintMeetingToken(room.name, false, exp);
+    const patientJoinToken = jwt.sign(
+      { typ: 'telemed-patient', encounterId, roomUrl: room.url, roomName: room.name },
+      telemedJoinSecret,
+      { expiresIn: ROOM_TTL_S },
+    );
 
-    res.json({ roomUrl: room.url, providerToken, patientToken });
+    res.json({ roomUrl: room.url, providerToken, patientToken, patientJoinToken });
   } catch (err) {
     next(err);
   }

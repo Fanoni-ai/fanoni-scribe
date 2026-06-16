@@ -119,6 +119,7 @@ const Env = z.object({
   // Daily.co REST API key — required for POST /api/telemed/room.
   // If unset, the endpoint returns 503 "not-configured".
   DAILY_API_KEY: z.string().optional(),
+  TELEMED_JOIN_SECRET: z.string().min(32).optional(),
 
   // PR 1c — Google OAuth client id. When unset, /api/auth/sso/google and
   // /api/auth/signup/google return 503. The frontend reads its own
@@ -170,6 +171,7 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+export const telemedJoinSecret = env.TELEMED_JOIN_SECRET ?? env.JWT_ACCESS_SECRET;
 
 if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
   console.error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ');
