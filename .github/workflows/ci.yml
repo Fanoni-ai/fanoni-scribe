@@ -98,6 +98,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Lint (ESLint)
+        run: npm run lint
+
       - name: Unit tests (Vitest)
         run: npm test
 
@@ -133,6 +136,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Lint (ESLint)
+        run: npm run lint
 
       - name: Unit tests (Vitest)
         run: npm test

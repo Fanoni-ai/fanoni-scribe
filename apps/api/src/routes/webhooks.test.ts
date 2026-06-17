@@ -21,7 +21,11 @@ const { validateFn, recordSuppression } = vi.hoisted(() => ({
 }));
 
 vi.mock('sns-validator', () => ({
-  default: vi.fn().mockImplementation(() => ({ validate: validateFn })),
+  // Regular function (not arrow) so `new MessageValidator()` is constructable —
+  // vitest 4 forwards `new` to the mock implementation.
+  default: vi.fn().mockImplementation(function () {
+    return { validate: validateFn };
+  }),
 }));
 
 vi.mock('../services/email/suppression.js', () => ({ recordSuppression }));
