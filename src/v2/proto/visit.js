@@ -38,9 +38,9 @@
    * single-hue orange (DESIGN_V2_PLAN item C1). */
   function SourceBadge({ source }) {
     if (source === 'llm+aws-comprehend-medical')
-      return React.createElement('span', { className: 'badge', title: 'Cross-verified: Gemini and AWS Comprehend Medical agree', style: { color: '#2E7D5B', background: '#E8F2EB', border: '1px solid #bfdccb', marginLeft: 8, fontSize: 10.5 } }, '✓ VERIFIED');
+      return React.createElement('span', { className: 'badge', title: 'Cross-verified: Gemini and AWS Comprehend Medical agree', style: { color: 'var(--ok)', background: 'var(--ok-bg)', border: '1px solid var(--ok-line)', marginLeft: 8, fontSize: 10.5 } }, '✓ VERIFIED');
     if (source === 'aws-comprehend-medical')
-      return React.createElement('span', { className: 'badge', title: 'Added by AWS Comprehend Medical', style: { color: '#B36A1A', background: '#FBEEDE', border: '1px solid #ecd3ae', marginLeft: 8, fontSize: 10.5 } }, 'AWS');
+      return React.createElement('span', { className: 'badge', title: 'Added by AWS Comprehend Medical', style: { color: 'var(--warn)', background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', marginLeft: 8, fontSize: 10.5 } }, 'AWS');
     return null;
   }
 
@@ -49,9 +49,9 @@
   function SafetyAlerts({ alerts }) {
     if (!alerts.length) return null;
     const tone = (sev) => sev === 'critical'
-      ? { fg: '#C6362C', bg: '#FBE8E0', bd: '#f0c4b4' }
+      ? { fg: 'var(--danger)', bg: 'var(--danger-bg)', bd: 'var(--danger-line)' }
       : sev === 'warning'
-        ? { fg: '#B36A1A', bg: '#FBEEDE', bd: '#ecd3ae' }
+        ? { fg: 'var(--warn)', bg: 'var(--warn-bg)', bd: 'var(--warn-line)' }
         : { fg: 'var(--ink-2)', bg: 'var(--bg-2)', bd: 'var(--line-2)' };
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 } },
       alerts.map((a, i) => {
@@ -71,9 +71,9 @@
   function Transcript({ lines, highlight = [] }) {
     const fx = window.useFx();
     return React.createElement('div', { className: 'card', style: { overflow: 'hidden', alignSelf: 'start' } },
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--line)' } },
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 16 } },
-          React.createElement('h3', { style: { fontSize: 18 } }, 'Transcript'),
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid var(--line)' } },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14 } },
+          React.createElement('h3', { style: { fontSize: 17 } }, 'Transcript'),
           React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--o-600)' } }), 'Doctor'),
           React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--o-300)' } }), 'Patient'),
         ),
@@ -83,12 +83,12 @@
         lines.map((l, i) => {
           const doc = l.who === 'doctor';
           const on = highlight.includes(i);
-          return React.createElement('div', { key: i, 'data-line': i, style: { display: 'flex', gap: 16, padding: '16px 22px', borderTop: i ? '1px solid var(--line)' : 'none', background: on ? 'var(--o-100)' : (doc ? 'transparent' : 'var(--surface-2)'), boxShadow: on ? 'inset 3px 0 0 var(--brand)' : 'none', transition: 'background .2s' } },
+          return React.createElement('div', { key: i, 'data-line': i, style: { display: 'flex', gap: 14, padding: '14px 20px', borderTop: i ? '1px solid var(--line)' : 'none', background: on ? 'var(--o-100)' : (doc ? 'transparent' : 'var(--surface-2)'), boxShadow: on ? 'inset 3px 0 0 var(--brand)' : 'none', transition: 'background .2s' } },
             React.createElement('div', { style: { width: 76, flex: 'none' } },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 700, letterSpacing: '.06em', color: doc ? 'var(--o-700)' : 'var(--o-400)' } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 700, letterSpacing: '.06em', color: doc ? 'var(--o-700)' : 'var(--o-400)' } },
                 React.createElement('span', { className: 'dot', style: { background: doc ? 'var(--o-600)' : 'var(--o-300)' } }), doc ? 'DOCTOR' : 'PATIENT'),
-              React.createElement('div', { className: 'mono', style: { fontSize: 11.5, color: 'var(--faint)', marginTop: 4 } }, `[${i}] \u00b7 ${l.t}`)),
-            React.createElement('p', { style: { fontSize: 15, color: 'var(--ink)', lineHeight: 1.55 } }, l.text),
+              React.createElement('div', { className: 'mono', style: { fontSize: 11, color: 'var(--faint)', marginTop: 4 } }, `[${i}] \u00b7 ${l.t}`)),
+            React.createElement('p', { style: { fontSize: 14.5, color: 'var(--ink)', lineHeight: 1.55 } }, l.text),
           );
         }),
       ),
@@ -96,7 +96,7 @@
   }
 
   function CiteChip({ refs, onClick }) {
-    return React.createElement('button', { onClick, title: 'Show source lines', style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: 'var(--o-700)', background: 'var(--o-50)', border: '1px solid var(--o-100)', borderRadius: 7, padding: '2px 7px', verticalAlign: 'middle', marginLeft: 8, cursor: onClick ? 'pointer' : 'default' },
+    return React.createElement('button', { onClick, title: 'Show source lines', style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--o-700)', background: 'var(--o-50)', border: '1px solid var(--o-100)', borderRadius: 6, padding: '2px 7px', verticalAlign: 'middle', marginLeft: 8, cursor: onClick ? 'pointer' : 'default' },
       onMouseEnter: e => { if (onClick) e.currentTarget.style.background = 'var(--o-100)'; },
       onMouseLeave: e => { if (onClick) e.currentTarget.style.background = 'var(--o-50)'; } },
       React.createElement(Icon, { name: 'fileText', size: 12 }), refs);
@@ -105,18 +105,18 @@
   function SoapNote({ chief, onCite, soap }) {
     const s = soap || D.soap;
     const Section = ({ title, cite, children }) => React.createElement('div', { style: { marginBottom: 22 } },
-      React.createElement('div', { className: 'label-eyebrow', style: { color: 'var(--o-700)', marginBottom: 8 } }, title, cite && React.createElement(CiteChip, { refs: cite, onClick: onCite ? () => onCite(cite.split(',').map(x => parseInt(x.trim(), 10))) : null })),
+      React.createElement('div', { className: 'label-eyebrow', style: { color: 'var(--o-700)', fontSize: 11, letterSpacing: '0.55px', marginBottom: 8 } }, title, cite && React.createElement(CiteChip, { refs: cite, onClick: onCite ? () => onCite(cite.split(',').map(x => parseInt(x.trim(), 10))) : null })),
       children);
-    const Row = ({ k, v, flag }) => React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '128px 1fr', gap: 14, padding: '7px 0' } },
-      React.createElement('div', { style: { fontWeight: 600, fontSize: 14, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 } },
-        React.createElement('span', { className: 'dot', style: { background: flag ? '#c98a1e' : 'var(--o-600)' } }), k),
+    const Row = ({ k, v, flag }) => React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '130px 1fr', gap: 14, padding: '7px 0' } },
+      React.createElement('div', { style: { fontWeight: 600, fontSize: 13.5, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 } },
+        React.createElement('span', { className: 'dot', style: { background: flag ? 'var(--warn)' : 'var(--o-600)' } }), k),
       React.createElement('div', { style: { fontSize: 14.5, color: 'var(--ink)', lineHeight: 1.5 } }, v));
 
     return React.createElement('div', { className: 'card', style: { overflow: 'hidden', alignSelf: 'start' } },
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', borderBottom: '1px solid var(--line)' } },
-        React.createElement('h3', { style: { fontSize: 18 } }, 'SOAP note'),
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px', borderBottom: '1px solid var(--line)' } },
+        React.createElement('h3', { style: { fontSize: 17 } }, 'SOAP note'),
         React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Standard SOAP')),
-      React.createElement('div', { style: { padding: 24, maxHeight: 560, overflowY: 'auto' } },
+      React.createElement('div', { style: { padding: '22px 24px', maxHeight: 560, overflowY: 'auto' } },
         React.createElement(Section, { title: 'CHIEF COMPLAINT' }, React.createElement('p', { style: { fontSize: 15.5, color: 'var(--ink)' } }, chief)),
         React.createElement(Section, { title: 'HISTORY OF PRESENT ILLNESS', cite: soap ? (s.hpiCite || null) : '2, 4, 6' }, React.createElement('p', { style: { fontSize: 14.5, color: 'var(--ink-2)', lineHeight: 1.65 } }, s.hpi)),
         s.ros.length > 0 && React.createElement(Section, { title: 'REVIEW OF SYSTEMS' }, s.ros.map((r, i) => React.createElement(Row, { key: i, k: r.sys, v: r.txt, flag: r.flag }))),
@@ -126,7 +126,7 @@
         React.createElement('div', { style: { display: 'flex', gap: 10, padding: '16px', borderRadius: 12, background: 'var(--o-50)', border: '1px solid var(--o-100)' } },
           React.createElement(Icon, { name: 'check', size: 17, color: 'var(--o-600)', style: { marginTop: 1, flex: 'none' } }),
           React.createElement('p', { style: { fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5 } },
-            React.createElement('b', { style: { color: 'var(--o-700)' } }, 'Confidence indicators'), ' — orange dots are high confidence; amber means review before signing.')),
+            React.createElement('b', { style: { color: 'var(--o-700)' } }, 'Confidence indicators'), ' — blue dots are high confidence; amber means review before signing.')),
       ),
     );
   }
@@ -176,31 +176,40 @@
     const VRow = ({ k, v, u }) => React.createElement('div', null,
       React.createElement('div', { className: 'label-eyebrow', style: { fontSize: 10.5 } }, k),
       React.createElement('div', { style: { fontWeight: 700, fontSize: 19, marginTop: 3 } }, v, u && React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginLeft: 3 } }, u)));
+    /* Figma 13058:2681 — ICD-10 suggestions as a single full-width card:
+     * 16px title + subtitle + "X of Y reviewed" pill, full-width rows. */
+    const reviewedCount = (st.icd || []).reduce((n, _c, i) => n + (icd[i] ? 1 : 0), 0);
     return React.createElement('div', null,
       React.createElement('h2', { style: { fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em', margin: '28px 0 18px' } }, 'Structured data'),
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 18 } },
-        React.createElement('div', { className: 'card', style: { padding: 24 } },
-          React.createElement('div', { className: 'label-eyebrow', style: { marginBottom: 16 } }, 'ICD-10 SUGGESTIONS'),
+      React.createElement('div', { className: 'card', style: { padding: 20, borderRadius: 'var(--r-lg)', marginBottom: 18 } },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 14 } },
+          React.createElement('div', null,
+            React.createElement('h3', { style: { fontSize: 16, fontWeight: 600, color: 'var(--ink)' } }, 'ICD-10 suggestions'),
+            React.createElement('p', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 2 } }, 'Review each code before signing — provenance is stamped on every suggestion.')),
+          st.icd.length > 0 && React.createElement('span', { className: 'badge', style: { flex: 'none', color: 'var(--ink-2)', background: 'var(--bg-2)', border: '1px solid var(--line-2)' } }, `${reviewedCount} of ${st.icd.length} reviewed`)),
+        React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
           st.icd.map((c, i) => {
             const status = icd[i];
-            return React.createElement('div', { key: i, style: { marginBottom: i === st.icd.length - 1 ? 0 : 16, paddingBottom: i === st.icd.length - 1 ? 0 : 16, borderBottom: i === st.icd.length - 1 ? 'none' : '1px solid var(--line)', opacity: status === 'rejected' ? 0.5 : 1 } },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 } },
-                React.createElement('div', { style: { flex: 1 } },
-                  React.createElement('div', { style: { fontSize: 15 } }, React.createElement('span', { className: 'mono', style: { fontWeight: 700, color: 'var(--o-700)', textDecoration: status === 'rejected' ? 'line-through' : 'none' } }, c.code), '  ', React.createElement('span', { style: { fontWeight: 600 } }, c.label), React.createElement(SourceBadge, { source: c.source })),
-                  React.createElement('p', { style: { fontSize: 13.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 } }, c.note)),
-                status
-                  ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
-                  : React.createElement('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
-                      React.createElement('button', { onClick: () => decide(i, c.code, 'accepted'), className: 'btn btn-primary', style: { padding: '7px 12px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
-                      React.createElement('button', { onClick: () => decide(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '7px 12px', fontSize: 13 } }, 'Dismiss'))));
-          }),
-        ),
+            return React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 12, background: 'var(--bg-2)', opacity: status === 'rejected' ? 0.5 : 1 } },
+              React.createElement('span', { className: 'mono', style: { flex: 'none', fontWeight: 700, fontSize: 13, color: 'var(--o-700)', background: '#eaf2fa', borderRadius: 8, padding: '5px 10px', textDecoration: status === 'rejected' ? 'line-through' : 'none' } }, c.code),
+              React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+                React.createElement('div', { style: { fontSize: 14, fontWeight: 600, color: 'var(--ink)' } }, c.label),
+                React.createElement('p', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 } }, c.note)),
+              React.createElement(SourceBadge, { source: c.source }),
+              status
+                ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
+                : React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+                    React.createElement('button', { onClick: () => decide(i, c.code, 'accepted'), className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
+                    React.createElement('button', { onClick: () => decide(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
+          })),
+      ),
+      React.createElement('div', null,
         React.createElement(DataCard, { title: 'VITALS' },
           live
             ? (st.vitalsList.length === 0
                 ? React.createElement('span', { style: { color: 'var(--faint)' } }, 'None documented')
-                : st.vitalsList.map((x, i) => React.createElement('div', { key: i, style: { fontWeight: 600, fontSize: 15, padding: '4px 0' } }, x)))
-            : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px 16px' } },
+                : React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px 28px' } }, st.vitalsList.map((x, i) => React.createElement('div', { key: i, style: { fontWeight: 600, fontSize: 15, padding: '4px 0' } }, x))))
+            : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '18px 16px' } },
                 React.createElement(VRow, { k: 'BP', v: st.vitals.bp, u: 'mmHg' }), React.createElement(VRow, { k: 'HR', v: st.vitals.hr, u: 'bpm' }),
                 React.createElement(VRow, { k: 'TEMP', v: st.vitals.temp, u: '\u00b0F' }), React.createElement(VRow, { k: 'SPO\u2082', v: st.vitals.spo2, u: '%' }),
                 React.createElement(VRow, { k: 'WT', v: st.vitals.wt, u: 'lb' }), React.createElement(VRow, { k: 'BMI', v: st.vitals.bmi }),
@@ -247,7 +256,7 @@
 
   /* Amend modal for SIGNED live visits (#45) — design-language modal;
    * reason gating mirrors the API contract (min 5 chars). */
-  function AmendModal({ lv, onClose, onAmended }) {
+  function AmendModal({ lv, patient, onClose, onAmended }) {
     React.useEffect(() => {
       const h = (ev) => { if (ev.key === 'Escape') onClose(); };
       window.addEventListener('keydown', h);
@@ -255,6 +264,24 @@
     }, [onClose]);
     const trapRef = window.useModalFocus ? window.useModalFocus() : null;   // #79
     const sp = lv.soap || {};
+    /* Figma 13060:2748 — patient context chip "MRN · sex · age".
+     * Only render the parts present in real patient data; age is derived
+     * from dob when parseable (never fabricate a number). */
+    const p = patient || {};
+    const ageFromDob = (dob) => {
+      const d = dob ? new Date(dob) : null;
+      if (!d || isNaN(d.getTime())) return null;
+      const now = new Date();
+      let a = now.getFullYear() - d.getFullYear();
+      const m = now.getMonth() - d.getMonth();
+      if (m < 0 || (m === 0 && now.getDate() < d.getDate())) a--;
+      return a >= 0 && a < 150 ? a : null;
+    };
+    const chipMeta = [
+      p.mrn ? `MRN ${p.mrn}` : null,
+      p.sex && p.sex !== '—' ? p.sex : null,
+      (() => { const a = ageFromDob(p.dob); return a == null ? null : `${a}y`; })(),
+    ].filter(Boolean).join(' · ');
     const [cc, setCc] = React.useState(sp.chiefComplaint || '');
     const [hpi, setHpi] = React.useState(sp.hpi || '');
     const [assessment, setAssessment] = React.useState((sp.assessment || []).join('\n'));
@@ -283,12 +310,22 @@
     const area = (label, val, set, rows) => React.createElement('div', { style: { marginBottom: 14 } },
       React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 6 } }, label),
       React.createElement('textarea', { className: 'field', rows: rows || 3, value: val, onChange: e => set(e.target.value), style: { resize: 'vertical', lineHeight: 1.5, fontSize: 14 } }));
-    return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(42,32,24,.5)', display: 'grid', placeItems: 'center', padding: 24 } },
+    return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(15,23,42,.5)', display: 'grid', placeItems: 'center', padding: 24 } },
       React.createElement('div', { ref: trapRef, onClick: e => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Amend signed note', className: 'card fade-up', style: { width: 620, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 28, boxShadow: 'var(--sh-lg)' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 } },
-          React.createElement('h3', { style: { fontSize: 20, fontWeight: 700 } }, 'Amend signed note'),
+          React.createElement('h3', { style: { fontSize: 21, fontWeight: 700 } }, 'Amend signed note'),
           React.createElement('button', { onClick: onClose, 'aria-label': 'Close', className: 'btn-quiet', style: { border: 'none', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center' } }, React.createElement(Icon, { name: 'x', size: 18, color: 'var(--muted)' }))),
-        React.createElement('p', { style: { color: 'var(--muted)', fontSize: 13.5, marginBottom: 18 } }, 'The original signature is preserved; this records a HIPAA amendment with your reason in the audit trail.'),
+        React.createElement('p', { style: { color: 'var(--muted)', fontSize: 14, marginBottom: 18 } }, 'The original signature is preserved; this records a HIPAA amendment with your reason in the audit trail.'),
+        // Figma 13060:2748 — patient context chip
+        p.name && React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 12, marginBottom: 14 } },
+          React.createElement(Avatar, { init: p.init || '?', size: 44 }),
+          React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+            React.createElement('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--ink)' } }, p.name),
+            chipMeta && React.createElement('div', { className: 'mono', style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 3 } }, chipMeta))),
+        // Figma 13060:2754 — amber "appended, never destructive" banner
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', borderRadius: 10, marginBottom: 18 } },
+          React.createElement(Icon, { name: 'shieldAlert', size: 17, color: 'var(--warn)', style: { flex: 'none' } }),
+          React.createElement('p', { style: { flex: 1, fontSize: 13.5, fontWeight: 500, color: 'var(--warn)', lineHeight: 1.45 } }, 'Amendments are appended to the chart, never destructive.')),
         area('Chief complaint', cc, setCc, 2),
         area('HPI', hpi, setHpi, 4),
         area('Assessment (one item per line)', assessment, setAssessment, 3),
@@ -301,7 +338,7 @@
         err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12 } },
           React.createElement('button', { onClick: onClose, className: 'btn btn-ghost' }, 'Cancel'),
-          React.createElement('button', { onClick: save, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, busy ? 'Saving…' : 'Save amendment'))));
+          React.createElement('button', { onClick: save, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, React.createElement(Icon, { name: 'check', size: 15 }), busy ? 'Saving…' : 'Sign amendment'))));
   }
 
   function VisitDetail({ visitId, go }) {
@@ -335,7 +372,7 @@
 
     const headCol = (label, val, warn) => React.createElement('div', null,
       React.createElement('div', { className: 'label-eyebrow', style: { fontSize: 10.5 } }, label),
-      React.createElement('div', { style: { fontSize: 14.5, fontWeight: 600, marginTop: 4, color: warn ? 'var(--o-700)' : 'var(--ink)' } }, val));
+      React.createElement('div', { style: { fontSize: 14, fontWeight: 600, marginTop: 4, color: warn ? 'var(--o-700)' : 'var(--ink)' } }, val));
 
     return React.createElement('div', null,
       // breadcrumb + actions
@@ -366,13 +403,13 @@
         ),
       ),
       // patient header
-      React.createElement('div', { className: 'card', style: { padding: 22, display: 'flex', alignItems: 'center', gap: 28, marginBottom: 18, borderColor: 'var(--o-100)', background: 'linear-gradient(180deg, var(--o-50), var(--surface))' } },
+      React.createElement('div', { className: 'card', style: { padding: '20px 24px', display: 'flex', alignItems: 'center', gap: 28, marginBottom: 18, borderColor: 'var(--o-100)', background: 'linear-gradient(180deg, var(--o-50), var(--surface))' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 16, flex: 'none' } },
           React.createElement(Avatar, { init: p.init, size: 56 }),
           React.createElement('div', null,
             React.createElement('h2', { style: { fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em' } }, p.name),
             React.createElement('div', { className: 'mono', style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 3 } }, `${p.sex} \u00b7 ${p.dob} \u00b7 MRN ${p.mrn}`))),
-        React.createElement('div', { style: { flex: 1, display: 'flex', gap: 40, paddingLeft: 12, borderLeft: '1px solid var(--o-100)' } },
+        React.createElement('div', { style: { flex: 1, display: 'flex', gap: 36, paddingLeft: 12, borderLeft: '1px solid var(--o-100)' } },
           headCol('ALLERGIES', hasAllergy ? p.allergies.join(', ') : 'NKDA', hasAllergy),
           headCol('CONDITIONS', p.conditions.slice(0, 2).join(', ') || '\u2014'),
           headCol('PROVIDER', v.provider),
@@ -380,12 +417,12 @@
         ),
       ),
       // allergy banner
-      hasAllergy && React.createElement('div', { style: { background: 'var(--warn-bg)', border: '1px solid #f0d9b6', borderRadius: 'var(--r-lg)', padding: '18px 22px', marginBottom: 18 } },
+      hasAllergy && React.createElement('div', { style: { background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', borderRadius: 'var(--r-lg)', padding: '18px 22px', marginBottom: 18 } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 11, marginBottom: 8 } },
           React.createElement(Icon, { name: 'shieldAlert', size: 19, color: 'var(--o-600)', style: { flex: 'none' } }),
           React.createElement('h3', { style: { fontSize: 16, color: 'var(--o-700)', lineHeight: 1.2 } }, `${p.allergies[0]} allergy on file`)),
         React.createElement('p', { style: { fontSize: 14.5, color: 'var(--ink-2)', marginLeft: 30, lineHeight: 1.5 } }, lm ? `Patient has a documented ${p.allergies[0].toLowerCase()} allergy on file. Check compatibility before prescribing.` : `Patient has a documented ${p.allergies[0].toLowerCase()} allergy. Avoid beta-lactam antibiotics if antibiotics are considered.`),
-        React.createElement('div', { className: 'mono', style: { fontSize: 13, color: 'var(--ink-2)', background: 'var(--surface)', border: '1px solid #f0d9b6', borderRadius: 10, padding: '10px 14px', marginTop: 12, marginLeft: 30 } },
+        React.createElement('div', { className: 'mono', style: { fontSize: 13, color: 'var(--ink-2)', background: 'var(--surface)', border: '1px solid var(--warn-line)', borderRadius: 10, padding: '10px 14px', marginTop: 12, marginLeft: 30 } },
           (lm ? `Allergy list: ${p.allergies.join(', ')}.` : 'Allergy list: Penicillin (anaphylaxis), Sulfa drugs (rash).')),
       ),
       // safety alerts (live visits) — critical alerts block signing
@@ -398,7 +435,7 @@
         ? React.createElement('div', { className: 'card', style: { padding: 48, textAlign: 'center' } },
             lm.status === 'error'
               ? React.createElement(React.Fragment, null,
-                  React.createElement('h3', { style: { fontSize: 19, color: '#C6362C' } }, 'Transcription failed'),
+                  React.createElement('h3', { style: { fontSize: 19, color: 'var(--danger)' } }, 'Transcription failed'),
                   React.createElement('p', { style: { color: 'var(--muted)', marginTop: 8 } }, 'The recording is intact — you can retry processing.'),
                   React.createElement('button', { className: 'btn btn-primary', style: { marginTop: 18 },
                     onClick: () => window.fanoniVisits.transcribe(lm.lv.id)
@@ -413,12 +450,27 @@
             React.createElement(Transcript, { lines: lm ? lm.lines : D.transcript, highlight: hl }),
             React.createElement(SoapNote, { chief, onCite: setHl, soap: lm ? lm.soap : null }))
         : React.createElement('div', null,
+            // Figma 13058:2558 — transcript + SOAP expanded by default (Review & Sign)
             React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 } },
-              React.createElement(Accordion, { title: 'Transcript', meta: `${(lm ? lm.lines : D.transcript).length} lines` }, React.createElement('div', { style: { borderTop: '1px solid var(--line)' } }, (lm ? lm.lines : D.transcript).map((l, i) => React.createElement('div', { key: i, style: { padding: '12px 22px', borderTop: i ? '1px solid var(--line)' : 'none', fontSize: 14.5 } }, React.createElement('b', { style: { color: l.who === 'doctor' ? 'var(--o-700)' : 'var(--o-400)', fontSize: 12 } }, l.who.toUpperCase(), '  '), l.text)))),
-              React.createElement(Accordion, { title: 'SOAP note', right: React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Standard SOAP') }, React.createElement('div', { style: { padding: '0 6px 6px' } }, React.createElement(SoapNote, { chief, soap: lm ? lm.soap : null })))),
+              React.createElement(Transcript, { lines: lm ? lm.lines : D.transcript, highlight: hl }),
+              React.createElement(SoapNote, { chief, onCite: setHl, soap: lm ? lm.soap : null })),
             React.createElement(StructuredData, { data: lm && lm.structured ? Object.assign({}, lm.structured, { allergies: p.allergies, _lv: lm.lv }) : null }),
+            // Figma 13058:2725 — full-width "Ready to sign?" bar (reuses the sign handler)
+            React.createElement('div', { className: 'card', style: { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', marginTop: 18, borderRadius: 'var(--r-lg)' } },
+              React.createElement('div', { style: { flex: 1 } },
+                React.createElement('div', { style: { fontWeight: 600, fontSize: 14, color: 'var(--ink)' } }, 'Ready to sign?'),
+                React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 2 } }, 'Signing locks this note and writes it to the chart as FHIR.')),
+              canSign && React.createElement('button', { 'data-testid': 'v2-readybar-sign', disabled: criticalBlock, title: criticalBlock ? 'Resolve critical safety alerts before signing' : undefined,
+                onClick: () => {
+                  if (criticalBlock) return;
+                  if (!lm) { fx.toast('Note signed', { body: `${p.name}'s note sent to the chart.` }); return; }
+                  window.fanoniVisits.sign(lm.lv.id)
+                    .then(() => { fx.toast('Note signed', { body: `${p.name}'s note sent to the chart.` }); if (window.fanoniReload) window.fanoniReload(); })
+                    .catch((e) => fx.toast('Signing blocked', { body: (e && e.message) || 'Could not sign.', tone: 'warn' }));
+                },
+                className: 'btn btn-primary', style: criticalBlock ? { opacity: 0.5, cursor: 'not-allowed' } : null }, React.createElement(Icon, { name: 'send', size: 15 }), 'Sign note')),
           ),
-      amending && lm && React.createElement(AmendModal, { lv: lm.lv, onClose: () => setAmending(false),
+      amending && lm && React.createElement(AmendModal, { lv: lm.lv, patient: p, onClose: () => setAmending(false),
         onAmended: () => { setAmending(false); fx.toast('Note amended', { body: 'Amendment recorded with your reason.' }); if (window.fanoniReload) window.fanoniReload(); } }),
     );
   }

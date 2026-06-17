@@ -30,7 +30,7 @@ test.describe('Phase 4 — forms / profile / billing / notifications (V2)', () =
     await loginAsOwner(page);
     await page.goto('/profile');
     const v2 = page.locator('.fanoni-v2');
-    await expect(v2.getByText('Personal details')).toBeVisible({ timeout: 15_000 });
+    await expect(v2.getByText('Personal information')).toBeVisible({ timeout: 15_000 });
 
     const nameField = v2.getByLabel('Full name');
     const original = await nameField.inputValue();

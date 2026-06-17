@@ -49,22 +49,30 @@
         React.createElement(MetricCard, { icon: 'shield', value: '4', label: 'ROLES IN USE' }),
         React.createElement(MetricCard, { icon: 'user', value: `${seatCount} / 25`, label: 'SEAT CAPACITY', accent: seatsFull }),
       ),
+      React.createElement('style', null, `@media (max-width: 820px){
+        .team-thead{ display:none !important; }
+        .team-trow{ display:flex !important; flex-wrap:wrap; align-items:center; gap:11px !important; }
+        .team-trow > .team-c-member{ flex:1 1 auto; min-width:0; }
+        .team-trow > .team-c-role{ flex:0 0 auto; }
+        .team-trow > .team-c-active, .team-trow > .team-c-joined{ flex:1 1 100%; padding-left:51px; }
+        .team-trow > .team-c-manage{ flex:0 0 auto; margin-left:auto; }
+      }`),
       React.createElement('div', { className: 'card', style: { overflow: 'visible' } },
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: cols, gap: 16, padding: '14px 22px', borderBottom: '1px solid var(--line)' } },
+        React.createElement('div', { className: 'team-thead', style: { display: 'grid', gridTemplateColumns: cols, gap: 16, padding: '14px 22px', borderBottom: '1px solid var(--line)' } },
           ['MEMBER', 'ROLE', 'LAST ACTIVE', 'JOINED', canManage && 'MANAGE'].filter(Boolean).map((h, i) => React.createElement('div', { key: i, className: 'label-eyebrow' }, h))),
-        D.team.map((m, i) => React.createElement('div', { key: i, style: {
+        D.team.map((m, i) => React.createElement('div', { key: i, className: 'team-trow', style: {
           display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '16px 22px',
           borderTop: i ? '1px solid var(--line)' : 'none' } },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+          React.createElement('div', { className: 'team-c-member', style: { display: 'flex', alignItems: 'center', gap: 12 } },
             React.createElement(Avatar, { init: m.init, size: 40 }),
             React.createElement('div', null,
               React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, m.name),
-              React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 1 } }, m.email))),
-          React.createElement('div', null, React.createElement(Pill, { tone: roleTones[m.roleTone] }, m.role)),
-          React.createElement('div', { style: { fontSize: 13.5, color: m.active === 'Never' ? 'var(--faint)' : 'var(--ink-2)' } }, m.active),
-          React.createElement('div', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)' } }, m.joined),
-          canManage && React.createElement('div', { style: { position: 'relative', justifySelf: 'start' } },
-            React.createElement('button', { onClick: () => setMenu(menu === i ? null : i), className: 'btn-quiet', style: { border: 'none', display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: 'var(--o-700)', padding: '6px 8px', borderRadius: 8, background: menu === i ? 'var(--o-50)' : 'transparent' } }, 'Manage', React.createElement(Icon, { name: 'chevD', size: 14 })),
+              React.createElement('div', { style: { fontSize: 12.5, color: 'var(--faint)', marginTop: 1 } }, m.email))),
+          React.createElement('div', { className: 'team-c-role' }, React.createElement(Pill, { tone: roleTones[m.roleTone] }, m.role)),
+          React.createElement('div', { className: 'team-c-active', style: { fontSize: 13.5, color: m.active === 'Never' ? 'var(--faint)' : 'var(--ink-2)' } }, m.active),
+          React.createElement('div', { className: 'team-c-joined', style: { fontSize: 13.5, fontWeight: 500, color: 'var(--muted)' } }, m.joined),
+          canManage && React.createElement('div', { className: 'team-c-manage', style: { position: 'relative', justifySelf: 'start' } },
+            React.createElement('button', { onClick: () => setMenu(menu === i ? null : i), className: 'btn-quiet', 'aria-label': `Manage ${m.name}`, 'aria-haspopup': 'menu', 'aria-expanded': menu === i, title: 'Manage', style: { border: 'none', display: 'grid', placeItems: 'center', width: 32, height: 32, borderRadius: 8, background: menu === i ? 'var(--o-50)' : 'transparent' } }, React.createElement(Icon, { name: 'dots', size: 18, color: menu === i ? 'var(--o-700)' : 'var(--muted)' })),
             menu === i && React.createElement(React.Fragment, null,
               React.createElement('div', { onClick: () => setMenu(null), style: { position: 'fixed', inset: 0, zIndex: 30 } }),
               React.createElement('div', { className: 'card', style: { position: 'absolute', top: 38, right: 0, width: 184, zIndex: 31, padding: 6, boxShadow: 'var(--sh-lg)' } },
@@ -127,7 +135,7 @@
       }
       onClose();
     };
-    return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(42,32,24,.45)', display: 'grid', placeItems: 'center', padding: 24 } },
+    return React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(15,23,42,.45)', display: 'grid', placeItems: 'center', padding: 24 } },
       React.createElement('div', { ref: trapRef, onClick: e => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-label': title, className: 'card fade-up', style: { width: 440, maxWidth: '100%', padding: 28, boxShadow: 'var(--sh-lg)' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 } },
           React.createElement('h3', { style: { fontSize: 20, fontWeight: 700 } }, title),
@@ -197,39 +205,59 @@
     const dx = (D.icdCodes || []).slice(0, 5);
     const dMax = Math.max(1, ...dx.map(c => c.n));
 
-    const kpi = (label, value) => e('div', { className: 'card', style: { padding: '18px 20px' } },
-      e('div', { className: 'label-eyebrow', style: { fontSize: 10.5 } }, label),
-      e('div', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em', marginTop: 8 } }, value));
-    const barRow = (label, n, max, i, total) => e('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: i === total - 1 ? 0 : 14 } },
-      e('span', { style: { width: 170, fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
-      e('div', { style: { flex: 1, height: 8, borderRadius: 99, background: 'var(--bg-2)', overflow: 'hidden' } },
-        e('div', { style: { width: `${Math.round((n / max) * 100)}%`, height: '100%', borderRadius: 99, background: 'var(--brand)' } })),
-      e('span', { style: { width: 34, textAlign: 'right', fontSize: 13.5, fontWeight: 700 } }, n));
+    // Per Figma 12881:2766 — top row (icon tile + optional trend pill),
+    // eyebrow label, then large value. The pill is rendered ONLY when a
+    // real trend value is supplied; the analytics data has no trend field
+    // yet, so call sites pass none and the pill is omitted (no faked deltas).
+    const kpi = (label, value, icon, trend) => e('div', { className: 'card', style: { padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 12 } },
+      e('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 12 } },
+        e('div', { style: { width: 38, height: 38, borderRadius: 10, background: 'var(--o-50)', display: 'grid', placeItems: 'center', flexShrink: 0 } },
+          e(Icon, { name: icon, size: 19, color: 'var(--o-600)' })),
+        e('div', { style: { flex: 1 } }),
+        trend != null ? e('div', { style: { display: 'flex', alignItems: 'center', padding: '4px 9px', borderRadius: 'var(--r-pill)', background: 'var(--ok-bg)' } },
+          e('span', { style: { fontSize: 11, fontWeight: 600, color: 'var(--ok)', whiteSpace: 'nowrap' } }, trend)) : null),
+      e('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+        e('div', { className: 'label-eyebrow', style: { fontSize: 11, letterSpacing: '0.04em' } }, label),
+        e('div', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' } }, value)));
+    // Per Figma 12881:2847 — stacked: label (13.5px --ink) + spacer + value
+    // (13.5px bold) on the top line, then a full-width 6px track/fill below.
+    const barRow = (label, n, max, i, total) => e('div', { key: i, style: { display: 'flex', flexDirection: 'column', gap: 6, marginBottom: i === total - 1 ? 0 : 14 } },
+      e('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+        e('span', { style: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 500, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
+        e('span', { style: { flex: 'none', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)' } }, n)),
+      e('div', { style: { width: '100%', height: 6, borderRadius: 99, background: 'var(--bg-2)', overflow: 'hidden' } },
+        e('div', { style: { width: `${Math.round((n / max) * 100)}%`, height: '100%', borderRadius: 99, background: 'var(--brand)' } })));
 
     return e('div', null,
       e(PageHead, { title: 'Analytics', sub: 'Documentation performance \u00b7 last 30 days', actions: [
         e('button', { key: 'd', className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'Last 30 days', e(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
       ] }),
       e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 20 } },
-        kpi('NOTES SIGNED', String(signed.length)),
-        kpi('AVG NOTE TIME', avgLabel),
-        kpi('FIRST-PASS SIGNED', `${firstPass}%`),
-        kpi('VISITS', String(all.length))),
+        kpi('NOTES SIGNED', String(signed.length), 'checkCircle'),
+        kpi('AVG NOTE TIME', avgLabel, 'clock'),
+        kpi('FIRST-PASS SIGNED', `${firstPass}%`, 'activity'),
+        kpi('VISITS', String(all.length), 'user')),
       e('div', { className: 'card', style: { padding: 24, marginBottom: 20 } },
-        e('h3', { style: { fontSize: 16.5, marginBottom: 18 } }, 'Visits per week'),
+        e('h3', { style: { fontSize: 17, marginBottom: 18 } }, 'Visits per week'),
         e('div', { style: { display: 'flex', alignItems: 'flex-end', gap: 14, height: 160 } },
           weeks.map((n, i) => e('div', { key: i, style: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, height: '100%', justifyContent: 'flex-end' } },
-            e('div', { style: { width: '100%', maxWidth: 56, height: `${Math.max(4, Math.round((n / wMax) * 100))}%`, borderRadius: 8, background: i === 7 ? 'var(--brand)' : 'var(--o-150)' } }),
+            e('div', { style: { width: '100%', maxWidth: 46, height: `${Math.max(4, Math.round((n / wMax) * 100))}%`, borderRadius: 8, background: i === 7 ? 'var(--brand)' : 'var(--o-150)' } }),
             e('span', { style: { fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 } }, `W${i + 1}`))))),
-      e('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 } },
-        e('div', { className: 'card', style: { padding: 24 } },
-          e('h3', { style: { fontSize: 16.5, marginBottom: 18 } }, 'Notes by provider'),
-          provs.length === 0 ? e('p', { style: { color: 'var(--muted)', fontSize: 13.5 } }, 'No visits yet.') :
-          provs.map(([name, n], i) => barRow(name, n, pMax, i, provs.length))),
-        e('div', { className: 'card', style: { padding: 24 } },
-          e('h3', { style: { fontSize: 16.5, marginBottom: 18 } }, 'Top diagnoses'),
-          dx.length === 0 ? e('p', { style: { color: 'var(--muted)', fontSize: 13.5 } }, 'No ICD-10 codes yet.') :
-          dx.map((c, i) => barRow(`${c.code} \u00b7 ${c.label}`, c.n, dMax, i, dx.length)))),
+      e('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 } },
+        // Per Figma 12881:2843 \u2014 card title in a padded header with a
+        // bottom divider, then the stacked bar rows in a separate body.
+        e('div', { className: 'card', style: { padding: 0 } },
+          e('div', { style: { padding: '16px 22px', borderBottom: '1px solid var(--line)' } },
+            e('h3', { style: { fontSize: 16 } }, 'Notes by provider')),
+          e('div', { style: { padding: '18px 22px' } },
+            provs.length === 0 ? e('p', { style: { color: 'var(--muted)', fontSize: 13.5 } }, 'No visits yet.') :
+            provs.map(([name, n], i) => barRow(name, n, pMax, i, provs.length)))),
+        e('div', { className: 'card', style: { padding: 0 } },
+          e('div', { style: { padding: '16px 22px', borderBottom: '1px solid var(--line)' } },
+            e('h3', { style: { fontSize: 16 } }, 'Top diagnoses')),
+          e('div', { style: { padding: '18px 22px' } },
+            dx.length === 0 ? e('p', { style: { color: 'var(--muted)', fontSize: 13.5 } }, 'No ICD-10 codes yet.') :
+            dx.map((c, i) => barRow(`${c.code} \u00b7 ${c.label}`, c.n, dMax, i, dx.length))))),
     );
   }
 
@@ -237,9 +265,9 @@
   function Toggle({ on, label }) {
     const [v, setV] = React.useState(!!on);
     return React.createElement('button', { onClick: () => setV(x => !x), role: 'switch', 'aria-checked': v, 'aria-label': label, style: {
-      width: 44, height: 26, borderRadius: 99, border: 'none', cursor: 'pointer', flex: 'none',
+      width: 42, height: 24, borderRadius: 99, border: 'none', cursor: 'pointer', flex: 'none',
       background: v ? 'var(--brand)' : 'var(--line-2)', position: 'relative', transition: 'background .18s' } },
-      React.createElement('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: 3, left: v ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'left .18s' } }));
+      React.createElement('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: 3, left: v ? 21 : 3, width: 18, height: 18, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'left .18s' } }));
   }
   const SInp = ({ label, value, locked, full, onChange }) => React.createElement('div', { style: full ? { gridColumn: '1 / -1' } : null },
     React.createElement('label', { className: 'label-eyebrow', style: { display: 'block', marginBottom: 7 } }, label),
@@ -258,11 +286,12 @@
         desc && React.createElement('div', { style: { fontSize: 13.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 } }, desc)),
       React.createElement(Toggle, { on, label: title }));
   }
-  function SCard({ title, desc, children, pad = 28 }) {
-    return React.createElement('div', { className: 'card', style: { padding: pad, marginBottom: 20 } },
-      title && React.createElement('h3', { style: { fontSize: 18 } }, title),
-      desc && React.createElement('p', { style: { color: 'var(--muted)', fontSize: 14, marginTop: 5, marginBottom: 22 } }, desc),
-      children);
+  function SCard({ title, desc, children }) {
+    return React.createElement('div', { className: 'card', style: { marginBottom: 20 } },
+      title && React.createElement('div', { style: { padding: '16px 22px', borderBottom: '1px solid var(--line)' } },
+        React.createElement('h3', { style: { fontSize: 16 } }, title),
+        desc && React.createElement('p', { style: { color: 'var(--muted)', fontSize: 14, marginTop: 5 } }, desc)),
+      React.createElement('div', { style: { padding: '0 22px' } }, children));
   }
   function SaveBar({ onSave, busy } = {}) {
     const gated = !!D.live && !onSave;   // wired sections pass onSave; the rest are preview-only on live data
@@ -292,15 +321,21 @@
    * Integrations) with label-left rows. Live-wired fields: clinic name,
    * transcription (documentation) language, audio retention, consent
    * script. Controls without a backend render preview-disabled. */
+  /* Per Figma 12886:2357 — label-left row with a compact, content-hugging
+   * control aligned right. Consistent 16px vertical row padding; the control
+   * column caps at 280px but the selects/inputs size to their content rather
+   * than stretching to fill it. */
   function SRow({ label, sub, control, last }) {
-    return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 18, padding: '15px 0', borderBottom: last ? 'none' : '1px solid var(--line)' } },
+    return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 18, padding: '16px 0', borderBottom: last ? 'none' : '1px solid var(--line)' } },
       React.createElement('div', { style: { flex: 1, minWidth: 0 } },
         React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, label),
         sub && React.createElement('div', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 2 } }, sub)),
-      React.createElement('div', { style: { width: 280, flex: 'none', display: 'flex', justifyContent: 'flex-end' } }, control));
+      React.createElement('div', { style: { flex: 'none', maxWidth: 280, display: 'flex', justifyContent: 'flex-end' } }, control));
   }
-  const sInput = (props) => React.createElement('input', Object.assign({ className: 'field', style: { width: '100%', padding: '10px 12px', fontSize: 14 } }, props.onChange ? { value: props.value == null ? '' : props.value, onChange: e => props.onChange(e.target.value), readOnly: props.readOnly } : { defaultValue: props.value, readOnly: props.readOnly }));
-  const sSelect = ({ value, options, onChange, disabled }) => React.createElement('select', { className: 'field', disabled, style: { width: '100%', padding: '10px 12px', fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? .6 : 1 }, ...(onChange ? { value, onChange: e => onChange(e.target.value) } : { defaultValue: value }) },
+  // Compact select: a Figma-style chevron, sizes to content (min 140px), right-aligned text.
+  const SELECT_CHEV = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'16\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%2364748b\' stroke-width=\'2\' stroke-linecap=\'round\'%3E%3Cpath d=\'m6 9 6 6 6-6\'/%3E%3C/svg%3E")';
+  const sInput = (props) => React.createElement('input', Object.assign({ className: 'field', style: { width: 280, maxWidth: '100%', padding: '9px 12px', fontSize: 14, textAlign: 'right' } }, props.onChange ? { value: props.value == null ? '' : props.value, onChange: e => props.onChange(e.target.value), readOnly: props.readOnly } : { defaultValue: props.value, readOnly: props.readOnly }));
+  const sSelect = ({ value, options, onChange, disabled }) => React.createElement('select', { className: 'field', disabled, style: { width: 'auto', minWidth: 140, maxWidth: 280, padding: '9px 36px 9px 12px', fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? .6 : 1, appearance: 'none', backgroundImage: SELECT_CHEV, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center' }, ...(onChange ? { value, onChange: e => onChange(e.target.value) } : { defaultValue: value }) },
     (options || [value]).map((o, i) => React.createElement('option', { key: i, value: typeof o === 'object' ? o.v : o }, typeof o === 'object' ? o.l : o)));
   function PreviewToggle({ on }) {
     const live = !!D.live;
@@ -340,7 +375,7 @@
       React.createElement('h1', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Settings'),
       React.createElement('p', { style: { color: 'var(--muted)', marginTop: 4, marginBottom: 24 } }, 'Clinic, note, and recording preferences'),
 
-      React.createElement(SCard, { title: 'Clinic profile', pad: '8px 28px 10px' },
+      React.createElement(SCard, { title: 'Clinic profile' },
         React.createElement(SRow, { label: 'Clinic name', control: sInput({ value: name, onChange: setName }) }),
         React.createElement(SRow, { label: 'Street address', sub: 'Appears on documents and claims', control: sInput({ value: address, onChange: setAddress }) }),
         React.createElement(SRow, { label: 'State of practice', sub: 'Drives state-specific consent and compliance text', control: sSelect({ value: stateP, options: US_STATES.map(s => ({ v: s, l: s || '— Select —' })), onChange: setStateP }) }),

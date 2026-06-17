@@ -83,11 +83,10 @@ test.describe('Design V2 — live wiring full flow', () => {
     };
     await openSeededVisit();
 
-    // Structured data is the always-visible pane on drafts; the SOAP text
-    // lives in a collapsed accordion by design.
+    // On drafts the SOAP note + transcript now render expanded by default
+    // (Figma Review & Sign), with the ICD-10 pane below — no accordion toggle.
     await expect(v2.getByText('S83.91XA').first()).toBeVisible({ timeout: 10_000 });
     await expect(v2.getByText('✓ VERIFIED').first()).toBeVisible();   // provenance badge
-    await v2.getByRole('button', { name: /SOAP note/ }).first().click();
     await expect(v2.getByText('Knee pain after a fall').first()).toBeVisible();
 
     // 4. ICD triage persists (#45): dismiss → PATCHed to the soap →
@@ -125,7 +124,7 @@ test.describe('Design V2 — live wiring full flow', () => {
     await v2.getByPlaceholder(/corrected dosage/i).fill('Corrected plan item wording');
     const hpiArea = v2.locator('textarea').nth(1);
     await hpiArea.fill('Patient reports right knee pain for two days after a fall while hiking. Amended for clarity.');
-    await v2.getByRole('button', { name: 'Save amendment' }).click();
+    await v2.getByRole('button', { name: 'Sign amendment' }).click();
     await expect(v2.getByText('Note amended').first()).toBeVisible({ timeout: 10_000 });
     await expect(v2.getByText(/Amended × 1/).first()).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => {

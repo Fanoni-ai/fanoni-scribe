@@ -1,64 +1,61 @@
-/* Fanoni Scribe — design tokens (V2 "Terracotta")
- * Ported from the V2 design pack (Fanoni standalone prototype) per
- * docs/DESIGN_V2_PLAN.md Phase 0.1.
- * Warm terracotta brand + warm neutrals; serif display headings.
- * IMPORTANT (plan item C1): semantic status colors stay GREEN/AMBER/RED —
- * the prototype's single-hue status system is intentionally NOT adopted.
+/* Fanoni Scribe — design tokens (V2 "Blue/Slate", Figma "Fanoni — Scribe")
+ * Re-themed from terracotta to the Figma blue/slate system: slate neutrals
+ * + a blue brand scale (primary #1f6db2), Inter typeface.
+ * IMPORTANT (plan item C1): semantic status colors stay GREEN/AMBER/RED.
  * All V1 variable names are kept and re-tinted so web.css / mobile.css
- * keep resolving; V2-native names (--o-*, --brand, --hero-grad) are added
- * for new components.
+ * keep resolving; the --o-* names are retained (only their values changed).
  * Variables live on :root and [data-theme="dark"].
  */
 
 :root {
-  /* Brand orange scale (terracotta family) — V2 native */
-  --o-50:  #fdf4ec;
-  --o-100: #f9e6d4;
-  --o-150: #f4d6ba;
-  --o-200: #edbf95;
-  --o-300: #e2a06a;
-  --o-400: #d57f3f;
-  --o-500: #c2641c;  /* primary */
-  --o-600: #a85316;
-  --o-700: #8a4214;
-  --o-800: #6b3413;
-  --o-900: #4a2511;
-  --o-950: #311807;
+  /* Brand blue scale (Figma-audited; 500 = primary #1f6db2) */
+  --o-50:  #eef5fb;
+  --o-100: #d8e8f5;
+  --o-150: #c0daf0;
+  --o-200: #9cc5e6;
+  --o-300: #6ea9d8;
+  --o-400: #4288c5;
+  --o-500: #1f6db2;  /* primary (Figma-audited) */
+  --o-600: #185a96;
+  --o-700: #14497a;
+  --o-800: #11395e;
+  --o-900: #0c2740;
+  --o-950: #071a2c;
 
   --brand:        var(--o-500);
   --brand-strong: var(--o-600);
   --brand-deep:   var(--o-800);
   --brand-tint:   var(--o-50);
   --brand-tint-2: var(--o-100);
-  --hero-grad: linear-gradient(135deg, var(--o-600) 0%, var(--o-700) 48%, var(--o-800) 100%);
+  --hero-grad: linear-gradient(140.76deg, #2a7fc4 0%, #11457a 71.4%);
 
-  /* Brand (legacy V1 names → terracotta darks) */
+  /* Brand (legacy V1 names → blue darks) */
   --brand-900: var(--o-900);
   --brand-800: var(--o-800);
   --brand-700: var(--o-700);
   --brand-600: var(--o-600);
   --brand-500: var(--o-500);
 
-  /* Surfaces (light, warm neutrals) */
-  --bg:        #ffffff;
+  /* Surfaces (light, slate neutrals — Figma page bg #F4F7FB) */
+  --bg:        #f4f7fb;
   --surface:   #ffffff;
-  --surface-2: #f6f7f9;
-  --surface-3: #eceef1;
-  --overlay:   rgba(42, 32, 24, 0.45);
+  --surface-2: #f8fafc;
+  --surface-3: #eef2f7;
+  --overlay:   rgba(15, 23, 42, 0.45);
 
   /* Borders */
-  --border:        #e8eaed;
-  --border-strong: #d6d9de;
-  --hairline:      rgba(20,22,28,0.06);
+  --border:        #e6eaf0;
+  --border-strong: #d4dae3;
+  --hairline:      rgba(15,23,42,0.06);
 
-  /* Text (warm ink) */
-  --fg:        #1a1d23;
-  --fg-2:      #4a4f57;
-  --fg-3:      #7a808a;
-  --fg-4:      #aab0ba;
-  --on-brand:  #fdf4ec;
+  /* Text (slate ink) */
+  --fg:        #0f172a;
+  --fg-2:      #475569;
+  --fg-3:      #64748b;
+  --fg-4:      #94a3b8;
+  --on-brand:  #ffffff;
 
-  /* Interactive accent (was blue; now terracotta — CTAs, links, doctor speaker) */
+  /* Interactive accent — CTAs, links, doctor speaker (aliased to brand blue) */
   --blue-50:   var(--o-50);
   --blue-100:  var(--o-100);
   --blue-300:  var(--o-300);
@@ -73,38 +70,38 @@
   --sage-500:  #4f8a5e;
   --sage-700:  #2f6b42;
 
-  /* Semantics — NOT single-hue (plan C1) */
-  --success:    #2E7D5B;
-  --success-bg: #E8F2EB;
-  --warning:    #B36A1A;
-  --warning-bg: #FBEEDE;
-  --danger:     #C6362C;
-  --danger-bg:  #FBE8E0;
-  --record:     #D7372E;
+  /* Semantics — NOT single-hue (plan C1); Figma-audited muted set */
+  --success:    #09800f;
+  --success-bg: #eef9f1;
+  --warning:    #b45309;
+  --warning-bg: #fff7ed;
+  --danger:     #b23b27;
+  --danger-bg:  #fbe9e4;
+  --record:     #b23b27;
 
   /* Confidence */
-  --conf-high: #2E7D5B;
-  --conf-med:  #B36A1A;
-  --conf-low:  #C6362C;
+  --conf-high: #09800f;
+  --conf-med:  #b45309;
+  --conf-low:  #b23b27;
 
-  /* Shadows (warm-tinted) */
-  --shadow-1: 0 1px 2px rgba(74,37,17,0.06), 0 1px 1px rgba(74,37,17,0.04);
-  --shadow-2: 0 1px 3px rgba(74,37,17,0.05), 0 4px 16px rgba(74,37,17,0.07);
-  --shadow-3: 0 4px 12px rgba(74,37,17,0.07), 0 18px 48px rgba(74,37,17,0.13);
-  --ring:     0 0 0 3px rgba(194,100,28,0.22);
+  /* Shadows (cool slate-tinted) */
+  --shadow-1: 0 1px 2px rgba(15,23,42,0.06), 0 1px 1px rgba(15,23,42,0.04);
+  --shadow-2: 0 1px 3px rgba(15,23,42,0.06), 0 4px 16px rgba(15,23,42,0.08);
+  --shadow-3: 0 4px 12px rgba(15,23,42,0.08), 0 18px 48px rgba(15,23,42,0.14);
+  --ring:     0 0 0 3px rgba(31,109,178,0.22);
 
-  /* Radii (V2: softer) */
+  /* Radii (Figma: 10px inputs/buttons, 18px cards) */
   --r-1: 8px;
-  --r-2: 12px;
-  --r-3: 16px;
+  --r-2: 10px;
+  --r-3: 18px;
   --r-4: 22px;
   --r-5: 28px;
   --r-pill: 999px;
 
-  /* Type */
-  --font-sans:  'Hanken Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Type — Figma is Inter-only (display headings use Inter too) */
+  --font-sans:  'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono:  'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
-  --font-serif: 'Spectral', ui-serif, Georgia, serif;
+  --font-serif: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   /* Spacing (4px base) */
   --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px;
@@ -148,50 +145,50 @@
 }
 
 [data-theme="dark"] {
-  --bg:        #181310;
-  --surface:   #221a14;
-  --surface-2: #2b211a;
-  --surface-3: #352a21;
+  --bg:        #0b1220;
+  --surface:   #111a2e;
+  --surface-2: #16213a;
+  --surface-3: #1f2b44;
   --overlay:   rgba(0,0,0,0.6);
 
-  --border:        #352a21;
-  --border-strong: #43352a;
+  --border:        #1f2b44;
+  --border-strong: #2b3a57;
   --hairline:      rgba(255,255,255,0.06);
 
-  --fg:        #f4ece3;
-  --fg-2:      #c8bbac;
-  --fg-3:      #9a8b7a;
-  --fg-4:      #6e6254;
-  --on-brand:  #fdf4ec;
+  --fg:        #e8edf5;
+  --fg-2:      #b2bdcf;
+  --fg-3:      #8a97ac;
+  --fg-4:      #5e6b82;
+  --on-brand:  #ffffff;
 
   /* Interactive accent flips lighter for contrast on dark */
-  --blue-50:   #311807;
-  --blue-100:  #4a2511;
-  --blue-300:  #e2a06a;
-  --blue-500:  #d57f3f;
-  --blue-600:  #c2641c;
-  --blue-700:  #a85316;
+  --blue-50:   #071a2c;
+  --blue-100:  #0c2740;
+  --blue-300:  #4288c5;
+  --blue-500:  #6ea9d8;
+  --blue-600:  #1f6db2;
+  --blue-700:  #185a96;
 
-  --brand-tint:   #311807;
-  --brand-tint-2: #4a2511;
+  --brand-tint:   #071a2c;
+  --brand-tint-2: #0c2740;
 
   --sage-50:   #14241a;
   --sage-100:  #1a2e21;
   --sage-500:  #7ab38c;
   --sage-700:  #4f8a5e;
 
-  --success:    #4FAE82;
-  --success-bg: #0F2820;
-  --warning:    #D8954A;
-  --warning-bg: #2e2113;
-  --danger:     #E66359;
-  --danger-bg:  #2e1712;
-  --record:     #E5544B;
+  --success:    #4ADE80;
+  --success-bg: #0f2a1a;
+  --warning:    #FBBF24;
+  --warning-bg: #2a1f06;
+  --danger:     #F87171;
+  --danger-bg:  #2a1414;
+  --record:     #F87171;
 
   --shadow-1: 0 1px 2px rgba(0,0,0,0.4);
   --shadow-2: 0 1px 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.45);
   --shadow-3: 0 4px 12px rgba(0,0,0,0.45), 0 18px 48px rgba(0,0,0,0.55);
-  --ring:     0 0 0 3px rgba(213,127,63,0.30);
+  --ring:     0 0 0 3px rgba(31,109,178,0.30);
 
   color-scheme: dark;
 }

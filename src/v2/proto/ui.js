@@ -2,17 +2,38 @@
 (function () {
   const Icon = window.Icon;
 
+  /* Logo mark — the Figma "Fanoni Logo Mark": a 2x2 cluster of overlapping
+   * gradient circles (violet / blue / indigo / cyan). Full-colour on both the
+   * navy sidebar and light surfaces, exactly as in the Figma file. `light`
+   * only flips the wordmark colour. Gradient ids are shared across instances
+   * (identical defs, so duplicate ids resolve to the same gradient). */
   function Logo({ size = 30, showText = true, light = false }) {
-    return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 11 } },
-      React.createElement('div', { style: {
-        width: size, height: size, borderRadius: size * 0.3,
-        background: light ? 'rgba(255,255,255,.16)' : 'linear-gradient(150deg, var(--o-400), var(--o-600))',
-        border: light ? '1px solid rgba(255,255,255,.25)' : 'none',
-        display: 'grid', placeItems: 'center', color: '#fff', flex: 'none',
-        boxShadow: light ? 'none' : '0 3px 8px rgba(138,66,20,.35)',
-      } }, React.createElement(Icon, { name: 'fileText', size: size * 0.56, stroke: 2 })),
+    const mark = React.createElement('svg', {
+      width: size, height: size, viewBox: '8 2 24 24', fill: 'none',
+      xmlns: 'http://www.w3.org/2000/svg', 'aria-hidden': true,
+      style: { flex: 'none', display: 'block' },
+    },
+      React.createElement('defs', null,
+        React.createElement('linearGradient', { id: 'fanoniMarkA', x1: 9, y1: 3, x2: 23, y2: 17, gradientUnits: 'userSpaceOnUse' },
+          React.createElement('stop', { stopColor: '#7C3AED' }),
+          React.createElement('stop', { offset: 1, stopColor: '#6D28D9' })),
+        React.createElement('linearGradient', { id: 'fanoniMarkB', x1: 17, y1: 3, x2: 31, y2: 17, gradientUnits: 'userSpaceOnUse' },
+          React.createElement('stop', { stopColor: '#3B82F6' }),
+          React.createElement('stop', { offset: 1, stopColor: '#2563EB' })),
+        React.createElement('linearGradient', { id: 'fanoniMarkC', x1: 9, y1: 11, x2: 23, y2: 25, gradientUnits: 'userSpaceOnUse' },
+          React.createElement('stop', { stopColor: '#8B5CF6' }),
+          React.createElement('stop', { offset: 1, stopColor: '#6366F1' })),
+        React.createElement('linearGradient', { id: 'fanoniMarkD', x1: 17, y1: 11, x2: 31, y2: 25, gradientUnits: 'userSpaceOnUse' },
+          React.createElement('stop', { stopColor: '#06B6D4' }),
+          React.createElement('stop', { offset: 1, stopColor: '#22D3EE' }))),
+      React.createElement('circle', { cx: 16, cy: 10, r: 7, fill: 'url(#fanoniMarkA)', opacity: 0.85 }),
+      React.createElement('circle', { cx: 24, cy: 10, r: 7, fill: 'url(#fanoniMarkB)', opacity: 0.75 }),
+      React.createElement('circle', { cx: 16, cy: 18, r: 7, fill: 'url(#fanoniMarkC)', opacity: 0.75 }),
+      React.createElement('circle', { cx: 24, cy: 18, r: 7, fill: 'url(#fanoniMarkD)', opacity: 0.75 }),
+    );
+    return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: Math.round(size * 0.34) } },
+      mark,
       showText && React.createElement('span', {
-        className: 'serif',
         style: { fontSize: size * 0.62, fontWeight: 600, letterSpacing: '-0.02em', color: light ? '#fff' : 'var(--ink)' },
       }, 'Fanoni'),
     );
@@ -32,11 +53,11 @@
   }
 
   const STATUS = {
-    signed:     { label: 'Signed',     fg: 'var(--o-700)',  bg: 'var(--o-50)',   bd: 'var(--o-150)' },
+    signed:     { label: 'Signed',     fg: 'var(--brand)',  bg: 'var(--o-50)',   bd: 'var(--o-150)' },
     draft:      { label: 'Draft',      fg: 'var(--ink-2)',  bg: 'var(--bg-2)',   bd: 'var(--line-2)' },
-    processing: { label: 'Processing', fg: '#9a6a12',       bg: '#fbf2dd',       bd: '#eed9a8' },
-    recording:  { label: 'Recording',  fg: '#b23b27',       bg: '#fbe9e4',       bd: '#f1c9bd', pulse: true },
-    error:      { label: 'Error',      fg: '#b23b27',       bg: '#fbe9e4',       bd: '#f1c9bd' },
+    processing: { label: 'Processing', fg: 'var(--warn)',   bg: 'var(--warn-bg)',   bd: 'var(--warn-line)' },
+    recording:  { label: 'Recording',  fg: 'var(--danger)', bg: 'var(--danger-bg)', bd: 'var(--danger-line)', pulse: true },
+    error:      { label: 'Error',      fg: 'var(--danger)', bg: 'var(--danger-bg)', bd: 'var(--danger-line)' },
   };
 
   function StatusBadge({ status }) {
@@ -45,7 +66,7 @@
       className: 'badge',
       style: { color: s.fg, background: s.bg, border: `1px solid ${s.bd}` },
     },
-      React.createElement('span', { className: s.pulse ? 'dot dot-pulse' : 'dot', style: { background: s.fg } }),
+      React.createElement('span', { className: s.pulse ? 'dot-pulse' : '', style: { width: 7, height: 7, borderRadius: 2, background: s.fg, flex: 'none' } }),
       s.label,
     );
   }
@@ -54,8 +75,8 @@
     const tones = {
       plain: { fg: 'var(--ink-2)', bg: 'var(--bg-2)', bd: 'var(--line-2)' },
       brand: { fg: 'var(--o-700)', bg: 'var(--o-50)', bd: 'var(--o-150)' },
-      warnDot: { fg: 'var(--ink-2)', bg: 'var(--bg-2)', bd: 'var(--line-2)', dot: '#c2641c' },
-      blue:  { fg: '#3a5a8c', bg: '#eef3fb', bd: '#d6e2f3' },
+      warnDot: { fg: 'var(--ink-2)', bg: 'var(--bg-2)', bd: 'var(--line-2)', dot: 'var(--warn)' },
+      blue:  { fg: 'var(--o-700)', bg: 'var(--o-50)', bd: 'var(--o-200)' },
     };
     const t = tones[tone] || tones.plain;
     return React.createElement('span', { className: 'badge', style: { color: t.fg, background: t.bg, border: `1px solid ${t.bd}` } },
@@ -94,7 +115,7 @@
       React.createElement('button', {
         onClick: () => setPlaying(p => !p),
         style: { width: 46, height: 46, borderRadius: '50%', border: 'none', background: 'var(--brand)', color: '#fff',
-          display: 'grid', placeItems: 'center', boxShadow: '0 4px 12px rgba(138,66,20,.32)', flex: 'none', paddingLeft: playing ? 0 : 2 },
+          display: 'grid', placeItems: 'center', boxShadow: '0 4px 12px rgba(31,109,178,.32)', flex: 'none', paddingLeft: playing ? 0 : 2 },
       }, React.createElement(Icon, { name: playing ? 'pause' : 'play', size: 20, stroke: 0, color: '#fff', style: { fill: '#fff' } })),
       React.createElement('span', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)', width: 38 } }, fmt(cur)),
       React.createElement('div', {
@@ -152,7 +173,7 @@
     { icon: 'trending', tone: 'brand', title: 'Weekly analytics ready', body: 'Signed rate up 12% vs last week', time: '1d', unread: false },
   ];
 
-  function NotifPanel({ onClose }) {
+  function NotifPanel({ onClose, align }) {
     const D = window.DATA || {};
     const live = D.live;
     const items = live ? (D.notifications || []) : NOTIFS.map((n) => ({ ...n, read: !n.unread }));
@@ -172,7 +193,7 @@
 
     return React.createElement('div', null,
       React.createElement('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 40 } }),
-      React.createElement('div', { className: 'card notif-panel', style: { position: 'absolute', top: 46, left: 6, width: 340, zIndex: 41, boxShadow: 'var(--sh-lg)', overflow: 'hidden' } },
+      React.createElement('div', { className: 'card notif-panel', style: { position: 'absolute', top: 46, width: 340, zIndex: 41, boxShadow: 'var(--sh-lg)', overflow: 'hidden', ...(align === 'right' ? { right: 0 } : { left: 6 }) } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--line)' } },
           React.createElement('h4', { style: { fontSize: 15 } }, 'Notifications'),
           hasUnread && React.createElement('button', { onClick: markAll, className: 'btn-quiet', style: { border: 'none', background: 'none', padding: 0, fontSize: 12.5, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer' } }, 'Mark all read')),
@@ -196,7 +217,6 @@
     /* live wiring (W1): real signed-in identity when the adapter has run */
     const D = window.DATA || {};
     const me = (D.live && D.me) || ME[role] || ME.owner;
-    const [notifOpen, setNotifOpen] = React.useState(false);
     /* On mobile the sidebar is a drawer — navigating closes it. */
     const navTo = (id) => { if (onNavigate) onNavigate(); go(id); };
     const NavItem = ({ it }) => {
@@ -231,16 +251,10 @@
       display: 'flex', flexDirection: 'column',
       height: '100vh', position: 'sticky', top: 0,
     } },
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px 14px', borderBottom: '1px solid rgba(255,255,255,.08)', position: 'relative' } },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px 14px', borderBottom: '1px solid rgba(255,255,255,.08)' } },
         React.createElement(Logo, { size: 30, light: true }),
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 2 } },
-          React.createElement('button', { onClick: () => setNotifOpen(o => !o), 'aria-label': 'Notifications', className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: notifOpen ? 'rgba(255,255,255,.1)' : 'transparent', position: 'relative' } },
-            React.createElement(Icon, { name: 'bell', size: 18, color: notifOpen ? '#ffffff' : '#7c8aa5' }),
-            ((D.live ? (D.notifUnread > 0) : true)) && React.createElement('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: 5, right: 6, width: 7, height: 7, borderRadius: '50%', background: 'var(--o-500)', border: '1.5px solid #0f172a' } })),
-          React.createElement('button', { 'aria-label': 'Collapse panel', className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: 'transparent' } },
-            React.createElement(Icon, { name: 'panel', size: 19, color: '#7c8aa5' }))),
-        notifOpen && React.createElement(NotifPanel, { onClose: () => setNotifOpen(false) }),
-      ),
+        React.createElement('button', { 'aria-label': 'Collapse panel', className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: 'transparent' } },
+          React.createElement(Icon, { name: 'panel', size: 19, color: '#64748b' }))),
       React.createElement('nav', { style: { flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, paddingRight: 2, marginTop: 8 } },
         NAV.map((g, gi) => {
           const items = g.items.filter(it => !it.cap || window.can(role, it.cap));
@@ -277,6 +291,71 @@
     );
   }
 
+  /* Notification bell + panel, reused in the desktop top bar and the mobile
+   * top bar. tone 'dark' = on the navy sidebar/drawer; 'light' = on a surface. */
+  function NotifBell({ align = 'right', tone = 'light' }) {
+    const D = window.DATA || {};
+    const [open, setOpen] = React.useState(false);
+    const unread = (D.live ? (D.notifUnread > 0) : true);
+    const dark = tone === 'dark';
+    return React.createElement('div', { style: { position: 'relative', flex: 'none' } },
+      React.createElement('button', {
+        onClick: () => setOpen(o => !o), 'aria-label': 'Notifications', className: dark ? 'btn-quiet' : 'btn btn-ghost',
+        style: dark
+          ? { border: 'none', width: 38, height: 38, borderRadius: 9, display: 'grid', placeItems: 'center', background: open ? 'rgba(255,255,255,.1)' : 'transparent' }
+          : { width: 40, height: 40, padding: 0, display: 'grid', placeItems: 'center' },
+      },
+        React.createElement(Icon, { name: 'bell', size: 18, color: dark ? (open ? '#fff' : '#64748b') : 'var(--ink-2)' }),
+        unread && React.createElement('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: 8, right: 9, width: 7, height: 7, borderRadius: '50%', background: 'var(--danger)', border: '1.5px solid ' + (dark ? '#0f172a' : 'var(--surface)') } })),
+      open && React.createElement(NotifPanel, { onClose: () => setOpen(false), align }),
+    );
+  }
+
+  /* Global top bar (Figma: search + New visit + notifications), shown on every
+   * authed screen on desktop. Hidden <=820px (the mobile top bar takes over). */
+  function TopBar() {
+    const fx = window.useFx ? window.useFx() : null;
+    const role = window.useRole ? window.useRole() : 'owner';
+    const canCreate = window.can ? window.can(role, 'create') : true;
+    return React.createElement('div', { className: 'v2-desktop-top', style: {
+      alignItems: 'center', gap: 14, padding: '12px 40px',
+      borderBottom: '1px solid var(--line)', background: 'var(--surface)',
+      position: 'sticky', top: 0, zIndex: 25,
+    } },
+      React.createElement('div', { style: { flex: 1, maxWidth: 460, display: 'flex', alignItems: 'center', gap: 9, padding: '9px 13px', background: 'var(--bg-2)', border: '1px solid var(--line-2)', borderRadius: 10 } },
+        React.createElement(Icon, { name: 'search', size: 16, color: 'var(--muted)' }),
+        React.createElement('input', { 'aria-label': 'Search', placeholder: 'Search patients, visits…', style: { flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: 'var(--ink)' } })),
+      React.createElement('div', { style: { flex: 1 } }),
+      canCreate && fx && React.createElement('button', { onClick: () => fx.startRecording(), className: 'btn btn-primary' },
+        React.createElement(Icon, { name: 'mic', size: 16 }), 'New visit'),
+      React.createElement(NotifBell, { align: 'right', tone: 'light' }),
+    );
+  }
+
+  /* Mobile bottom tab bar (Figma mobile frames): Home / Visits / Patients /
+   * Templates / More. Hidden on desktop (>=820px) via .v2-tabbar CSS. */
+  function MobileTabBar({ route, go, onMore }) {
+    const items = [
+      { id: 'dashboard', label: 'Home',      icon: 'home' },
+      { id: 'visits',    label: 'Visits',    icon: 'fileText' },
+      { id: 'patients',  label: 'Patients',  icon: 'user' },
+      { id: 'templates', label: 'Templates', icon: 'template' },
+      { id: '__more',    label: 'More',      icon: 'dots' },
+    ];
+    return React.createElement('nav', { className: 'v2-tabbar', 'aria-label': 'Primary' },
+      items.map(it => {
+        const active = route === it.id;
+        return React.createElement('button', {
+          key: it.id,
+          onClick: () => it.id === '__more' ? onMore() : go(it.id),
+          'aria-label': it.label, 'aria-current': active ? 'page' : undefined,
+          style: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '8px 0 6px', border: 'none', background: 'transparent', cursor: 'pointer', color: active ? 'var(--brand)' : 'var(--muted)' },
+        },
+          React.createElement(Icon, { name: it.icon, size: 21, stroke: active ? 2.2 : 2 }),
+          React.createElement('span', { style: { fontSize: 10.5, fontWeight: active ? 700 : 600 } }, it.label));
+      }));
+  }
+
   function AppShell({ route, go, children }) {
     const [navOpen, setNavOpen] = React.useState(false);
     /* Close the drawer on route change (covers programmatic navigation too). */
@@ -287,13 +366,18 @@
       navOpen && React.createElement('div', { className: 'v2-nav-backdrop', onClick: () => setNavOpen(false), 'aria-hidden': 'true' }),
       React.createElement(Sidebar, { route, go, open: navOpen, onNavigate: () => setNavOpen(false) }),
       React.createElement('main', { style: { flex: 1, minWidth: 0, position: 'relative', zIndex: 1 } },
-        // Mobile-only top bar (hidden ≥820px via .v2-mobile-top) with the
-        // hamburger that opens the drawer.
+        // Mobile-only top bar (hidden ≥820px via .v2-mobile-top): hamburger +
+        // logo + notification bell.
         React.createElement('div', { className: 'v2-mobile-top' },
           React.createElement('button', { onClick: () => setNavOpen(true), 'aria-label': 'Open menu', className: 'btn-quiet', style: { border: '1px solid var(--line-2)', width: 38, height: 38, borderRadius: 9, display: 'grid', placeItems: 'center', background: 'var(--surface)', cursor: 'pointer' } },
             React.createElement(Icon, { name: 'panel', size: 19, color: 'var(--ink-2)' })),
-          React.createElement(Logo, { size: 26 })),
+          React.createElement(Logo, { size: 26 }),
+          React.createElement('div', { style: { flex: 1 } }),
+          React.createElement(NotifBell, { align: 'right', tone: 'light' })),
+        // Desktop top bar (Figma): global search + New visit + notifications.
+        React.createElement(TopBar),
         React.createElement('div', { key: route, className: 'fade-in', style: { padding: '32px 40px 56px', maxWidth: 1320, margin: '0 auto' } }, children),
+        React.createElement(MobileTabBar, { route, go, onMore: () => setNavOpen(true) }),
       ),
     );
   }

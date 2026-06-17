@@ -17,9 +17,9 @@
     }, []);
     const dismiss = (id) => setToasts(ts => ts.filter(t => t.id !== id));
     const tones = {
-      success: { icon: 'checkCircle', fg: 'var(--o-700)', bd: 'var(--o-150)', bar: 'var(--o-500)' },
-      info:    { icon: 'bell',        fg: 'var(--ink)',   bd: 'var(--line-2)', bar: 'var(--o-400)' },
-      warn:    { icon: 'alert',       fg: '#9a6a12',      bd: '#eed9a8',       bar: '#c98a1e' },
+      success: { icon: 'checkCircle', fg: 'var(--ok)',    bd: 'var(--ok-line)',   bar: 'var(--ok)' },
+      info:    { icon: 'bell',        fg: 'var(--ink)',   bd: 'var(--line-2)',    bar: 'var(--brand)' },
+      warn:    { icon: 'alert',       fg: 'var(--warn)',  bd: 'var(--warn-line)', bar: 'var(--warn)' },
     };
     return React.createElement('div', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false', style: { position: 'fixed', bottom: 24, right: 24, zIndex: 95, display: 'flex', flexDirection: 'column', gap: 10, width: 340, maxWidth: 'calc(100vw - 32px)' } },
       toasts.map(t => {

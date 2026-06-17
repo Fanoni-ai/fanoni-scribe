@@ -45,17 +45,17 @@ const w = window as any;
  * they can hide prototype-only stubs (e.g. the fake Google button). */
 w.FANONI_LIVE_BUILD = !import.meta.env.DEV;
 
-/* ---- brand preset scales (verbatim from Fanoni.html) ---- */
+/* ---- brand scale ----
+ * The single source of truth is the Figma "Fanoni — Scribe" blue (primary
+ * #1f6db2 — verified by canvas audit: 698 uses, zero stray). These values
+ * MUST stay in sync with the --o-* scale in theme.css / tokens.css —
+ * applyBrand() writes them onto the .fanoni-v2 wrapper at runtime, so a
+ * mismatch here silently overrides the CSS. The logo keeps its own gradient. */
 const SCALES: Record<string, { name: string; s: Record<string, string> }> = {
   '#1f6db2': { name: 'Fanoni Blue', s: { 50: '#eef5fb', 100: '#d8e8f5', 150: '#c0daf0', 200: '#9cc5e6', 300: '#6ea9d8', 400: '#4288c5', 500: '#1f6db2', 600: '#185a96', 700: '#14497a', 800: '#11395e', 900: '#0c2740', 950: '#071a2c' } },
-  '#c2641c': { name: 'Terracotta', s: { 50: '#fdf4ec', 100: '#f9e6d4', 150: '#f4d6ba', 200: '#edbf95', 300: '#e2a06a', 400: '#d57f3f', 500: '#c2641c', 600: '#a85316', 700: '#8a4214', 800: '#6b3413', 900: '#4a2511', 950: '#311807' } },
-  '#e8660a': { name: 'Pumpkin',    s: { 50: '#fff4e9', 100: '#ffe6cc', 150: '#ffd6ab', 200: '#ffbe80', 300: '#ff9f4d', 400: '#fb7f1e', 500: '#e8660a', 600: '#cc5306', 700: '#a3410a', 800: '#7d330e', 900: '#52220c', 950: '#331405' } },
-  '#a14a2c': { name: 'Clay',       s: { 50: '#fbf2ee', 100: '#f5e0d6', 150: '#eccab9', 200: '#dfac93', 300: '#cc8466', 400: '#b86345', 500: '#a14a2c', 600: '#8a3d23', 700: '#6f3120', 800: '#56281c', 900: '#3a1b14', 950: '#260f0a' } },
-  '#d26a0a': { name: 'Marigold',   s: { 50: '#fff5e6', 100: '#ffe7c2', 150: '#fed79c', 200: '#fbc06b', 300: '#f5a23a', 400: '#ea8316', 500: '#d26a0a', 600: '#b35608', 700: '#8f430c', 800: '#6e340f', 900: '#48220b', 950: '#2e1505' } },
 };
 
-/* Brand = the Figma file's blue, exactly (#1f6db2 + derived scale).
- * The terracotta presets stay available in the DEV PreviewBar only. */
+/* Brand = the Figma file's blue, exactly (#1f6db2 + derived scale). */
 const FIGMA_BLUE = '#1f6db2';
 const DEFAULTS = { brand: FIGMA_BLUE, role: 'owner', seatsFull: false };
 const ROLES = ['owner', 'admin', 'provider', 'reviewer'];
@@ -195,7 +195,7 @@ export default function V2App() {
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const scale = (SCALES[brand] ?? SCALES['#c2641c']).s;
+    const scale = (SCALES[brand] ?? SCALES[FIGMA_BLUE]).s;
     Object.entries(scale).forEach(([k, v]) => el.style.setProperty(`--o-${k}`, v));
   }, [brand, route]);
 
