@@ -20,6 +20,21 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
 
+  // Body-parser / http-errors-style client errors carry a numeric status
+  // (malformed JSON -> 400, payload too large -> 413). Honor it rather than
+  // masking a bad request as a 500 — without leaking the raw message or stack.
+  const clientStatus = (err as { status?: number; statusCode?: number })?.status
+    ?? (err as { statusCode?: number })?.statusCode;
+  if (typeof clientStatus === 'number' && clientStatus >= 400 && clientStatus < 500) {
+    const type = (err as { type?: string })?.type;
+    const code = type === 'entity.too.large' ? 'payload-too-large'
+      : type === 'entity.parse.failed' ? 'invalid-json'
+      : 'bad-request';
+    const message = clientStatus === 413 ? 'Request body too large.' : 'Malformed request body.';
+    res.status(clientStatus).json({ error: code, message });
+    return;
+  }
+
   log.error('unhandled error', {
     err: (err as Error)?.message ?? String(err),
     stack: (err as Error)?.stack,

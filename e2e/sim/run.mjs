@@ -117,6 +117,21 @@ for (const s of c.hpiMustInclude ?? []) {
   check(`hpi includes "${s}"`, (soap.hpi ?? '').toLowerCase().includes(s.toLowerCase()));
 }
 
+// #66/#77 Layer B — hallucination-guardrail assertions over the REAL pipeline
+// output. soap.guardrails is stamped by the pipeline (services/guardrails.ts);
+// this is where adversarial clinical scenarios prove the guard actually fired.
+const guardrails = soap.guardrails ?? { findings: [], blocked: false };
+const gKinds = (guardrails.findings ?? []).map((f) => f.kind);
+for (const kind of c.expectGuardrails ?? []) {
+  check(`guardrail fired: ${kind}`, gKinds.includes(kind), `kinds: [${gKinds.join(', ') || 'none'}]`);
+}
+for (const kind of c.forbidGuardrails ?? []) {
+  check(`no guardrail: ${kind}`, !gKinds.includes(kind), `kinds: [${gKinds.join(', ') || 'none'}]`);
+}
+if (c.expectBlocked != null) {
+  check(`guardrail blocked=${c.expectBlocked}`, !!guardrails.blocked === c.expectBlocked, `blocked=${!!guardrails.blocked}`);
+}
+
 // provenance footnote (informational — asserted only by aws-augment-report)
 const bySource = {};
 for (const code of soap.icd10 ?? []) bySource[code.source ?? 'llm'] = (bySource[code.source ?? 'llm'] ?? 0) + 1;
