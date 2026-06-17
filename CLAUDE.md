@@ -162,6 +162,23 @@ off those. Regression gate: `npm run eval:gold` (in CI, replay mode); run
 clinician-dual-rated >=150-case gold set is still a TODO (needs real clinicians);
 the seed corpus is `src/eval/fixtures/gold-redteam.jsonl`.
 
+### 20. The proto→live seam is typed via `src/v2/bridge.ts` (#80)
+The /v2 screens are designer-authored `.js` in `src/v2/proto/**` that read
+`window.DATA` and call `window.fanoni*` action bridges. These were assigned via
+`(window as unknown as {…}).x = …` casts, so a typo in a bridge method or a DATA
+key compiled silently. `src/v2/bridge.ts` now `declare global`-augments `Window`
+with every bridge + `DATA` + flags, so `live-data.ts` assigns them type-checked.
+**When you add a new `window.fanoni*` bridge or a new DATA surface, add it to
+`bridge.ts` first**, then assign in `live-data.ts`. Use `isLiveData()` /
+`liveOrMock(live, mock)` from `bridge.ts` instead of re-inventing `!!D.live`.
+`loadLiveData()` calls `freezeDataReference()` after the first load: `window.DATA`
+keys stay mutable (so `fanoniReload` re-`Object.assign`s) but the *reference* is
+locked — a stray `window.DATA = {…}` now throws instead of silently reverting
+every screen to mock data. STILL DEFERRED (own PRs): extracting the 16 inline
+live-wiring edits out of `proto/visit.js` into a typed adapter (a designer
+re-import still wipes them), and self-hosting real fonts for `public/design/`
+(its Google-Fonts preconnect beacons were removed; that export is not bundled).
+
 ---
 
 ## Workflow / commit hygiene

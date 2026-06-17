@@ -27,10 +27,11 @@ import {
   type ApiUser,
   type ApiVisit,
 } from '../lib/api';
+import { freezeDataReference } from './bridge';
 
 /* Action bridge for the proto screens (W2): real sign / retry / refresh.
  * Installed once at module load; V2App sets window.fanoniReload. */
-(window as unknown as { fanoniVisits: unknown }).fanoniVisits = {
+window.fanoniVisits = {
   sign: async (id: string) => {
     try {
       return await visitsApi.sign(id);
@@ -50,26 +51,26 @@ import {
 /* Bridges for the proto screens that write back (Settings / Team /
  * Templates). Same pattern as fanoniVisits: the design's markup calls
  * these; the API layer stays in TS. */
-(window as unknown as { fanoniTenant: unknown }).fanoniTenant = {
+window.fanoniTenant = {
   save: (patch: Parameters<typeof tenantApi.update>[0]) => tenantApi.update(patch),
 };
-(window as unknown as { fanoniTeam: unknown }).fanoniTeam = {
+window.fanoniTeam = {
   invite: (input: Parameters<typeof teamApi.invite>[0]) => teamApi.invite(input),
   changeRole: (id: string, role: Parameters<typeof teamApi.changeRole>[1]) => teamApi.changeRole(id, role),
   deactivate: (id: string) => teamApi.deactivate(id),
 };
-(window as unknown as { fanoniTemplates: unknown }).fanoniTemplates = {
+window.fanoniTemplates = {
   list: () => templatesApi.list().then((r) => r.templates),
   get: (id: string) => templatesApi.get(id),
   duplicate: (id: string) => templatesApi.duplicate(id),
   favourite: (id: string) => templatesApi.favourite(id),
   unfavourite: (id: string) => templatesApi.unfavourite(id),
 };
-(window as unknown as { fanoniAnalytics: unknown }).fanoniAnalytics = {
+window.fanoniAnalytics = {
   summary: (params?: { from?: string; to?: string }) => analyticsApi.summary(params),
   exportCsvUrl: (params?: { from?: string; to?: string }) => analyticsApi.exportCsvUrl(params),
 };
-(window as unknown as { fanoniPatients: unknown }).fanoniPatients = {
+window.fanoniPatients = {
   create: (body: Parameters<typeof patientsApi.create>[0]) => patientsApi.create(body),
   update: (id: string, body: Parameters<typeof patientsApi.update>[1]) => patientsApi.update(id, body),
 };
@@ -77,11 +78,11 @@ import {
 /* Phase 4 bridges: notifications, forms, billing, profile. Same pattern —
  * the proto markup calls these; the API layer stays in TS. After a mutation
  * the screen calls window.fanoniReload() to refresh window.DATA. */
-(window as unknown as { fanoniNotifications: unknown }).fanoniNotifications = {
+window.fanoniNotifications = {
   markRead: (id: string) => notificationsApi.markRead(id),
   markAllRead: () => notificationsApi.markAllRead(),
 };
-(window as unknown as { fanoniForms: unknown }).fanoniForms = {
+window.fanoniForms = {
   list: () => formsApi.list().then((r) => r.forms),
   get: (id: string) => formsApi.get(id),
   create: (body: Parameters<typeof formsApi.create>[0]) => formsApi.create(body),
@@ -90,7 +91,7 @@ import {
   responses: (id: string) => formsApi.responses(id).then((r) => r.responses),
   submit: (id: string, body: Parameters<typeof formsApi.submit>[1]) => formsApi.submit(id, body),
 };
-(window as unknown as { fanoniBilling: unknown }).fanoniBilling = {
+window.fanoniBilling = {
   get: () => billingApi.get(),
   checkout: async (seats: number) => {
     const { url } = await billingApi.checkout(seats);
@@ -103,7 +104,7 @@ import {
     return url;
   },
 };
-(window as unknown as { fanoniProfile: unknown }).fanoniProfile = {
+window.fanoniProfile = {
   save: (patch: Parameters<typeof authApi.updateMe>[0]) => authApi.updateMe(patch),
   changePassword: (current: string, next: string) => authApi.changePassword(current, next),
 };
@@ -371,7 +372,8 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     init: initials(apiMe?.name ?? user.name),
   };
 
-  const w = window as unknown as { DATA: Record<string, unknown> };
+  const data = window.DATA;
+  if (!data) throw new Error('window.DATA not initialized — proto data module did not load before live data');
   const byId = (id: string) => patients.find((p) => p.id === id);
 
   /* MUTATE the mock module's object — the proto screens captured
@@ -379,7 +381,7 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
    * would leave them reading stale mock data forever. Live fields win;
    * un-wired narrative fields (transcript / soap / structured) keep the
    * pack's sample until W2. */
-  Object.assign(w.DATA, {
+  Object.assign(data, {
     patients, visits, schedule, activity, icdCodes, team, audit, byId,
     /* Phase 4 live surfaces */
     notifications, notifUnread, forms, billing, profile,
@@ -394,4 +396,9 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     live: true,
     loadedAt: Date.now(),
   });
+
+  /* #80 — lock the window.DATA reference now that live data is in. Keys stay
+   * mutable (fanoniReload re-runs this Object.assign), but a stray
+   * `window.DATA = {…}` can no longer silently revert every screen to mock. */
+  freezeDataReference();
 }
