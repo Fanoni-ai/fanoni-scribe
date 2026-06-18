@@ -277,6 +277,13 @@ jobs:
           E2E_BASE_URL: http://localhost:8088
         run: npm run e2e
 
+      - name: Adversarial probes (Layer A, #77)
+        env:
+          OWNER_EMAIL: admin@fanoni.local
+          OWNER_PASSWORD: ${{ steps.seed.outputs.owner_password }}
+          E2E_BASE_URL: http://localhost:8088
+        run: npm run e2e:adversarial
+
       - name: Capture stack logs on failure
         if: failure()
         run: |
