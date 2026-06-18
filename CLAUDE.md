@@ -141,6 +141,27 @@ Setting `ICD10_AUGMENT_AWS=true` enables a parallel-3-op AWS Comprehend Medical 
 ### 18. ICD-10 source/provenance is stamped in `soap.icd10[].source`
 After the Comprehend augment, every code in `soap.icd10[]` carries `source: 'llm' | 'llm+aws-comprehend-medical' | 'aws-comprehend-medical'`. The UI renders a `✓ VERIFIED` green badge on cross-verified codes and an `AWS` amber badge on Comprehend-only codes. **Don't strip this field when transforming SOAP** — `pipeline.ts` preserves it through to the persisted `visits.soap` JSONB; the AmendModal + ReviewPage should likewise preserve it on edit. If you add a new code-mutation flow, propagate `source` + `rationale` (also persisted, used as the tooltip).
 
+### 19. Hallucination guardrails gate signing — they are DETERMINISTIC by design (#66)
+`services/guardrails.ts` runs four detectors over the SOAP + transcript:
+span-grounding (cited claims must lexically support; catches wrong-but-non-empty
+citation indices the old "unverified" pill missed), dose fidelity (every SOAP
+dose must appear in the transcript — with spoken-number normalization so "one
+thousand milligrams" matches "1000 mg"), red-flag omission recall (red-flags
+SAID but not CHARTED), and PMH-conflict findings (family-hx/negated/hypothetical).
+Findings persist to `soap.guardrails` (pipeline stamps them; the UI surfaces them
+pre-sign). **The sign endpoint RE-RUNS `evaluateGuardrails` deterministically** —
+it does NOT trust persisted findings — so it gates old visits too and never costs
+model tokens. Blocking policy is deliberately NARROW (only hallucinated
+family-hx-as-PMH and unsupported CRITICAL claims block; everything else is a
+review warning) so notes stay signable. The pipeline also DROPS family-hx-as-PMH
+from `extract.pmh` before persisting (was logged-but-kept before). If you change
+the SOAP shape, keep `hpi/hpiSources`, `assessment/assessmentSources`,
+`plan/planSources`, and `citations.medications[].dose` intact — the detectors key
+off those. Regression gate: `npm run eval:gold` (in CI, replay mode); run
+`npm run eval:gold -- --live` BEFORE any `GEMINI_*_MODEL` swap. The
+clinician-dual-rated >=150-case gold set is still a TODO (needs real clinicians);
+the seed corpus is `src/eval/fixtures/gold-redteam.jsonl`.
+
 ---
 
 ## Workflow / commit hygiene

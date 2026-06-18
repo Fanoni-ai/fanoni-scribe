@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "eval:gold": "tsx src/eval/gold-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",

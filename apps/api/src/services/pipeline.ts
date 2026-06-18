@@ -53,6 +53,7 @@ import {
   activeMedsFromComprehend,
   type DrugInteractionAlert,
 } from './drug-interactions.js';
+import { evaluateGuardrails, type PmhConflictLike } from './guardrails.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
 
@@ -196,6 +197,10 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
     // Populated by the Comprehend RxNorm branch below when ICD10_AUGMENT_AWS
     // is on. Empty array (not undefined) keeps the SOAP shape stable.
     let medicationInteractions: DrugInteractionAlert[] = [];
+    // PMH-conflict findings from the Comprehend SNOMED cross-check (#66).
+    // Hoisted so the guardrail layer below can flag them AND drop the
+    // family-history-as-PMH hallucinations from the persisted PMH.
+    let pmhConflicts: PmhConflictLike[] = [];
     // Step 3.5 — evidence suggestions (best-effort, flag-gated). Advisory,
     // guideline-concordant suggestions grounded in the documented A&P + the
     // transcript. It depends only on `extract` (ready now), NOT on the ICD-10
@@ -352,14 +357,14 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         //   or negated, or hypothetical. Critical hallucination guard. —
         const pmh = (extract.pmh ?? []).map((c) => ({ display: c.display }));
         if (snomedRes.status === 'fulfilled' && pmh.length > 0) {
-          const conflicts = detectPmhConflicts(pmh, snomedRes.value);
-          if (conflicts.length > 0) {
+          pmhConflicts = detectPmhConflicts(pmh, snomedRes.value);
+          if (pmhConflicts.length > 0) {
             // #69 — log conflict reasons (categories) + count, not the matched
             // clinical free-text (llmDisplay / comprehendText are PHI).
             log.warn('pipeline: comprehend snomed flagged PMH conflicts (review for hallucination)', {
               visitId: ctx.visitId,
-              conflictCount: conflicts.length,
-              reasons: conflicts.map((c) => c.reason),
+              conflictCount: pmhConflicts.length,
+              reasons: pmhConflicts.map((c) => c.reason),
             });
           }
         }
@@ -391,6 +396,19 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       },
       transcript, extract, icd10,
     );
+
+    // #66 — DROP (not just log) the PMH items the SNOMED cross-check attributed
+    // to FAMILY history. A hallucinated "patient has diabetes" that is actually
+    // "mother has diabetes" must not persist in the chart. Negated/hypothetical
+    // PMH are kept but surfaced as review findings by the guardrail pass below.
+    if (pmhConflicts.length > 0) {
+      const familyHx = new Set(
+        pmhConflicts.filter((c) => c.reason === 'pertains-to-family').map((c) => c.llmDisplay),
+      );
+      if (familyHx.size > 0) {
+        extract.pmh = extract.pmh.filter((c) => !familyHx.has(c.display));
+      }
+    }
 
     // Denormalized SOAP snapshot on the visit row. Now includes transcript-
     // anchored citations: every narrative + structured field carries the
@@ -436,6 +454,19 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
       },
     };
 
+    // #66 — deterministic hallucination guardrails over the assembled SOAP +
+    // transcript. Persisted (soap.guardrails) so the UI can surface findings
+    // before signing; the sign endpoint re-runs the same check as the gate.
+    const guardrails = evaluateGuardrails({ soap: denormSoap, transcript, pmhConflicts });
+    if (guardrails.findings.length > 0) {
+      // #69 — categories + counts only; finding messages can carry claim text (PHI).
+      log.info('pipeline: guardrails findings (review before sign)', {
+        visitId: ctx.visitId,
+        kinds: guardrails.findings.map((f) => f.kind),
+        blocked: guardrails.blocked,
+      });
+    }
+
     await withTenant(ctx.tenantId, async (client) => {
       await client.query(
         `UPDATE visits
@@ -445,7 +476,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
                 chief_complaint = COALESCE(NULLIF(chief_complaint, ''), $3),
                 updated_at = NOW()
           WHERE id = $4`,
-        [JSON.stringify(transcript), JSON.stringify(denormSoap), extract.chiefComplaint || null, ctx.visitId],
+        [JSON.stringify(transcript), JSON.stringify({ ...denormSoap, guardrails }), extract.chiefComplaint || null, ctx.visitId],
       );
     });
 

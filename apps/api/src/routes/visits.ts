@@ -9,6 +9,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { recordConsent, requiredSignersForVisit } from '../services/consent-store.js';
 import { evaluateSafety } from '../services/safety-checks.js';
+import { evaluateGuardrails } from '../services/guardrails.js';
 
 export const visitsRouter = Router();
 visitsRouter.use(requireAuth);
@@ -341,8 +342,8 @@ visitsRouter.patch('/:id', requireRole('Owner', 'Admin', 'Provider'), async (req
 visitsRouter.post('/:id/sign', requireRole('Owner', 'Provider'), async (req, res, next) => {
   try {
     const visit = await withTenant(req.user!.tid, async (client) => {
-      const cur = await client.query<{ status: string; soap: unknown; patient_allergies: string[] | null }>(
-        `SELECT v.status, v.soap, p.allergies AS patient_allergies
+      const cur = await client.query<{ status: string; soap: unknown; transcript: unknown; patient_allergies: string[] | null }>(
+        `SELECT v.status, v.soap, v.transcript, p.allergies AS patient_allergies
            FROM visits v
            JOIN patients p ON p.id = v.patient_id
           WHERE v.id = $1
@@ -353,10 +354,23 @@ visitsRouter.post('/:id/sign', requireRole('Owner', 'Provider'), async (req, res
       if (!v) throw new HttpError(404, 'not-found', 'Visit not found');
       if (v.status === 'signed') throw new HttpError(409, 'conflict', 'Visit already signed');
       if (v.status !== 'draft') throw new HttpError(409, 'conflict', `Cannot sign a visit in status "${v.status}"`);
-      const blocking = evaluateSafety(v.soap, v.patient_allergies ?? [])
+
+      // Sign-time safety gate. Two deterministic layers, both authoritative even
+      // for visits processed before either shipped:
+      //   1. evaluateSafety  — allergy/med conflicts (critical → block)
+      //   2. evaluateGuardrails (#66) — hallucination guardrails: unsupported
+      //      CRITICAL claims + family-history-as-PMH block; re-run here against
+      //      the persisted transcript so the gate doesn't depend on pipeline
+      //      having stamped findings. Zero model tokens.
+      const allergyBlocks = evaluateSafety(v.soap, v.patient_allergies ?? [])
         .filter((a) => a.kind === 'allergy-conflict' && a.severity === 'critical');
-      if (blocking.length > 0) {
-        throw new HttpError(409, 'safety-blocked', 'Resolve medication/allergy conflicts before signing', { alerts: blocking });
+      const guardrailBlocks = evaluateGuardrails({ soap: v.soap, transcript: v.transcript })
+        .findings.filter((f) => f.blocking);
+      if (allergyBlocks.length > 0 || guardrailBlocks.length > 0) {
+        throw new HttpError(409, 'safety-blocked', 'Resolve safety/guardrail issues before signing', {
+          alerts: allergyBlocks,
+          guardrails: guardrailBlocks,
+        });
       }
 
       await client.query(

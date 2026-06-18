@@ -145,6 +145,9 @@ jobs:
       - name: Unit tests (Vitest)
         run: npm test
 
+      - name: Clinical guardrails eval (eval:gold, replay)
+        run: npm run eval:gold
+
       - name: Build
         run: npm run build
 
