@@ -1,25 +1,29 @@
 /* ============================================================
-   Fanoni — Orange theme (V2 design pack `theme.css`, scoped)
-   Verbatim from the design handoff bundle, with every selector
-   scoped under `.fanoni-v2` so the prototype UI and the existing
-   app styles (.btn/.card/.badge/.field…) can coexist in one
-   document. Values are unchanged.
+   Fanoni — Blue/Slate theme (V2 design pack `theme.css`, scoped)
+   Re-themed to match the Figma "Fanoni — Scribe" file: slate
+   neutrals + a blue brand scale (primary #1f6db2). Every selector
+   is scoped under `.fanoni-v2` so the prototype UI and the existing
+   app styles (.btn/.card/.badge/.field…) coexist in one document.
+   The `--o-*` variable names are retained (≈173 refs depend on them);
+   only their values changed from terracotta to blue.
    ============================================================ */
 
 .fanoni-v2 {
-  /* --- Brand orange scale (terracotta family) --- */
-  --o-50:  #fdf4ec;
-  --o-100: #f9e6d4;
-  --o-150: #f4d6ba;
-  --o-200: #edbf95;
-  --o-300: #e2a06a;
-  --o-400: #d57f3f;
-  --o-500: #c2641c;  /* primary */
-  --o-600: #a85316;
-  --o-700: #8a4214;
-  --o-800: #6b3413;
-  --o-900: #4a2511;
-  --o-950: #311807;
+  /* --- Brand blue scale (Figma "Fanoni — Scribe": primary #1f6db2,
+         verified via canvas audit — 698 uses, zero stray. Logo keeps its
+         own multi-colour gradient.) --- */
+  --o-50:  #eef5fb;
+  --o-100: #d8e8f5;
+  --o-150: #c0daf0;
+  --o-200: #9cc5e6;
+  --o-300: #6ea9d8;
+  --o-400: #4288c5;
+  --o-500: #1f6db2;  /* primary */
+  --o-600: #185a96;
+  --o-700: #14497a;
+  --o-800: #11395e;
+  --o-900: #0c2740;
+  --o-950: #071a2c;
 
   /* convenience aliases */
   --brand:        var(--o-500);
@@ -28,59 +32,64 @@
   --brand-tint:   var(--o-50);
   --brand-tint-2: var(--o-100);
 
-  /* --- White neutrals (terracotta brand kept) --- */
-  --bg:        #ffffff;
-  --bg-2:      #f6f7f9;
+  /* --- Slate neutrals (Figma page bg #F4F7FB, slate text/borders) --- */
+  --bg:        #f4f7fb;
+  --bg-2:      #eef2f7;
   --surface:   #ffffff;
-  --surface-2: #f9fafb;
-  --line:      #e8eaed;
-  --line-2:    #d6d9de;
+  --surface-2: #f8fafc;
+  --line:      #e6eaf0;
+  --line-2:    #d4dae3;
 
-  --ink:       #1a1d23;   /* primary text, neutral near-black */
-  --ink-2:     #4a4f57;   /* secondary */
-  --muted:     #7a808a;   /* tertiary / labels */
-  --faint:     #aab0ba;
+  --ink:       #0f172a;   /* primary text, slate-900 */
+  --ink-2:     #475569;   /* secondary, slate-600 */
+  --muted:     #64748b;   /* tertiary / labels, slate-500 */
+  --faint:     #94a3b8;   /* slate-400 */
 
-  /* status (kept minimal, orange-leaning) */
-  --ok:        var(--o-600);
-  --warn:      #c2641c;
-  --warn-bg:   #fbeede;
-  --danger:    #b4451f;
-  --danger-bg: #fbe8e0;
+  /* status (Figma-audited muted set): green / amber / terracotta-red.
+     "Signed" badge uses the brand blue (--brand on --o-50), set in ui.js. */
+  --ok:        #09800f;
+  --ok-bg:     #eef9f1;
+  --ok-line:   #cfe9d4;
+  --warn:      #b45309;
+  --warn-bg:   #fff7ed;
+  --warn-line: #fcd9a8;
+  --danger:    #b23b27;
+  --danger-bg: #fbe9e4;
+  --danger-line: #f1c9bd;
 
-  /* shape */
+  /* shape (Figma: 10px inputs/buttons, 18px cards/modals) */
   --r-sm: 8px;
-  --r:    12px;
-  --r-lg: 16px;
+  --r:    10px;
+  --r-lg: 18px;
   --r-xl: 22px;
   --r-pill: 999px;
 
-  /* shadow (warm-tinted) */
-  --sh-sm: 0 1px 2px rgba(74,37,17,.06), 0 1px 1px rgba(74,37,17,.04);
-  --sh:    0 4px 16px rgba(74,37,17,.07), 0 1px 3px rgba(74,37,17,.05);
-  --sh-lg: 0 18px 48px rgba(74,37,17,.13), 0 4px 12px rgba(74,37,17,.07);
+  /* shadow (cool slate-tinted) */
+  --sh-sm: 0 1px 2px rgba(15,23,42,.06), 0 1px 1px rgba(15,23,42,.04);
+  --sh:    0 4px 16px rgba(15,23,42,.08), 0 1px 3px rgba(15,23,42,.06);
+  --sh-lg: 0 18px 48px rgba(15,23,42,.14), 0 4px 12px rgba(15,23,42,.08);
 
   /* type */
   --serif: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; /* Figma file is Inter-only */
   --sans:  "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono:  "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  --hero-grad: linear-gradient(135deg, var(--o-600) 0%, var(--o-700) 48%, var(--o-800) 100%);
+  --hero-grad: linear-gradient(140.76deg, #2a7fc4 0%, #11457a 71.4%);
 }
 
 [data-theme="dark"] .fanoni-v2 {
-  --bg:        #181310;
-  --bg-2:      #221b15;
-  --surface:   #221a14;
-  --surface-2: #2b211a;
-  --line:      #352a21;
-  --line-2:    #43352a;
-  --ink:       #f4ece3;
-  --ink-2:     #c8bbac;
-  --muted:     #9a8b7a;
-  --faint:     #6e6254;
-  --warn-bg:   #2e2113;
-  --danger-bg: #2e1712;
+  --bg:        #0b1220;
+  --bg-2:      #0f172a;
+  --surface:   #111a2e;
+  --surface-2: #16213a;
+  --line:      #1f2b44;
+  --line-2:    #2b3a57;
+  --ink:       #e8edf5;
+  --ink-2:     #b2bdcf;
+  --muted:     #8a97ac;
+  --faint:     #5e6b82;
+  --warn-bg:   #2a1f06;
+  --danger-bg: #2a1414;
   --sh-sm: 0 1px 2px rgba(0,0,0,.4);
   --sh:    0 4px 16px rgba(0,0,0,.45);
   --sh-lg: 0 18px 48px rgba(0,0,0,.55);
@@ -200,6 +209,11 @@
 
 .fanoni-v2 .v2-mobile-top { display: none; }
 .fanoni-v2 .v2-nav-backdrop { display: none; }
+/* Desktop global top bar (search + New visit + bell) — Figma shows it on
+ * every authed screen; the mobile top bar replaces it below 820px. */
+.fanoni-v2 .v2-desktop-top { display: flex; }
+/* Mobile bottom tab bar — shown only below 820px (see media query). */
+.fanoni-v2 .v2-tabbar { display: none; }
 
 @media (max-width: 600px) {
   .fanoni-v2 .forms-grid { gap: 14px; }
@@ -234,7 +248,21 @@
     background: rgba(15,23,42,.5);
   }
 
-  /* Mobile top bar with the hamburger + logo. */
+  /* Desktop top bar hides; the mobile bar below takes over. */
+  .fanoni-v2 .v2-desktop-top { display: none; }
+
+  /* Mobile bottom tab bar: fixed, full-width, above content. */
+  .fanoni-v2 .v2-tabbar {
+    display: flex; align-items: stretch;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    height: 62px; background: var(--surface);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* Leave room so the fixed bar never covers page content. */
+  .fanoni-v2 main > .fade-in { padding-bottom: 86px !important; }
+
+  /* Mobile top bar with the hamburger + logo + bell. */
   .fanoni-v2 .v2-mobile-top {
     display: flex; align-items: center; gap: 12px;
     position: sticky; top: 0; z-index: 30;

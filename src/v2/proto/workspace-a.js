@@ -3,6 +3,24 @@
   const Icon = window.Icon, Avatar = window.Avatar, StatusBadge = window.StatusBadge, Pill = window.Pill;
   const D = window.DATA;
 
+  /* Match the CSS 820px breakpoint in JS so Patients can render a real mobile
+   * card layout instead of a squashed table (the global rule collapses every
+   * inline grid to one column below 820px, which makes table rows unreadable). */
+  function useIsMobile() {
+    const query = '(max-width: 820px)';
+    const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false);
+    const [mobile, setMobile] = React.useState(get);
+    React.useEffect(() => {
+      if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+      const mq = window.matchMedia(query);
+      const onChange = () => setMobile(mq.matches);
+      onChange();
+      if (mq.addEventListener) { mq.addEventListener('change', onChange); return () => mq.removeEventListener('change', onChange); }
+      mq.addListener(onChange); return () => mq.removeListener(onChange);
+    }, []);
+    return mobile;
+  }
+
   function PageHead({ title, sub, actions }) {
     return React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 26 } },
       React.createElement('div', null,
@@ -15,16 +33,16 @@
 
   /* ---------- DASHBOARD ---------- */
   function StatCard({ icon, eyebrow, value, sub, trend, pct }) {
-    return React.createElement('div', { className: 'card', style: { padding: 22, display: 'flex', flexDirection: 'column', gap: 12 } },
+    return React.createElement('div', { className: 'card', style: { padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 12 } },
       React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' } },
-        React.createElement('div', { style: { width: 40, height: 40, borderRadius: 11, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center' } },
+        React.createElement('div', { style: { width: 40, height: 40, borderRadius: 11, background: '#ebf3fc', display: 'grid', placeItems: 'center' } },
           React.createElement(Icon, { name: icon, size: 20, color: 'var(--o-600)' })),
-        trend && React.createElement('span', { className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)' } },
+        trend && React.createElement('span', { className: 'badge', style: { background: 'var(--ok-bg)', color: 'var(--ok)', border: '1px solid var(--ok-line)' } },
           React.createElement(Icon, { name: 'trending', size: 13 }), trend),
       ),
       React.createElement('div', null,
         React.createElement('div', { className: 'label-eyebrow' }, eyebrow),
-        React.createElement('div', { style: { fontSize: 32, fontWeight: 700, letterSpacing: '-0.02em', marginTop: 4 } }, value),
+        React.createElement('div', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em', marginTop: 4 } }, value),
         React.createElement('div', { style: { fontSize: 13.5, color: 'var(--muted)', marginTop: 2 } }, sub),
       ),
       pct != null && React.createElement('div', { style: { height: 6, borderRadius: 99, background: 'var(--bg-2)', overflow: 'hidden' } },
@@ -36,9 +54,9 @@
     const role = window.useRole();
     const isReadOnly = window.isReadOnly(role);
     const fx = window.useFx();
-    const miniStat = (n, l) => React.createElement('div', { style: { background: 'rgba(255,255,255,.14)', border: '1px solid rgba(255,255,255,.18)', borderRadius: 14, padding: '14px 18px', flex: 1 } },
-      React.createElement('div', { style: { fontSize: 28, fontWeight: 700 } }, n),
-      React.createElement('div', { style: { fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: 'rgba(255,255,255,.8)', marginTop: 2 } }, l));
+    const miniStat = (n, l) => React.createElement('div', { style: { background: '#2c72ad', borderRadius: 12, padding: '12px 16px', flex: 1 } },
+      React.createElement('div', { style: { fontSize: 26, fontWeight: 700 } }, n),
+      React.createElement('div', { style: { fontSize: 10.5, fontWeight: 700, letterSpacing: '.06em', color: '#bbd7f0', marginTop: 2 } }, l));
 
     /* live wiring (W1): the design's hardcoded demo numbers become computed
      * values when the live adapter has populated DATA. Markup unchanged. */
@@ -84,11 +102,11 @@
 
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: 20, alignItems: 'stretch' } },
         // hero
-        React.createElement('div', { className: 'fade-up', style: { background: 'var(--hero-grad)', color: '#fff', borderRadius: 'var(--r-xl)', padding: 32, position: 'relative', overflow: 'hidden', boxShadow: 'var(--sh)', animationDelay: '.04s' } },
+        React.createElement('div', { className: 'fade-up', style: { background: 'var(--hero-grad)', color: '#fff', borderRadius: 'var(--r-lg)', padding: 32, position: 'relative', overflow: 'hidden', boxShadow: 'var(--sh)', animationDelay: '.04s' } },
           React.createElement('div', { style: { position: 'absolute', inset: 0, background: 'radial-gradient(600px 300px at 90% -10%, rgba(255,255,255,.14), transparent 60%)' } }),
           React.createElement('div', { style: { position: 'relative' } },
             React.createElement('div', { style: { fontSize: 12, fontWeight: 700, letterSpacing: '.1em', color: 'rgba(255,255,255,.78)' } }, N.dateLabel),
-            React.createElement('h1', { className: 'serif', style: { fontSize: 46, fontWeight: 600, lineHeight: 1.05, marginTop: 12, letterSpacing: '-0.02em' } }, `${greet},`, React.createElement('br'), meName),
+            React.createElement('h1', { className: 'serif', style: { fontSize: 38, fontWeight: 700, lineHeight: 1.05, marginTop: 12, letterSpacing: '-0.02em' } }, `${greet},`, React.createElement('br'), meName),
             React.createElement('p', { style: { fontSize: 16, color: 'rgba(255,255,255,.88)', marginTop: 16, maxWidth: 420, lineHeight: 1.55 } },
               N.today === 0
                 ? 'No visits on today’s schedule yet — start one from a patient chart.'
@@ -149,8 +167,7 @@
             const p = D.byId(a.patient);
             if (!p) return null;
             return React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 13, padding: '13px 0', borderTop: i ? '1px solid var(--line)' : 'none' } },
-              React.createElement('div', { style: { width: 36, height: 36, borderRadius: 10, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', flex: 'none' } },
-                React.createElement(Icon, { name: a.icon, size: 17, color: 'var(--o-600)' })),
+              React.createElement(Avatar, { init: p.init, size: 34 }),
               React.createElement('div', { style: { flex: 1, minWidth: 0 } },
                 React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, p.name),
                 React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, a.text)),
@@ -174,7 +191,7 @@
       { id: 'error', label: 'Errors', n: D.visits.filter(v => v.status === 'error').length },
     ];
     const rows = D.visits.filter(v => tab === 'all' ? true : v.status === tab);
-    const cols = '150px 1.1fr 1.6fr 1fr 90px 130px 28px';
+    const cols = '150px 240px 300px 160px 110px 120px 28px';
 
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Visits', sub: `${D.visits.length} visits \u00b7 ${D.visits.filter(v => v.status === 'draft').length} awaiting signature`,
@@ -183,7 +200,7 @@
           React.createElement('button', { key: 'e', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Export'),
           window.can(role, 'create') && React.createElement('button', { key: 'n', onClick: () => fx.startRecording(), className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), 'New visit'),
         ] }),
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 } },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, flexWrap: 'wrap', gap: 12 } },
         React.createElement('div', { style: { display: 'flex', gap: 6, background: 'var(--bg-2)', padding: 5, borderRadius: 12 } },
           tabs.map(t => React.createElement('button', { key: t.id, onClick: () => setTab(t.id), style: {
             display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 8, border: 'none', cursor: 'pointer',
@@ -197,14 +214,14 @@
         ),
       ),
       React.createElement('div', { className: 'card', style: { overflow: 'hidden' } },
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: cols, gap: 16, padding: '14px 22px', borderBottom: '1px solid var(--line)' } },
+        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: cols, gap: 16, padding: '13px 22px', borderBottom: '1px solid var(--line)' } },
           ['DATE & TIME', 'PATIENT', 'REASON', 'PROVIDER', 'DURATION', 'STATUS', ''].map((h, i) =>
             React.createElement('div', { key: i, className: 'label-eyebrow' }, h))),
         rows.map((v, i) => {
           const p = D.byId(v.patient);
           if (!p) return null;
           return React.createElement('button', { key: v.id, onClick: () => v.status === 'error' ? fx.toast('Retrying transcription', { body: `${p.name}'s recording is being re-processed.`, tone: 'warn' }) : openVisit(v.id), style: {
-            display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '16px 22px', width: '100%', textAlign: 'left',
+            display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '19px 22px', width: '100%', textAlign: 'left',
             border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', background: 'transparent', cursor: 'pointer' },
             onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
             onMouseLeave: e => e.currentTarget.style.background = 'transparent' },
@@ -229,6 +246,7 @@
   function Patients({ go }) {
     const role = window.useRole();
     const fx = window.useFx();
+    const mobile = useIsMobile();
     const [q, setQ] = React.useState('');
     const [adding, setAdding] = React.useState(false);
     const cols = '1.3fr 1.6fr 1.1fr 150px 28px';
@@ -255,20 +273,42 @@
           window.isReadOnly(role) && React.createElement('span', { key: 'r', style: { alignSelf: 'center' } }, React.createElement(window.ReadOnlyPill)),
           window.can(role, 'editPatients') && React.createElement('button', { key: 'a', onClick: addPatient, disabled: adding, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), adding ? 'Adding…' : 'Add patient'),
         ] }),
-      React.createElement('div', { style: { display: 'flex', gap: 12, marginBottom: 16 } },
+      React.createElement('div', { style: { display: 'flex', gap: 12, marginBottom: 20 } },
         React.createElement('div', { style: { flex: 1, position: 'relative' } },
           React.createElement(Icon, { name: 'search', size: 17, color: 'var(--faint)', style: { position: 'absolute', left: 15, top: '50%', transform: 'translateY(-50%)' } }),
           React.createElement('input', { className: 'field', value: q, onChange: e => setQ(e.target.value), placeholder: 'Search by name, date of birth, or MRN\u2026', style: { paddingLeft: 44 } })),
         React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'All providers', React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
         React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'Recent first', React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
       ),
-      React.createElement('div', { className: 'card', style: { overflow: 'hidden' } },
+      // Mobile (<=820px): real card layout \u2014 avatar + name + "sex \u00b7 age \u00b7 MRN" +
+      // chevron, then a wrapped pill row of conditions + allergies. The desktop
+      // table collapses to one unreadable column below 820px, so we branch here.
+      mobile
+        ? (list.length === 0
+            ? React.createElement('div', { className: 'card', style: { padding: 40, textAlign: 'center', color: 'var(--muted)' } }, 'No patients match your search.')
+            : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
+                list.map((p) => React.createElement('button', { key: p.id, onClick: () => fx.openPatient(p.id), className: 'card', style: {
+                  display: 'flex', flexDirection: 'column', gap: 9, alignItems: 'stretch', padding: 14, width: '100%', textAlign: 'left', cursor: 'pointer' },
+                  onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
+                  onMouseLeave: e => e.currentTarget.style.background = 'var(--surface)' },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 11 } },
+                    React.createElement(Avatar, { init: p.init, size: 40 }),
+                    React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+                      React.createElement('div', { style: { fontWeight: 600, fontSize: 15 } }, p.name),
+                      React.createElement('div', { className: 'mono', style: { fontSize: 12, color: 'var(--faint)', marginTop: 2 } }, `${p.sex} \u00b7 ${p.age}y \u00b7 MRN ${p.mrn}`)),
+                    React.createElement(Icon, { name: 'chevR', size: 16, color: 'var(--faint)' })),
+                  React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                    [...p.conditions.map((c, j) => React.createElement(Pill, { key: `c${j}` }, c)),
+                     ...(p.allergies.length === 0 ? [React.createElement(Pill, { key: 'nkda' }, 'NKDA')]
+                       : p.allergies.map((a, j) => React.createElement(Pill, { key: `a${j}`, tone: 'warnDot' }, a)))]))))
+          )
+        : React.createElement('div', { className: 'card', style: { overflow: 'hidden' } },
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: cols, gap: 16, padding: '14px 22px', borderBottom: '1px solid var(--line)' } },
           ['PATIENT', 'ACTIVE CONDITIONS', 'ALLERGIES', 'LAST VISIT', ''].map((h, i) => React.createElement('div', { key: i, className: 'label-eyebrow' }, h))),
         list.length === 0
           ? React.createElement('div', { style: { padding: 40, textAlign: 'center', color: 'var(--muted)' } }, 'No patients match your search.')
           : list.map((p, i) => React.createElement('button', { key: p.id, onClick: () => fx.openPatient(p.id), style: {
-          display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '16px 22px', width: '100%', textAlign: 'left',
+          display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '15px 22px', width: '100%', textAlign: 'left',
           border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', background: 'transparent', cursor: 'pointer' },
           onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
           onMouseLeave: e => e.currentTarget.style.background = 'transparent' },

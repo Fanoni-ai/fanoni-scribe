@@ -4,7 +4,7 @@
 
   const ROLES = {
     owner:    { label: 'Owner',    tone: 'brand',   desc: 'Full access, including billing.' },
-    admin:    { label: 'Admin',    tone: 'blue',    desc: 'Manages clinic, team & settings.' },
+    admin:    { label: 'Admin',    tone: 'indigo',  desc: 'Manages clinic, team & settings.' },
     provider: { label: 'Provider', tone: 'neutral', desc: 'Records visits & signs notes.' },
     reviewer: { label: 'Reviewer', tone: 'warn',    desc: 'Read-only access to records.' },
   };
@@ -34,7 +34,7 @@
   const useRole = () => React.useContext(RoleCtx).role;
 
   function ReadOnlyPill() {
-    return React.createElement('span', { className: 'badge', style: { color: '#9a6a12', background: '#fbf2dd', border: '1px solid #eed9a8', padding: '8px 14px', fontSize: 13 } },
+    return React.createElement('span', { className: 'badge', style: { color: 'var(--warn)', background: 'var(--warn-bg)', border: '1px solid var(--warn-line)', padding: '8px 14px', fontSize: 13 } },
       React.createElement(Icon, { name: 'eye', size: 15 }), 'Read-only access');
   }
 
@@ -42,9 +42,9 @@
     const r = ROLES[role] || ROLES.provider;
     const tones = {
       brand:   { fg: 'var(--o-700)', bg: 'var(--o-50)', bd: 'var(--o-150)', dot: 'var(--o-500)' },
-      blue:    { fg: '#3a5a8c', bg: '#eef3fb', bd: '#d6e2f3', dot: '#3a5a8c' },
+      indigo:  { fg: '#4338ca', bg: '#eef2ff', bd: '#c7d2fe', dot: '#6366f1' },
       neutral: { fg: 'var(--ink-2)', bg: 'var(--bg-2)', bd: 'var(--line-2)' },
-      warn:    { fg: '#9a6a12', bg: '#fbf2dd', bd: '#eed9a8', dot: '#c2641c' },
+      warn:    { fg: 'var(--warn)', bg: 'var(--warn-bg)', bd: 'var(--warn-line)', dot: 'var(--warn)' },
     };
     const t = tones[r.tone];
     return React.createElement('span', { className: 'badge', style: { color: t.fg, background: t.bg, border: `1px solid ${t.bd}`, fontSize: size === 'lg' ? 13 : 12, padding: size === 'lg' ? '6px 12px' : '4px 10px' } },
@@ -54,11 +54,13 @@
   function NoAccess({ route, go }) {
     return React.createElement('div', { style: { display: 'grid', placeItems: 'center', minHeight: '70vh' } },
       React.createElement('div', { className: 'card', style: { padding: '52px 56px', textAlign: 'center', maxWidth: 460 } },
-        React.createElement('div', { style: { width: 64, height: 64, borderRadius: 18, background: 'var(--warn-bg)', border: '1px solid #f0d9b6', display: 'grid', placeItems: 'center', margin: '0 auto 20px' } },
-          React.createElement(Icon, { name: 'ban', size: 30, color: 'var(--o-600)' })),
-        React.createElement('h2', { style: { fontSize: 22, fontWeight: 700 } }, "You don't have access to this"),
+        React.createElement('div', { style: { width: 56, height: 56, borderRadius: 'var(--r-pill)', background: 'var(--o-50)', display: 'grid', placeItems: 'center', margin: '0 auto 20px' } },
+          React.createElement('span', { style: { fontSize: 24, fontWeight: 700, color: 'var(--brand)', lineHeight: 1 } }, '!')),
+        React.createElement('h2', { style: { fontSize: 18, fontWeight: 600, color: 'var(--ink)' } }, "You don't have access to this"),
         React.createElement('p', { style: { color: 'var(--muted)', marginTop: 10, lineHeight: 1.55 } }, 'This area is limited to certain roles in your clinic. Ask your clinic owner if you need access.'),
-        React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-primary', style: { marginTop: 24 } }, 'Back to dashboard')),
+        React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center', marginTop: 24 } },
+          React.createElement('button', { onClick: () => go('dashboard'), className: 'btn', style: { background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink-2)' } }, 'Back to dashboard'),
+          React.createElement('button', { onClick: () => go('dashboard'), className: 'btn btn-primary' }, 'Request access'))),
     );
   }
 

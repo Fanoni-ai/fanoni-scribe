@@ -27,6 +27,13 @@ export default async function globalSetup(): Promise<void> {
   // Ensure the auth directory exists.
   fs.mkdirSync(path.dirname(AUTH_FILE), { recursive: true });
 
+  // EHR browser tests are opt-in (they need a matched EHR+scribe env). When not
+  // opted in, write an empty session and skip the sign-in entirely.
+  if (!process.env.RUN_EHR_E2E) {
+    fs.writeFileSync(AUTH_FILE, JSON.stringify({ cookies: [], origins: [] }));
+    return;
+  }
+
   // Quick connectivity check — skip EHR sign-in if the server isn't running.
   let ehrReachable = false;
   try {
@@ -55,17 +62,15 @@ export default async function globalSetup(): Promise<void> {
 
     await page.goto(`${EHR_URL}/signin`, { waitUntil: 'domcontentloaded' });
 
-    const emailInput = page.locator('input[placeholder="name@domain.com"]');
+    // Fanoni EHR sign-in is a single-step form: email + password + "Sign in".
+    const emailInput = page.locator('input[type="email"]');
     await emailInput.waitFor({ state: 'visible', timeout: 15_000 });
     await emailInput.fill(EHR_EMAIL);
-    await emailInput.press('Enter');
+    await page.locator('input[type="password"]').fill(EHR_PASSWORD);
+    await page.getByRole('button', { name: /^sign in$/i }).click();
 
-    const pwInput = page.locator('input[type="password"]');
-    await pwInput.waitFor({ state: 'visible', timeout: 15_000 });
-    await pwInput.fill(EHR_PASSWORD);
-    await pwInput.press('Enter');
-
-    await page.waitForURL(/dashboard/, { timeout: 30_000 });
+    // Authenticated when we leave the sign-in page.
+    await page.waitForURL((u) => !u.pathname.includes('/signin'), { timeout: 30_000 });
 
     await context.storageState({ path: AUTH_FILE });
     console.log(`[global-setup] EHR session saved to ${AUTH_FILE}`);

@@ -99,21 +99,24 @@
     if (q.trim()) cards = cards.filter(c => (c.title + ' ' + c.tag + ' ' + c.author).toLowerCase().includes(q.toLowerCase()));
     const use = (id) => live ? dupTemplate(id, () => go('templates')) : window.fanoniToast('Added to your library');
     return e('div', null,
-      e('h1', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Community Templates'),
+      e('h1', { style: { fontSize: 30, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Community Templates'),
       e('p', { style: { color: 'var(--muted)', marginTop: 4, marginBottom: 20 } }, 'Templates shared by clinicians on Fanoni'),
-      e('input', { className: 'field', placeholder: 'Search by specialty, condition, or author\u2026', value: q, onChange: ev => setQ(ev.target.value), style: { marginBottom: 22, maxWidth: 880 } }),
+      e('div', { style: { position: 'relative', maxWidth: 1100, marginBottom: 20 } },
+        e('span', { style: { position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', display: 'inline-flex', pointerEvents: 'none' } },
+          e(Icon, { name: 'search', size: 17, color: 'var(--muted)' })),
+        e('input', { className: 'field', placeholder: 'Search by specialty, condition, or author\u2026', value: q, onChange: ev => setQ(ev.target.value), style: { paddingLeft: 40, width: '100%' } })),
       live && list === null && e('p', { style: { color: 'var(--muted)' } }, 'Loading templates\u2026'),
       e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, maxWidth: 1100 } },
-        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 12 } },
+        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 20, display: 'flex', flexDirection: 'column', gap: 12 } },
           e('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-            e('span', { className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)', padding: '3px 9px', fontSize: 11.5 } }, c.tag),
-            e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 } },
-              e(Icon, { name: 'star', size: 13, color: 'var(--o-500)' }), c.stars)),
-          e('h3', { style: { fontSize: 15.5, lineHeight: 1.3 } }, c.title),
-          e('div', { style: { display: 'flex', alignItems: 'center', gap: 9, marginTop: 'auto' } },
-            e(Avatar, { init: initials(c.author), size: 26 }),
-            e('span', { style: { flex: 1, fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, c.author),
-            e('button', { onClick: () => (live && open) ? open(c.id) : use(c.id), className: 'btn btn-ghost', style: { padding: '6px 16px', fontSize: 13, fontWeight: 700, color: 'var(--o-700)' } }, 'Use')))),
+            e('span', { className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: 'none', padding: '3px 9px', fontSize: 11 } }, c.tag),
+            e('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 } },
+              e(Icon, { name: 'star', size: 14, color: '#f59e0b' }), c.stars)),
+          e('h3', { style: { fontSize: 16, lineHeight: 1.3 } }, c.title),
+          e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' } },
+            e(Avatar, { init: initials(c.author), size: 28 }),
+            e('span', { style: { flex: 1, fontSize: 12.5, color: 'var(--muted)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, c.author),
+            e('button', { onClick: () => (live && open) ? open(c.id) : use(c.id), className: 'btn btn-ghost', style: { padding: '7px 14px', fontSize: 12.5, fontWeight: 600, color: 'var(--o-700)', background: 'var(--surface)', border: '1px solid var(--line-2)', borderRadius: 'var(--r-sm)' } }, 'Use')))),
       ),
       live && list && cards.length === 0 && e('p', { style: { color: 'var(--muted)', marginTop: 14 } }, 'No community templates match.'),
     );
@@ -147,6 +150,10 @@
       : (TEMPLATES.find(t => t.id === templateId) || TEMPLATES[0]);
     const about = live ? ((lt && lt.description) || 'A structured note template. The pipeline follows each section\u2019s instructions when drafting the note.') : ABOUT;
     const structure = live ? ((lt && lt.sections) || []).map(sec => sec.label) : STRUCTURE;
+    /* section rows carry the real prompt hint when present (Figma sub line). */
+    const structureRows = live
+      ? ((lt && lt.sections) || []).map(sec => ({ label: sec.label, hint: sec.prompt_hint || '' }))
+      : STRUCTURE.map(label => ({ label, hint: '' }));
     const example = live ? ((lt && lt.sections) || []).map(sec => `${sec.label}: ${sec.prompt_hint || ''}`) : EXAMPLE;
     const [tab, setTab] = React.useState(live ? 'structure' : 'example');
     if (live && lerr) return React.createElement('div', { className: 'card', style: { padding: 56, textAlign: 'center' } },
@@ -160,43 +167,89 @@
     const shareBtn = (icon) => React.createElement('button', { className: 'btn-quiet', style: { border: '1px solid var(--line-2)', width: 38, height: 38, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--surface)' } },
       React.createElement(Icon, { name: icon, size: 17, color: 'var(--ink-2)' }));
 
-    return React.createElement('div', null,
-      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: 'var(--muted)', marginBottom: 22 } },
-        React.createElement('a', { onClick: () => go('community'), style: { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 } }, React.createElement(Icon, { name: 'chevL', size: 15 }), 'Template Community')),
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 260px', gap: 36, alignItems: 'start' } },
-        React.createElement('div', null,
-          React.createElement('h1', { className: 'serif', style: { fontSize: 42, fontWeight: 600, letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 14 } }, tpl.flag && React.createElement('span', null, tpl.flag), tpl.title),
-          React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '18px 44px', marginTop: 24, paddingBottom: 28, borderBottom: '1px solid var(--line)' } },
-            meta('Created by', tpl.author), meta('Specialty', tpl.specialty), meta('Last edited', live ? fmtDay(lt && lt.updatedAt) : '02/06/2026'), meta('Uses', tpl.uses == null ? '\u2014' : `${tpl.uses.toLocaleString()} times`)),
-          React.createElement('h3', { style: { fontSize: 19, margin: '28px 0 12px' } }, 'About this template'),
-          React.createElement('p', { style: { fontSize: 15, color: 'var(--ink-2)', lineHeight: 1.7 } }, about),
-          React.createElement('h3', { style: { fontSize: 19, margin: '32px 0 14px' } }, 'Preview template'),
-          React.createElement('div', { className: 'card', style: { padding: 8 } },
-            React.createElement('div', { style: { display: 'flex', gap: 6, background: 'var(--bg-2)', padding: 5, borderRadius: 12, marginBottom: 4 } },
-              [['example', 'Example note', 'fileText'], ['structure', 'Template structure', 'template']].map(([id, label, icon]) =>
-                React.createElement('button', { key: id, onClick: () => setTab(id), style: {
-                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '11px', borderRadius: 8, border: 'none', cursor: 'pointer',
-                  background: tab === id ? 'var(--surface)' : 'transparent', color: tab === id ? 'var(--o-700)' : 'var(--ink-2)', fontWeight: 600, fontSize: 14, boxShadow: tab === id ? 'var(--sh-sm)' : 'none' } },
-                  React.createElement(Icon, { name: icon, size: 16 }), label))),
-            React.createElement('div', { style: { padding: '22px 24px' } },
-              tab === 'example'
-                ? example.map((line, i) => React.createElement('p', { key: i, style: { fontSize: 14.5, color: line.endsWith(':') || !line.startsWith('-') && line.length < 40 ? 'var(--ink)' : 'var(--ink-2)', fontWeight: line.endsWith(':') ? 600 : 400, lineHeight: 1.6, marginBottom: 10 } }, line))
-                : structure.map((s, i) => React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: i ? '1px solid var(--line)' : 'none' } },
-                    React.createElement('span', { className: 'mono', style: { fontSize: 12, fontWeight: 700, color: 'var(--o-700)', background: 'var(--o-50)', border: '1px solid var(--o-100)', borderRadius: 7, width: 26, height: 26, display: 'grid', placeItems: 'center' } }, i + 1),
-                    React.createElement('span', { style: { fontSize: 15, fontWeight: 500 } }, s))),
-            )),
-        ),
-        React.createElement('div', { style: { position: 'sticky', top: 24, display: 'flex', flexDirection: 'column', gap: 26 } },
-          React.createElement('button', { onClick: live ? () => dupTemplate(templateId, () => go('templates')) : undefined, className: 'btn btn-primary', style: { justifyContent: 'center', padding: '14px', fontSize: 15 } }, React.createElement(Icon, { name: 'plus', size: 17 }), 'Add to my library'),
-          React.createElement('div', null,
-            React.createElement('h4', { style: { fontSize: 16, marginBottom: 12 } }, 'Tags'),
-            React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-              [tpl.specialty, tpl.type].map((t, i) => React.createElement('span', { key: i, className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)', padding: '6px 12px', fontSize: 13 } }, t)))),
-          React.createElement('div', null,
-            React.createElement('h4', { style: { fontSize: 16, marginBottom: 12 } }, 'Share'),
-            React.createElement('div', { style: { display: 'flex', gap: 10 } }, shareBtn('link'), shareBtn('linkedin'), shareBtn('mail'))),
-        ),
-      ),
+    const e = React.createElement;
+    /* status pills \u2014 rendered only from real flags (never fabricated). */
+    const pill = (text, on) => e('span', { className: 'badge', style: {
+      background: on ? 'var(--o-50)' : 'var(--bg-2)', color: on ? 'var(--brand)' : 'var(--ink-2)',
+      border: 'none', borderRadius: 'var(--r-pill)', padding: '4px 9px', fontSize: 11.5, fontWeight: 600 } }, text);
+    /* a labeled settings row styled as a select chip (display of real values). */
+    const settingRow = (label, value) => e('div', { style: { display: 'flex', flexDirection: 'column', gap: 7 } },
+      e('span', { style: { fontSize: 12.5, fontWeight: 600, color: 'var(--ink-2)' } }, label),
+      e('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+        background: 'var(--surface)', border: '1px solid var(--line-2)', borderRadius: 'var(--r)', padding: '12px 14px' } },
+        e('span', { style: { fontSize: 14, color: value === '\u2014' ? 'var(--muted)' : 'var(--ink)' } }, value),
+        e(Icon, { name: 'chevD', size: 14, color: 'var(--muted)' })));
+    /* sub line built from real parts only. */
+    const subParts = [tpl.type];
+    if (!live) subParts.push('English');
+    if ((live ? (lt && lt.isDefault) : true)) subParts.push(live ? null : 'Default');
+    const editedTxt = live ? fmtDay(lt && lt.updatedAt) : '02/06/2026';
+    const sub = subParts.filter(Boolean).join(' \u00b7 ') + ' \u00b7 Last edited ' + editedTxt;
+
+    return e('div', null,
+      /* breadcrumb row \u2014 MY TEMPLATES \u203a <name> + integrated viewer/editor actions */
+      e('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, flexWrap: 'wrap' } },
+        e('a', { onClick: () => go('community'), style: { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--muted)', letterSpacing: '.02em' } },
+          e(Icon, { name: 'chevL', size: 14 }), 'MY TEMPLATES'),
+        e('span', { style: { color: 'var(--faint)', fontSize: 12 } }, '\u203a'),
+        e('span', { style: { fontSize: 11.5, fontWeight: 600, color: 'var(--ink-2)', letterSpacing: '.02em', textTransform: 'uppercase' } }, tpl.title),
+        e('div', { style: { flex: 1 } }),
+        e('button', { onClick: live ? () => dupTemplate(templateId, () => go('templates')) : undefined, className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13.5 } }, 'Duplicate'),
+        e('button', { className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13.5 } }, 'Set as default'),
+        e('button', { onClick: live ? () => dupTemplate(templateId, () => go('templates')) : undefined, className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13.5 } },
+          e(Icon, { name: 'plus', size: 16 }), 'Add to my library')),
+      /* header card */
+      e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 } },
+        e('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+          e('h1', { style: { fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', display: 'flex', alignItems: 'center', gap: 12 } }, tpl.flag && e('span', null, tpl.flag), tpl.title),
+          e('p', { style: { fontSize: 13.5, color: '#64748b' } }, sub)),
+        e('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          (live ? (lt && lt.isDefault) : true) && pill('Default', true),
+          pill(live ? (lt && lt.isCommunity ? 'Community' : 'Shared with clinic') : 'Shared with clinic', false),
+          tpl.uses != null && pill(`Used in ${tpl.uses.toLocaleString()} visits`, false))),
+      /* two-column editor: Note sections (left) + Template settings (right) */
+      e('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 700px) 388px', gap: 20, alignItems: 'start', maxWidth: 1108 } },
+        /* LEFT \u2014 Note sections card (hosts the preserved Example/Structure tabs + About) */
+        e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 } },
+          e('div', null,
+            e('h3', { style: { fontSize: 16, fontWeight: 600 } }, 'Note sections'),
+            e('p', { style: { fontSize: 13, color: '#64748b', marginTop: 2 } }, 'The pipeline follows these instructions when drafting each section.')),
+          /* preserved Example / Structure tabs */
+          e('div', { style: { display: 'flex', gap: 6, background: 'var(--bg-2)', padding: 5, borderRadius: 12 } },
+            [['example', 'Example note', 'fileText'], ['structure', 'Template structure', 'template']].map(([id, label, icon]) =>
+              e('button', { key: id, onClick: () => setTab(id), style: {
+                flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '11px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                background: tab === id ? 'var(--surface)' : 'transparent', color: tab === id ? 'var(--o-700)' : 'var(--ink-2)', fontWeight: 600, fontSize: 14, boxShadow: tab === id ? 'var(--sh-sm)' : 'none' } },
+                e(Icon, { name: icon, size: 16 }), label))),
+          tab === 'example'
+            ? e('div', null, example.map((line, i) => e('p', { key: i, style: { fontSize: 14.5, color: line.endsWith(':') || !line.startsWith('-') && line.length < 40 ? 'var(--ink)' : 'var(--ink-2)', fontWeight: line.endsWith(':') ? 600 : 400, lineHeight: 1.6, marginBottom: 10 } }, line)))
+            : e('div', null, structureRows.map((s, i) => e('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 14, background: 'var(--bg-2)', borderRadius: 12, padding: '14px 16px', marginBottom: 10 } },
+                e('span', { style: { color: 'var(--faint)', fontSize: 16, flex: 'none', cursor: 'grab' } }, '\u2261'),
+                e('span', { className: 'mono', style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', background: 'var(--o-50)', borderRadius: 'var(--r-sm)', padding: '5px 10px', flex: 'none' } }, (s.label[0] || (i + 1)).toString().toUpperCase()),
+                e('div', { style: { flex: 1, minWidth: 0 } },
+                  e('div', { style: { fontSize: 14, fontWeight: 600 } }, s.label),
+                  s.hint && e('div', { style: { fontSize: 12.5, color: '#64748b', marginTop: 3, lineHeight: 1.4 } }, s.hint)),
+                e('span', { style: { fontSize: 13, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer', flex: 'none' } }, 'Edit')))),
+          e('button', { className: 'btn btn-ghost', style: { alignSelf: 'flex-start', padding: '9px 14px', fontSize: 13.5 } }, e(Icon, { name: 'plus', size: 15 }), 'Add section'),
+          /* preserved About copy */
+          e('div', { style: { borderTop: '1px solid var(--line)', paddingTop: 14, marginTop: 2 } },
+            e('h3', { style: { fontSize: 15, fontWeight: 600, marginBottom: 8 } }, 'About this template'),
+            e('p', { style: { fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.7 } }, about))),
+        /* RIGHT \u2014 Template settings card + preserved Tags / Share */
+        e('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
+          e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20, display: 'flex', flexDirection: 'column', gap: 16 } },
+            e('h3', { style: { fontSize: 16, fontWeight: 600 } }, 'Template settings'),
+            settingRow('Specialty', tpl.specialty || '\u2014'),
+            settingRow('Documentation language', live ? '\u2014' : 'English (en)'),
+            settingRow('Visibility', live ? (lt && lt.isCommunity ? 'Community' : 'Everyone at clinic') : 'Just me'),
+            settingRow('Default for visit type', tpl.type || '\u2014')),
+          e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20 } },
+            e('h4', { style: { fontSize: 15, fontWeight: 600, marginBottom: 12 } }, 'Tags'),
+            e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+              [tpl.specialty, tpl.type].map((t, i) => e('span', { key: i, className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)', padding: '6px 12px', fontSize: 13 } }, t)))),
+          e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20 } },
+            e('h4', { style: { fontSize: 15, fontWeight: 600, marginBottom: 12 } }, 'Share'),
+            e('div', { style: { display: 'flex', gap: 10 } }, shareBtn('link'), shareBtn('linkedin'), shareBtn('mail'))))),
     );
   }
 
@@ -229,7 +282,7 @@
     return React.createElement('div', { style: { display: 'grid', placeItems: 'center', padding: '60px 24px 40px', textAlign: 'center' } },
       React.createElement('div', { style: { width: 360, height: 200, borderRadius: 18, background: 'linear-gradient(150deg, var(--o-200), var(--o-400))', display: 'grid', placeItems: 'center', position: 'relative', overflow: 'hidden', marginBottom: 28 } },
         React.createElement('div', { style: { position: 'absolute', inset: 0, background: 'radial-gradient(300px 160px at 80% 120%, rgba(255,255,255,.25), transparent 60%)' } }),
-        React.createElement('div', { style: { width: 230, background: '#fff', borderRadius: 10, padding: '16px 18px', boxShadow: '0 12px 30px rgba(74,37,17,.22)', textAlign: 'left', position: 'relative' } },
+        React.createElement('div', { style: { width: 230, background: '#fff', borderRadius: 10, padding: '16px 18px', boxShadow: '0 12px 30px rgba(15,23,42,.18)', textAlign: 'left', position: 'relative' } },
           React.createElement('div', { className: 'serif', style: { fontSize: 16, fontWeight: 600, textAlign: 'center', marginBottom: 12 } }, 'Patient Form'),
           ['First name', 'Surname'].map((f, i) => React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'flex-end', gap: 8, marginBottom: 9 } },
             React.createElement('span', { style: { fontSize: 10.5, color: 'var(--ink-2)', flex: 'none', whiteSpace: 'nowrap' } }, f),
@@ -243,6 +296,25 @@
         ? React.createElement('span', { className: 'badge', style: { marginTop: 22, background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)', padding: '10px 16px', fontSize: 13.5 } }, 'Forms are coming soon')
         : React.createElement('button', { className: 'btn btn-primary', style: { marginTop: 22, padding: '13px 22px' } }, 'Create a Form template'));
   }
+
+  /* My Templates mobile (Figma 12883:2840): below 820px each template
+   * collapses from a tall vertical card into a compact horizontal list
+   * row — 38px light-blue icon box + title/usage column. The description
+   * is hidden (visual only; the node + Edit affordance stay functional). */
+  const MYTPL_MOBILE_CSS = [
+    '@media (max-width:820px){',
+    '.fanoni-v2 .mytpl-grid{gap:10px !important;max-width:100% !important;}',
+    '.fanoni-v2 .mytpl-card{flex-direction:row !important;align-items:center !important;gap:12px !important;padding:13px 14px !important;border-radius:var(--r) !important;}',
+    '.fanoni-v2 .mytpl-top{display:contents !important;}',
+    '.fanoni-v2 .mytpl-ib{width:38px !important;height:38px !important;min-width:38px !important;border-radius:10px !important;background:#ebf3fc !important;border:none !important;margin-bottom:0 !important;order:0;}',
+    '.fanoni-v2 .mytpl-body{display:flex !important;flex-direction:column !important;gap:2px !important;flex:1 1 0 !important;min-width:0;order:1;}',
+    '.fanoni-v2 .mytpl-title{font-size:14.5px !important;}',
+    '.fanoni-v2 .mytpl-desc{display:none !important;}',
+    '.fanoni-v2 .mytpl-foot{margin-top:0 !important;justify-content:flex-start !important;gap:10px !important;}',
+    '.fanoni-v2 .mytpl-use{font-size:12px !important;color:var(--muted) !important;}',
+    '.fanoni-v2 .mytpl-card > button{order:2;align-self:center;}',
+    '}'
+  ].join('');
 
   /* My Templates — rebuilt per Figma 12883:2357: a simple card grid
    * (name, description, usage line, Edit) + "New template". */
@@ -277,24 +349,26 @@
       dupTemplate(base.id, (t) => { refresh(); if (open) open(t.id); });
     };
     return e('div', null,
+      e('style', null, MYTPL_MOBILE_CSS),
       e(PageHead, { title: 'My Templates', sub: 'Note templates your clinic uses', actions: [
         e('button', { key: 'b', onClick: () => go('community'), className: 'btn btn-ghost' }, e(Icon, { name: 'globe', size: 16 }), 'Browse community'),
         e('button', { key: 'c', onClick: createTemplate, className: 'btn btn-primary' }, e(Icon, { name: 'plus', size: 16 }), 'New template'),
       ] }),
       live && list === null && e('p', { style: { color: 'var(--muted)' } }, 'Loading templates\u2026'),
-      e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, maxWidth: 1100 } },
-        cards.map(c => e('div', { key: c.id, className: 'card', style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 8, position: 'relative' } },
-          e('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' } },
-            e('div', { style: { width: 34, height: 34, borderRadius: 9, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 2 } },
-              e(Icon, { name: 'fileText', size: 17, color: 'var(--o-600)' })),
+      e('div', { className: 'mytpl-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, maxWidth: 1100 } },
+        cards.map(c => e('div', { key: c.id, className: 'card mytpl-card', style: { padding: 20, display: 'flex', flexDirection: 'column', gap: 12, position: 'relative' } },
+          e('div', { className: 'mytpl-top', style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' } },
+            e('div', { className: 'mytpl-ib', style: { width: 40, height: 40, borderRadius: 11, background: 'var(--o-50)', border: '1px solid var(--o-100)', display: 'grid', placeItems: 'center', marginBottom: 2 } },
+              e(Icon, { name: 'fileText', size: 20, color: 'var(--o-600)' })),
             live && e('button', { onClick: () => toggleFav(c), 'aria-label': c.fav ? 'Unfavourite' : 'Favourite', 'aria-pressed': !!c.fav,
               className: 'btn-quiet', style: { border: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', cursor: 'pointer', background: 'transparent' } },
               e(Icon, { name: 'star', size: 17, color: c.fav ? 'var(--o-500)' : 'var(--faint)', fill: c.fav ? 'var(--o-500)' : 'none' }))),
-          e('h3', { style: { fontSize: 15.5 } }, c.title),
-          e('p', { style: { fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, flex: 1 } }, c.desc),
-          e('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 } },
-            e('span', { style: { fontSize: 12, color: 'var(--faint)' } }, c.use),
-            e('a', { onClick: () => open && open(c.id), style: { fontSize: 13, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Edit')))),
+          e('div', { className: 'mytpl-body', style: { display: 'contents' } },
+            e('h3', { className: 'mytpl-title', style: { fontSize: 16 } }, c.title),
+            e('p', { className: 'mytpl-desc', style: { fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, flex: 1 } }, c.desc),
+            e('div', { className: 'mytpl-foot', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 } },
+              e('span', { className: 'mytpl-use', style: { fontSize: 12, color: 'var(--faint)' } }, c.use),
+              e('a', { onClick: () => open && open(c.id), style: { fontSize: 12.5, fontWeight: 700, color: 'var(--o-700)', cursor: 'pointer' } }, 'Edit'))))),
       ),
       live && list && cards.length === 0 && e('p', { style: { color: 'var(--muted)', marginTop: 14 } }, 'No templates yet \u2014 copy one from the community.'),
     );

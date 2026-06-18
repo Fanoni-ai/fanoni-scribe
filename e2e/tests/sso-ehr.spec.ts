@@ -31,6 +31,20 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// global-setup writes the captured EHR browser session here. If sign-in failed
+// (EHR down or no valid EHR_ADMIN_* creds) the file has no cookies — in that
+// case the browser-level EHR tests below skip rather than fail.
+const EHR_AUTH_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.auth', 'ehr-session.json');
+function ehrSessionAuthed(): boolean {
+  try {
+    const s = JSON.parse(fs.readFileSync(EHR_AUTH_FILE, 'utf8')) as { cookies?: unknown[] };
+    return Array.isArray(s.cookies) && s.cookies.length > 0;
+  } catch { return false; }
+}
 
 const EHR_URL      = process.env.EHR_URL            ?? 'http://localhost:5174';
 const SCRIBE_URL   = process.env.SCRIBE_URL          ?? 'http://localhost:8088';
@@ -52,18 +66,14 @@ async function ensureEhrSession(page: Page, targetPath: string): Promise<void> {
   const onSignIn = page.url().includes('/signin') || page.url().includes('/login');
   if (!onSignIn) return; // Already authenticated.
 
-  // Fallback: perform the two-step EHR sign-in.
-  const emailInput = page.locator('input[placeholder="name@domain.com"]');
+  // Fallback: the Fanoni EHR sign-in is a single-step form (email + password).
+  const emailInput = page.locator('input[type="email"]');
   await emailInput.waitFor({ state: 'visible', timeout: 15_000 });
   await emailInput.fill(EHR_EMAIL);
-  await emailInput.press('Enter');
+  await page.locator('input[type="password"]').fill(EHR_PASSWORD);
+  await page.getByRole('button', { name: /^sign in$/i }).click();
 
-  const pwInput = page.locator('input[type="password"]');
-  await pwInput.waitFor({ state: 'visible', timeout: 15_000 });
-  await pwInput.fill(EHR_PASSWORD);
-  await pwInput.press('Enter');
-
-  await page.waitForURL(/dashboard/, { timeout: 30_000 });
+  await page.waitForURL((u) => !u.pathname.includes('/signin'), { timeout: 30_000 });
 
   // Now navigate to the intended target.
   await page.goto(`${EHR_URL}${targetPath}`, { waitUntil: 'domcontentloaded' });
@@ -128,7 +138,9 @@ test.describe.serial('EHR SSO flow', () => {
     // Skip on non-chromium engines: the two-step form is unreliable in headless
     // Safari/Firefox on localhost.
     if (browserName !== 'chromium') test.skip(true, 'EHR tests run on desktop-chrome only');
+    if (!process.env.RUN_EHR_E2E) test.skip(true, 'EHR browser SSO tests are opt-in (need a matched EHR+scribe env: a scribe user whose email matches the EHR practitioner). Set RUN_EHR_E2E=1.');
     if (!(await ehrIsRunning())) test.skip(true, `EHR not reachable at ${EHR_URL}`);
+    if (!ehrSessionAuthed()) test.skip(true, 'No authenticated EHR session — set EHR_ADMIN_EMAIL/EHR_ADMIN_PASSWORD to real Fanoni EHR creds');
   });
 
   test('Scribe page uses SSO — no email/password form ever shown', async ({ page }) => {
@@ -216,7 +228,9 @@ async function findFirstEncounter(
 test.describe.serial('Encounter chart Scribe import', () => {
   test.beforeEach(async ({ browserName }) => {
     if (browserName !== 'chromium') test.skip(true, 'EHR tests run on desktop-chrome only');
+    if (!process.env.RUN_EHR_E2E) test.skip(true, 'EHR browser SSO tests are opt-in (need a matched EHR+scribe env: a scribe user whose email matches the EHR practitioner). Set RUN_EHR_E2E=1.');
     if (!(await ehrIsRunning())) test.skip(true, `EHR not reachable at ${EHR_URL}`);
+    if (!ehrSessionAuthed()) test.skip(true, 'No authenticated EHR session — set EHR_ADMIN_EMAIL/EHR_ADMIN_PASSWORD to real Fanoni EHR creds');
   });
 
   test('"Scribe ▾" button appears in the note card header (no scribe session needed)', async ({ page }) => {

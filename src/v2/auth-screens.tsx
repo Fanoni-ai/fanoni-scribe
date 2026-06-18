@@ -34,13 +34,13 @@ function ErrorBox({ msg }: { msg: string }) {
 function Primary({ label, busy, onClick, disabled }: { label: string; busy?: boolean; onClick: () => void; disabled?: boolean }) {
   return h('button', {
     onClick, disabled: disabled || busy, className: 'btn btn-primary',
-    style: { width: '100%', justifyContent: 'center', padding: 15, fontSize: 16, opacity: disabled || busy ? 0.6 : 1 },
+    style: { width: '100%', justifyContent: 'center', padding: '13px 18px', fontSize: 14, fontWeight: 600, opacity: disabled || busy ? 0.6 : 1 },
   }, busy ? 'Working…' : label);
 }
 
 function FootLink({ lead, label, onClick }: { lead: string; label: string; onClick: () => void }) {
-  return h('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 14.5, color: 'var(--muted)' } }, `${lead} `,
-    h('a', { onClick, style: { color: 'var(--o-700)', fontWeight: 700, cursor: 'pointer' } }, label));
+  return h('p', { style: { textAlign: 'center', marginTop: 20, fontSize: 13.5, color: 'var(--muted)' } }, `${lead} `,
+    h('a', { onClick, style: { color: 'var(--o-700)', fontWeight: 600, cursor: 'pointer' } }, label));
 }
 
 export function ForgotPassword({ go }: { go: (r: string) => void }) {
