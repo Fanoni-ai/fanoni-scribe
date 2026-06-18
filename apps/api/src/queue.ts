@@ -17,7 +17,7 @@ import { runTranscribePipeline, type PipelineActor } from './services/pipeline.j
 
 export const TRANSCRIBE_QUEUE = 'transcribe';
 
-export interface TranscribeJobData extends PipelineActor {}
+export type TranscribeJobData = PipelineActor;
 
 const connectionFor = () =>
   env.REDIS_URL ? new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null }) : null;

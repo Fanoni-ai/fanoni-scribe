@@ -21,10 +21,12 @@
 name: CI
 
 on:
+  # Run on every PR regardless of base branch. Stacked PRs target intermediate
+  # feature branches (not just main), and CI for a pull_request is evaluated
+  # from the BASE branch's workflow — so an unfiltered trigger here is what lets
+  # every PR in a stack report checks. (Path-gating below still skips unaffected
+  # jobs, so a docs-only PR stays cheap.)
   pull_request:
-    # Stacked PRs target claude/* feature branches before they eventually
-    # merge to main. Run CI there too so open stack branches report checks.
-    branches: [main, 'claude/**']
   push:
     branches: [main]
   workflow_dispatch:
@@ -98,6 +100,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Lint (ESLint)
+        run: npm run lint
+
       - name: Unit tests (Vitest)
         run: npm test
 
@@ -133,6 +138,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Lint (ESLint)
+        run: npm run lint
 
       - name: Unit tests (Vitest)
         run: npm test

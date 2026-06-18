@@ -9,7 +9,6 @@ export class HttpError extends Error {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof ZodError) {
     res.status(400).json({ error: 'validation', issues: err.flatten().fieldErrors });

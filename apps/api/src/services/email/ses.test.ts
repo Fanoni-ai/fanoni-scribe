@@ -6,8 +6,14 @@ vi.mock('@aws-sdk/client-sesv2', async () => {
   const actual = await vi.importActual<typeof import('@aws-sdk/client-sesv2')>('@aws-sdk/client-sesv2');
   return {
     ...actual,
-    SESv2Client: vi.fn().mockImplementation(() => ({ send: sendMock })),
-    SendEmailCommand: vi.fn().mockImplementation((input) => ({ __cmd: 'SendEmail', input })),
+    // Regular functions (not arrows) so `new SESv2Client()` / `new SendEmailCommand()`
+    // are constructable — vitest 4 forwards `new` to the mock implementation.
+    SESv2Client: vi.fn().mockImplementation(function () {
+      return { send: sendMock };
+    }),
+    SendEmailCommand: vi.fn().mockImplementation(function (input: unknown) {
+      return { __cmd: 'SendEmail', input };
+    }),
   };
 });
 

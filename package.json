@@ -16,7 +16,8 @@
     "e2e:evidence": "node e2e/evidence-live.mjs",
     "e2e:install": "playwright install --with-deps chromium webkit",
     "eval:clinical": "node eval/clinical-eval.mjs",
-    "lint": "echo 'lint: TODO — eslint config lands in PR 2'"
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -24,14 +25,19 @@
     "react-router-dom": "^7.15.1"
   },
   "devDependencies": {
+    "@eslint/js": "^9.18.0",
     "@playwright/test": "^1.49.1",
     "@types/node": "^25.9.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.18.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.0.0",
     "typescript": "^5.7.2",
-    "vite": "^6.0.5",
+    "typescript-eslint": "^8.20.0",
+    "vite": "^6.4.3",
     "vite-plugin-pwa": "^0.21.1",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.9"
   }
 }

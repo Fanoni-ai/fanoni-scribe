@@ -12,14 +12,15 @@
     "seed": "tsx src/db/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",
     "@aws-sdk/client-comprehendmedical": "^3.1053.0",
     "@aws-sdk/client-sesv2": "^3.1053.0",
     "@google-cloud/storage": "^7.21.0",
-    "@google/genai": "^2.6.0",
+    "@google/genai": "^2.8.0",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.34.0",
     "cookie-parser": "^1.4.7",
@@ -28,7 +29,7 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.1",
     "google-auth-library": "^9.15.0",
-    "ioredis": "^5.4.1",
+    "ioredis": "5.10.1",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.1.1",
     "nanoid": "^5.0.9",
@@ -46,14 +47,20 @@
     "@types/multer": "^2.1.0",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",
+    "@eslint/js": "^9.18.0",
     "@types/supertest": "^6.0.3",
-    "@vitest/coverage-v8": "^2.1.8",
+    "@vitest/coverage-v8": "^4.1.9",
+    "eslint": "^9.18.0",
+    "globals": "^16.0.0",
     "supertest": "^7.2.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^4.1.9"
   },
   "overrides": {
-    "uuid": ">=11.1.1"
+    "uuid": ">=11.1.1",
+    "protobufjs": "^7.6.3",
+    "form-data": "^4.0.4"
   }
 }
