@@ -30,7 +30,7 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.1",
     "google-auth-library": "^9.15.0",
-    "ioredis": "^5.4.1",
+    "ioredis": "5.10.1",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.1.1",
     "nanoid": "^5.0.9",
