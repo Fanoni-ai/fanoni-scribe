@@ -11,7 +11,15 @@ export class HttpError extends Error {
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof ZodError) {
-    res.status(400).json({ error: 'validation', issues: err.flatten().fieldErrors });
+    const fieldErrors = err.flatten().fieldErrors;
+    // Surface a human-readable message (not just the `issues` map) so clients
+    // that only render `.message` show the actual reason — e.g. "Password must
+    // be at least 12 characters" — instead of a generic "Request failed (400)".
+    const formErrors = err.flatten().formErrors;
+    const firstField = Object.entries(fieldErrors).find(([, msgs]) => msgs && msgs.length);
+    const message = firstField ? firstField[1]![0]
+      : formErrors[0] ?? 'Some fields need attention.';
+    res.status(400).json({ error: 'validation', message, issues: fieldErrors });
     return;
   }
   if (err instanceof HttpError) {

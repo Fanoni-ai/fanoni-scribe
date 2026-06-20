@@ -19,6 +19,17 @@ function qs(params?: Record<string, string | number | boolean | undefined | null
   return s ? `?${s}` : '';
 }
 
+/* The API's validation errors arrive as { error:'validation', issues:{field:[msg]} }.
+ * Pull the first concrete message so the UI can show "Password must be at least
+ * 12 characters" instead of a generic "Request failed (400)". */
+export function firstIssueMessage(issues?: Record<string, string[] | undefined> | null): string | undefined {
+  if (!issues) return undefined;
+  for (const msgs of Object.values(issues)) {
+    if (msgs && msgs.length) return msgs[0];
+  }
+  return undefined;
+}
+
 let accessToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 
@@ -67,11 +78,11 @@ async function rawFetch<T>(path: string, opts: ApiOpts = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    const err = payload as { error?: string; message?: string; details?: unknown } | null;
+    const err = payload as { error?: string; message?: string; issues?: Record<string, string[] | undefined>; details?: unknown } | null;
     throw new ApiError(
       res.status,
       err?.error ?? 'http-error',
-      err?.message ?? `Request failed (${res.status})`,
+      err?.message ?? firstIssueMessage(err?.issues) ?? `Request failed (${res.status})`,
       err?.details,
     );
   }
