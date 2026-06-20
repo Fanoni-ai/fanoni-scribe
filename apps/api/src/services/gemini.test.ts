@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_SPEAKER_ROLES,
   augmentCptFromDocumentedText,
+  distinctSpeakers,
+  needsRediarization,
   normalizeIcd10FromDocumentedText,
   type Participant,
   type SpeakerRole,
+  type TranscriptUtterance,
 } from './gemini.js';
+
+const u = (speaker: string, text = 'x'): TranscriptUtterance =>
+  ({ speaker: speaker as SpeakerRole, text, startMs: 0, endMs: 0 });
 
 // We import buildTranscribeSchema + participantsLine via the module record so
 // they can be exercised without hitting the live Vertex AI client.
@@ -52,6 +58,33 @@ describe('Multi-party diarization contract (Tier 3.8)', () => {
     expect(guardian.role).toBe('LEGAL_GUARDIAN');
     expect(interpreter.lang).toBe('es');
     expect(bare.name).toBeUndefined();
+  });
+});
+
+describe('#103 diarization guard', () => {
+  it('counts distinct speaker labels', () => {
+    expect(distinctSpeakers([u('PATIENT'), u('PATIENT'), u('PATIENT')])).toBe(1);
+    expect(distinctSpeakers([u('DOCTOR'), u('PATIENT'), u('DOCTOR')])).toBe(2);
+    expect(distinctSpeakers([])).toBe(0);
+  });
+
+  it('flags a conversation that collapsed to a single speaker', () => {
+    // the exact failure QA reported: every line labeled PATIENT
+    expect(needsRediarization([u('PATIENT'), u('PATIENT')], 2, false)).toBe(true);
+    expect(needsRediarization([u('DOCTOR'), u('DOCTOR'), u('DOCTOR')], 2, false)).toBe(true);
+  });
+
+  it('does NOT re-diarize when both speakers are present', () => {
+    expect(needsRediarization([u('DOCTOR'), u('PATIENT')], 2, false)).toBe(false);
+  });
+
+  it('does NOT re-diarize dictation (single speaker is correct there)', () => {
+    expect(needsRediarization([u('DOCTOR'), u('DOCTOR')], 1, true)).toBe(false);
+  });
+
+  it('does NOT re-diarize a single-utterance transcript (can\'t have two speakers)', () => {
+    expect(needsRediarization([u('PATIENT')], 2, false)).toBe(false);
+    expect(needsRediarization([], 2, false)).toBe(false);
   });
 });
 
