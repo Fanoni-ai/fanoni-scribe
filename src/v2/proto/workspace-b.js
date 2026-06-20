@@ -349,7 +349,7 @@
   const US_STATES = ['', 'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
   const TIMEZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
 
-  function Settings() {
+  function Settings({ go }) {
     const t = D.tenant || {};
     const [name, setName] = React.useState(t.name || 'Brightpath Family Clinic');
     const [lang, setLang] = React.useState(t.documentationLanguage || 'en');
@@ -403,6 +403,15 @@
         React.createElement(SRow, { label: 'EHR sync', sub: 'Push signed notes to the chart', control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement(SRow, { label: 'Calendar', sub: "Pull the day's schedule", control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement(SRow, { label: 'Fax', sub: 'Send notes to referring providers', last: true, control: React.createElement(PreviewToggle, { on: false }) })),
+
+      // #113 — make the BAA + Privacy Policy reachable from inside the app
+      // (they were only linked from the public marketing footer). go('baa') /
+      // go('privacy') open the existing legal routes, readable while signed in.
+      React.createElement(SCard, { title: 'Legal & compliance', pad: '8px 28px 10px' },
+        React.createElement(SRow, { label: 'Business Associate Agreement', sub: 'Agreed at signup · required before processing PHI',
+          control: React.createElement('a', { 'data-testid': 'settings-view-baa', onClick: () => go('baa'), style: { cursor: 'pointer', fontSize: 14, fontWeight: 600, color: 'var(--o-700)' } }, 'View BAA →') }),
+        React.createElement(SRow, { label: 'Privacy Policy', last: true,
+          control: React.createElement('a', { 'data-testid': 'settings-view-privacy', onClick: () => go('privacy'), style: { cursor: 'pointer', fontSize: 14, fontWeight: 600, color: 'var(--o-700)' } }, 'View →') })),
 
       React.createElement(SaveBar, { busy, onSave: live ? onSave : undefined }));
   }
