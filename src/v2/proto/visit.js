@@ -338,7 +338,7 @@
         err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12 } },
           React.createElement('button', { onClick: onClose, className: 'btn btn-ghost' }, 'Cancel'),
-          React.createElement('button', { onClick: save, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, React.createElement(Icon, { name: 'check', size: 15 }), busy ? 'Saving…' : 'Sign amendment'))));
+          React.createElement('button', { onClick: save, disabled: !canSave, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, React.createElement(Icon, { name: 'check', size: 15 }), busy ? 'Saving…' : 'Sign amendment'))));
   }
 
   function VisitDetail({ visitId, go }) {

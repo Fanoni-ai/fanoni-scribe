@@ -208,6 +208,9 @@ export default function V2App() {
       void signOut().finally(() => { navigate('/', { replace: true }); });
       return;
     }
+    /* absolute paths (e.g. '/visits?tab=draft') navigate verbatim so screens
+     * can deep-link into a filtered view; bare ids map through ROUTE_PATH. */
+    if (id.startsWith('/')) { navigate(id); return; }
     navigate(ROUTE_PATH[id] ?? '/dashboard');
   };
   const openVisit = (id: string) => navigate(`/visits/${id}`);
@@ -244,7 +247,7 @@ export default function V2App() {
     else if (route === 'audit') inner = h(w.AuditLog, { go });
     else if (route === 'billing') inner = h(w.Billing, { go });
     else if (route === 'profile') inner = h(w.UserProfile, { go });
-    else if (route === 'visits') inner = h(w.Visits, { go, openVisit });
+    else if (route === 'visits') inner = h(w.Visits, { go, openVisit, initialTab: new URLSearchParams(location.search).get('tab') ?? '' });
     else if (route === 'patients') inner = h(w.Patients, { go, openVisit });
     else if (route === 'team') inner = h(w.Team, { go, openVisit });
     else if (route === 'analytics') inner = h(w.Analytics, { go, openVisit });
