@@ -244,6 +244,8 @@ export function useRecorder(): RecorderResult {
     setState('idle');
     setPaused(false);
     setDur(0);
+    pauseStartRef.current = 0;
+    pausedAccumRef.current = 0;
   }, [cleanup]);
 
   return { state, paused, durationMs, levels, error, start, stop, pause, resume, cancel };

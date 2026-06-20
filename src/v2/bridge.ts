@@ -111,6 +111,10 @@ declare global {
     fanoniAuth?: FanoniAuthBridge;
     fanoniReload?: () => Promise<void> | void;
     fanoniToast?: (message: string, opts?: unknown) => void;
+    /* React component (registered by VisitAudioPlayer.tsx) that proto/visit.js
+     * mounts via React.createElement — declared here so a typo can't compile
+     * silently (gotcha #20). */
+    VisitAudioPlayer?: (props: { visitId: string; durationSec: number | null; mime?: string | null }) => unknown;
     FANONI_GOOGLE?: boolean;
     FANONI_LIVE_BUILD?: boolean;
   }

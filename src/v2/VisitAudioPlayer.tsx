@@ -157,5 +157,6 @@ export function VisitAudioPlayer({ visitId, durationSec, mime }: {
   );
 }
 
-/* expose for the proto visit-detail screen (same React instance via globals.ts) */
-(window as unknown as { VisitAudioPlayer?: typeof VisitAudioPlayer }).VisitAudioPlayer = VisitAudioPlayer;
+/* expose for the proto visit-detail screen (same React instance via globals.ts);
+ * typed on Window in bridge.ts so a rename can't silently break visit.js */
+window.VisitAudioPlayer = VisitAudioPlayer;

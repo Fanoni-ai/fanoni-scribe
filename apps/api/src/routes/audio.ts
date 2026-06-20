@@ -124,8 +124,17 @@ audioRouter.get('/:visitId/audio', async (req, res, next) => {
     const rangeHeader = req.headers.range;
     const m = rangeHeader ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
     if (m) {
-      let start = m[1] ? parseInt(m[1], 10) : 0;
-      let end = m[2] ? parseInt(m[2], 10) : size - 1;
+      let start: number;
+      let end: number;
+      if (m[1] === '' && m[2] !== '') {
+        // suffix range `bytes=-N` → the LAST N bytes (RFC 7233 §2.1)
+        const n = parseInt(m[2], 10);
+        start = Math.max(0, size - n);
+        end = size - 1;
+      } else {
+        start = m[1] ? parseInt(m[1], 10) : 0;
+        end = m[2] ? parseInt(m[2], 10) : size - 1;
+      }
       if (Number.isNaN(start)) start = 0;
       if (Number.isNaN(end) || end >= size) end = size - 1;
       if (start > end || start >= size) {
