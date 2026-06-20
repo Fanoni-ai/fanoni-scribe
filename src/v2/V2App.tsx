@@ -21,6 +21,7 @@ import { loadLiveData } from './live-data';
 import { ForgotPassword, ResetPassword, AcceptInvite } from './auth-screens';
 import { LegalDoc } from './legal';
 import { RecordFlowLive } from './RecordFlowLive';
+import { PatientFormModal } from './PatientFormModal';
 import './VisitAudioPlayer';   // registers window.VisitAudioPlayer for proto/visit.js
 
 import './globals';            // window.React — MUST precede proto imports
@@ -123,6 +124,7 @@ export default function V2App() {
   const realRole = user ? user.role.toLowerCase() : DEFAULTS.role;
   const role = previewRole ?? realRole;
   const [recording, setRecording] = useState<string | boolean | null>(null);
+  const [patientForm, setPatientForm] = useState<{ mode: 'add' | 'edit'; patientId?: string } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   /* ---- auth bridge for the design's SignIn / SignUp screens ---- */
@@ -218,7 +220,8 @@ export default function V2App() {
   const openTemplate = (id: string) => navigate(`/templates/${id}`);
   const openPatient = (id: string) => navigate(`/patients/${id}`);
   const startRecording = (pid?: string) => setRecording(pid || true);
-  const fx = { toast, startRecording, openPatient, openVisit, go };
+  const openPatientForm = (mode: 'add' | 'edit', patientId?: string) => setPatientForm({ mode, patientId });
+  const fx = { toast, startRecording, openPatient, openVisit, openPatientForm, go };
 
   let body;
   if (route === 'landing') body = h(w.Landing, { go });
@@ -271,6 +274,17 @@ export default function V2App() {
               setRecording(null);
               toast('Draft saved', { body: 'The note is ready to review and sign.' });
               openVisit(newVisitId);
+            },
+          }),
+          patientForm != null && h(PatientFormModal, {
+            mode: patientForm.mode,
+            patientId: patientForm.patientId,
+            onClose: () => setPatientForm(null),
+            onSaved: (id: string, name: string) => {
+              const adding = patientForm.mode === 'add';
+              setPatientForm(null);
+              toast(adding ? 'Patient added' : 'Patient updated', { body: name });
+              if (adding && id) openPatient(id);
             },
           }),
           h(w.ToastHost, null),

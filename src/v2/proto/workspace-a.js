@@ -264,7 +264,6 @@
     const fx = window.useFx();
     const mobile = useIsMobile();
     const [q, setQ] = React.useState('');
-    const [adding, setAdding] = React.useState(false);
     const [recentFirst, setRecentFirst] = React.useState(true);
     const cols = '1.3fr 1.6fr 1.1fr 150px 28px';
     const filtered = D.patients.filter(p => !q.trim() || (p.name + ' ' + p.mrn + ' ' + p.dob).toLowerCase().includes(q.toLowerCase()));
@@ -278,27 +277,16 @@
       const d = (lastVisitTs[b.id] || 0) - (lastVisitTs[a.id] || 0);
       return recentFirst ? d : -d;
     });
-    // #46 — quick add. A full intake modal is future work; this captures the
-    // two required fields (name + MRN) and creates a real patient.
-    const addPatient = async () => {
+    // #96 — full intake modal (PatientFormModal, mounted at the app level).
+    const addPatient = () => {
       if (!D.live) { fx.toast('Preview mode', { body: 'Sign in to a live clinic to add patients.', tone: 'info' }); return; }
-      const name = window.prompt('Patient full name'); if (!name || !name.trim()) return;
-      const mrn = window.prompt('Medical record number (MRN)'); if (!mrn || !mrn.trim()) return;
-      setAdding(true);
-      try {
-        const p = await window.fanoniPatients.create({ name: name.trim(), mrn: mrn.trim() });
-        if (window.fanoniReload) await window.fanoniReload();
-        fx.toast('Patient added', { body: name.trim(), tone: 'success' });
-        if (p && p.id && fx.openPatient) fx.openPatient(p.id);
-      } catch (e) {
-        fx.toast('Could not add patient', { body: (e && e.message) || '', tone: 'error' });
-      } finally { setAdding(false); }
+      fx.openPatientForm('add');
     };
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Patients', sub: `${D.patients.length} patients in your clinic`,
         actions: [
           window.isReadOnly(role) && React.createElement('span', { key: 'r', style: { alignSelf: 'center' } }, React.createElement(window.ReadOnlyPill)),
-          window.can(role, 'editPatients') && React.createElement('button', { key: 'a', onClick: addPatient, disabled: adding, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), adding ? 'Adding…' : 'Add patient'),
+          window.can(role, 'editPatients') && React.createElement('button', { key: 'a', onClick: addPatient, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), 'Add patient'),
         ] }),
       React.createElement('div', { style: { display: 'flex', gap: 12, marginBottom: 20 } },
         React.createElement('div', { style: { flex: 1, position: 'relative' } },
