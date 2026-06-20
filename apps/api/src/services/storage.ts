@@ -29,7 +29,8 @@ export interface PutResult {
 
 export interface Storage {
   put(tenantId: string, visitId: string, buf: Buffer, mime: string): Promise<PutResult>;
-  stream(path: string): NodeJS.ReadableStream;
+  /** Stream the object, optionally a byte range [start, end] (inclusive) for HTTP Range requests. */
+  stream(path: string, range?: { start: number; end: number }): NodeJS.ReadableStream;
   size(path: string): Promise<number>;
   read(path: string): Promise<Buffer>;
   remove(path: string): Promise<void>;
@@ -53,8 +54,8 @@ class LocalStorageDriver implements Storage {
     };
   }
 
-  stream(path: string): ReadStream {
-    return createReadStream(join(env.STORAGE_PATH, path));
+  stream(path: string, range?: { start: number; end: number }): ReadStream {
+    return createReadStream(join(env.STORAGE_PATH, path), range);
   }
 
   async size(path: string): Promise<number> {
@@ -111,8 +112,8 @@ class GcsStorageDriver implements Storage {
     };
   }
 
-  stream(path: string): NodeJS.ReadableStream {
-    return this.file(path).createReadStream();
+  stream(path: string, range?: { start: number; end: number }): NodeJS.ReadableStream {
+    return this.file(path).createReadStream(range);
   }
 
   async size(path: string): Promise<number> {

@@ -431,7 +431,7 @@ function RecordStep({ visit, mode, onDone, onError }: {
     try {
       setUploading(true);
       const result = await rec.stop();
-      await visitsApi.uploadAudio(visit.id, result.blob, result.mime);
+      await visitsApi.uploadAudio(visit.id, result.blob, result.mime, result.durationMs);
       await visitsApi.transcribe(visit.id);
       onDone();
     } catch (e) {

@@ -29,6 +29,7 @@ export interface FanoniVisitsBridge {
   edit(id: string, body: any): Promise<any>;
   transcribe(id: string): Promise<any>;
   audioUrl(id: string): string;
+  audioBlobUrl(id: string): Promise<string>;
 }
 export interface FanoniTenantBridge {
   save(patch: any): Promise<any>;

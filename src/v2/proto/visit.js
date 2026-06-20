@@ -431,6 +431,11 @@
       // waveform
       React.createElement('div', { style: { marginBottom: 18 } }, React.createElement(Waveform, { total: dur, seed: p.id.length + 5 })),
 
+      // real audio player (#106) — only for live visits that actually have
+      // uploaded audio; uses the server-stored duration (#104/#105).
+      lm && lm.lv && lm.lv.hasAudio && window.VisitAudioPlayer &&
+        React.createElement(window.VisitAudioPlayer, { visitId: lm.lv.id, durationSec: lm.lv.durationSec, mime: lm.lv.audioMime }),
+
       inFlight
         ? React.createElement('div', { className: 'card', style: { padding: 48, textAlign: 'center' } },
             lm.status === 'error'

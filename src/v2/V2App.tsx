@@ -21,6 +21,7 @@ import { loadLiveData } from './live-data';
 import { ForgotPassword, ResetPassword, AcceptInvite } from './auth-screens';
 import { LegalDoc } from './legal';
 import { RecordFlowLive } from './RecordFlowLive';
+import './VisitAudioPlayer';   // registers window.VisitAudioPlayer for proto/visit.js
 
 import './globals';            // window.React — MUST precede proto imports
 import './theme.css';          // design tokens/styles, scoped to .fanoni-v2

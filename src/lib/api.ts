@@ -476,9 +476,12 @@ export const visits = {
       signers: ApiSignerSlot[];
     }>(`/visits/${id}/consent`),
 
-  async uploadAudio(id: string, blob: Blob, mime: string): Promise<{ bytes: number; sha256: string }> {
+  async uploadAudio(id: string, blob: Blob, mime: string, durationMs?: number): Promise<{ bytes: number; sha256: string }> {
     const fd = new FormData();
     fd.append('audio', new File([blob], 'recording', { type: mime }));
+    // accurate wall-clock duration (#104/#105) — the server prefers this over
+    // `now - started_at` and the corrupt WebM container header.
+    if (durationMs && durationMs > 0) fd.append('durationSec', String(Math.round(durationMs / 1000)));
     const headers: HeadersInit = {};
     if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
     const res = await fetch(`${BASE}/visits/${id}/audio`, {
@@ -495,6 +498,19 @@ export const visits = {
   },
   transcribe: (id: string) => api<{ status: 'processing' }>(`/visits/${id}/transcribe`, { method: 'POST' }),
   audioUrl:   (id: string) => `${BASE}/visits/${id}/audio`,
+  /* The audio GET is Bearer-gated, so an <audio src> can't authenticate.
+   * Fetch it with the token and hand back an object URL the player can use.
+   * Caller is responsible for URL.revokeObjectURL when done. */
+  async audioBlobUrl(id: string): Promise<string> {
+    const headers: HeadersInit = {};
+    if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
+    const res = await fetch(`${BASE}/visits/${id}/audio`, { headers, credentials: 'include' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null) as { error?: string; message?: string } | null;
+      throw new ApiError(res.status, err?.error ?? 'http-error', err?.message ?? `Audio fetch failed (${res.status})`);
+    }
+    return URL.createObjectURL(await res.blob());
+  },
 };
 
 export interface ApiTeamInvite {
