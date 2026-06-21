@@ -48,7 +48,10 @@
 
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Billing & Subscription', sub: 'Manage your plan, payment method, and invoices.',
-        actions: [React.createElement('button', { key: 'b', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Download all')] }),
+        // #134 — "Download all" has no handler; on live, statement downloads
+        // live in the Stripe billing portal (linked below), so only show the
+        // demo button in preview/mock mode.
+        actions: live ? [] : [React.createElement('button', { key: 'b', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Download all')] }),
       // (a) plan card \u2014 FULL WIDTH dark navy hero
       React.createElement('div', { className: 'card', style: { padding: 0, overflow: 'hidden', marginBottom: 20 } },
         React.createElement('div', { style: { background: 'var(--o-950)', color: '#fff', padding: 26, position: 'relative', overflow: 'hidden' } },
@@ -235,11 +238,15 @@
         React.createElement('div', { className: 'card', style: { padding: 0 } },
           cardHead('Notifications'),
           React.createElement('div', { style: { padding: '0 22px' } },
-            window.ToggleRow ? React.createElement(React.Fragment, null,
+            // #134 — no notification-preferences API yet; on live these toggles
+            // persist nothing, so disable them with an honest "Preview" affordance
+            // (matching the Settings PreviewToggle). Preview/mock stays interactive.
+            window.ToggleRow ? React.createElement('div', { style: live ? { opacity: .45, pointerEvents: 'none' } : null, title: live ? 'Preview — not wired to your clinic yet' : undefined },
               React.createElement(window.ToggleRow, { title: 'Email notifications', desc: 'Digests, reminders, and clinic activity.', on: true }),
               React.createElement(window.ToggleRow, { title: 'Sound on new recording', desc: 'Play a chime when a recording finishes processing.', on: false }),
               React.createElement(window.ToggleRow, { title: 'Compact note view', desc: 'Show denser transcripts and SOAP layouts.', on: false, last: true }),
-            ) : null))),
+            ) : null,
+            live && React.createElement('p', { style: { fontSize: 12.5, color: 'var(--faint)', padding: '2px 0 14px' } }, 'Preview — notification preferences aren’t wired to your clinic yet.')))),
     );
   }
 
