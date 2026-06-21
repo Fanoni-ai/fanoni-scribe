@@ -367,6 +367,9 @@
     const [txnRet, setTxnRet] = React.useState(String(t.transcriptRetentionDays || 365));
     const { busy, save } = useTenantSave();
     const live = !!D.live;
+    /* BUG-027 — honest placeholder for clinic-profile fields the tenant API
+     * doesn't carry yet (specialty/NPI/default-template/note-format). */
+    const notSet = () => React.createElement('span', { style: { fontSize: 14, color: 'var(--faint)' } }, 'Not set');
     const onSave = () => save({
       name,
       documentationLanguage: lang,
@@ -386,12 +389,14 @@
         React.createElement(SRow, { label: 'Street address', sub: 'Appears on documents and claims', control: sInput({ value: address, onChange: setAddress }) }),
         React.createElement(SRow, { label: 'State of practice', sub: 'Drives state-specific consent and compliance text', control: sSelect({ value: stateP, options: US_STATES.map(s => ({ v: s, l: s || '— Select —' })), onChange: setStateP }) }),
         React.createElement(SRow, { label: 'Timezone', sub: "Schedule and “today” are computed in this zone", control: sSelect({ value: tz, options: TIMEZONES, onChange: setTz }) }),
-        React.createElement(SRow, { label: 'Specialty', control: sSelect({ value: 'Family medicine', options: ['Family medicine', 'Internal medicine', 'Pediatrics', 'Cardiology', 'Psychiatry'], disabled: live }) }),
-        React.createElement(SRow, { label: 'NPI', last: true, control: React.createElement('span', { className: 'mono', style: { fontSize: 14, color: 'var(--ink-2)' } }, '1356824099') })),
+        React.createElement(SRow, { label: 'Specialty', control: live ? notSet() : sSelect({ value: 'Family medicine', options: ['Family medicine', 'Internal medicine', 'Pediatrics', 'Cardiology', 'Psychiatry'], disabled: true }) }),
+        // BUG-027: no tenant field for NPI yet — show honest "Not set" on live,
+        // never a fabricated regulatory identifier.
+        React.createElement(SRow, { label: 'NPI', last: true, control: live ? notSet() : React.createElement('span', { className: 'mono', style: { fontSize: 14, color: 'var(--ink-2)' } }, '1356824099') })),
 
       React.createElement(SCard, { title: 'Note defaults', pad: '8px 28px 10px' },
-        React.createElement(SRow, { label: 'Default template', sub: 'Applied to new visits', control: sSelect({ value: 'SOAP — General', options: ['SOAP — General'], disabled: live }) }),
-        React.createElement(SRow, { label: 'Note format', control: sSelect({ value: 'SOAP', options: ['SOAP', 'APSO', 'Narrative'], disabled: live }) }),
+        React.createElement(SRow, { label: 'Default template', sub: 'Applied to new visits', control: live ? notSet() : sSelect({ value: 'SOAP — General', options: ['SOAP — General'], disabled: true }) }),
+        React.createElement(SRow, { label: 'Note format', control: live ? notSet() : sSelect({ value: 'SOAP', options: ['SOAP', 'APSO', 'Narrative'], disabled: true }) }),
         React.createElement(SRow, { label: 'Include citations', sub: 'Link note lines to transcript', control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement(SRow, { label: 'Auto-sign clean notes', sub: 'Sign when confidence > 95%', last: true, control: React.createElement(PreviewToggle, { on: false }) })),
 

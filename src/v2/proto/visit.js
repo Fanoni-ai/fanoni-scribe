@@ -109,6 +109,19 @@
   }
 
   function SoapNote({ chief, onCite, soap }) {
+    /* #126/BUG-026 — on a LIVE visit with no SOAP yet, render an honest empty
+     * state. The old `soap || D.soap` fell back to the design pack's mock Sofia
+     * asthma narrative (fabricated HPI/ROS/exam) on a real patient's chart. */
+    const live = !!D.live;
+    if (live && !soap) {
+      return React.createElement('div', { className: 'card', style: { overflow: 'hidden', alignSelf: 'start' } },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px', borderBottom: '1px solid var(--line)' } },
+          React.createElement('h3', { style: { fontSize: 17 } }, 'SOAP note'),
+          React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Standard SOAP')),
+        React.createElement('div', { style: { padding: '44px 24px', textAlign: 'center' } },
+          React.createElement('p', { style: { fontSize: 14.5, color: 'var(--muted)' } }, 'No SOAP note generated yet.'),
+          chief && chief !== '—' && React.createElement('p', { style: { fontSize: 13, color: 'var(--faint)', marginTop: 8 } }, `Chief complaint: ${chief}`)));
+    }
     const s = soap || D.soap;
     const Section = ({ title, cite, children }) => React.createElement('div', { style: { marginBottom: 22 } },
       React.createElement('div', { className: 'label-eyebrow', style: { color: 'var(--o-700)', fontSize: 11, letterSpacing: '0.55px', marginBottom: 8 } }, title, cite && React.createElement(CiteChip, { refs: cite, onClick: onCite ? () => onCite(cite.split(',').map(x => parseInt(x.trim(), 10))) : null })),
