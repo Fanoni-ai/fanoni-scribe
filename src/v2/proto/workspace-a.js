@@ -241,7 +241,10 @@
         rows.map((v, i) => {
           const p = D.byId(v.patient);
           if (!p) return null;
-          return React.createElement('button', { key: v.id, onClick: () => v.status === 'error' ? fx.toast('Retrying transcription', { body: `${p.name}'s recording is being re-processed.`, tone: 'warn' }) : openVisit(v.id), style: {
+          // #133 — error rows open the visit detail (real "Retry processing"
+          // button) instead of faking a "Retrying transcription" toast that
+          // never called the API. Every row now opens the visit.
+          return React.createElement('button', { key: v.id, onClick: () => openVisit(v.id), style: {
             display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '19px 22px', width: '100%', textAlign: 'left',
             border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', background: 'transparent', cursor: 'pointer' },
             onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',

@@ -22,7 +22,29 @@
       if (!D.live) { fx.toast('Preview mode', { body: 'Sign in to a live clinic to edit patients.', tone: 'info' }); return; }
       fx.openPatientForm('edit', p.id);
     };
-    const meds = { sofia: [['Albuterol HFA', '90 mcg \u00b7 2 puffs PRN'], ['Fluticasone', '110 mcg \u00b7 BID']], grace: [['Sumatriptan', '50 mg \u00b7 PO PRN']], david: [['Metformin', '1000 mg \u00b7 BID'], ['Lisinopril', '20 mg \u00b7 daily']], henry: [['Apixaban', '5 mg \u00b7 BID'], ['Metoprolol', '50 mg \u00b7 BID']] }[p.id] || [];
+    /* #130 \u2014 Medications: on live, fetch the patient's real meds from the API
+     * (GET /patients/:id/medications via the fanoniPatients bridge). The old
+     * per-id mock literal silently showed "None recorded" for real UUID
+     * patients who actually had meds. Preview/mock mode keeps sample data. */
+    const MOCK_MEDS = { sofia: [['Albuterol HFA', '90 mcg \u00b7 2 puffs PRN'], ['Fluticasone', '110 mcg \u00b7 BID']], grace: [['Sumatriptan', '50 mg \u00b7 PO PRN']], david: [['Metformin', '1000 mg \u00b7 BID'], ['Lisinopril', '20 mg \u00b7 daily']], henry: [['Apixaban', '5 mg \u00b7 BID'], ['Metoprolol', '50 mg \u00b7 BID']] };
+    const [meds, setMeds] = React.useState(D.live ? [] : (MOCK_MEDS[p.id] || []));
+    const [medsLoading, setMedsLoading] = React.useState(!!D.live);
+    React.useEffect(() => {
+      if (!D.live || !window.fanoniPatients || !window.fanoniPatients.medications) { setMedsLoading(false); return; }
+      let alive = true;
+      setMedsLoading(true);
+      window.fanoniPatients.medications(p.id)
+        .then((list) => {
+          if (!alive) return;
+          const rows = (list || [])
+            .filter((m) => m && m.status !== 'stopped' && m.status !== 'completed')
+            .map((m) => [m.name, [m.dose, m.route, m.frequency].filter(Boolean).join(' \u00b7 ')]);
+          setMeds(rows);
+        })
+        .catch(() => { if (alive) setMeds([]); })
+        .finally(() => { if (alive) setMedsLoading(false); });
+      return () => { alive = false; };
+    }, [p.id]);
     /* Latest vitals: only when the patient record actually carries vitals \u2014
      * never fabricated. Accepts the structured-vitals shape
      * { bp, hr, temp, spo2, wt, bmi }; renders only the keys present. */
@@ -58,11 +80,13 @@
           v[2] && React.createElement('span', { style: { fontSize: 11.5, fontWeight: 500, color: 'var(--faint)' } }, v[2]))))) : null;
 
     const medsCard = React.createElement(RailCard, { key: 'med', title: 'Medications', bodyStyle: { display: 'flex', flexDirection: 'column', gap: 10 } },
-      meds.length
-        ? meds.map((m, i) => React.createElement('div', { key: i },
-            React.createElement('div', { style: { fontWeight: 600, fontSize: 14, color: 'var(--ink-2)' } }, m[0]),
-            React.createElement('div', { className: 'mono', style: { fontSize: 12.5, color: 'var(--faint)', marginTop: 1 } }, m[1])))
-        : React.createElement('span', { style: { color: 'var(--faint)', fontSize: 13.5 } }, 'None recorded'));
+      medsLoading
+        ? React.createElement('span', { style: { color: 'var(--faint)', fontSize: 13.5 } }, 'Loading…')
+        : meds.length
+          ? meds.map((m, i) => React.createElement('div', { key: i },
+              React.createElement('div', { style: { fontWeight: 600, fontSize: 14, color: 'var(--ink-2)' } }, m[0]),
+              m[1] && React.createElement('div', { className: 'mono', style: { fontSize: 12.5, color: 'var(--faint)', marginTop: 1 } }, m[1])))
+          : React.createElement('span', { style: { color: 'var(--faint)', fontSize: 13.5 } }, 'None recorded'));
 
     return React.createElement('div', null,
       // breadcrumb (Figma: PATIENTS \u203a <name>)
