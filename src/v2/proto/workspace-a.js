@@ -245,7 +245,7 @@
           // button) instead of faking a "Retrying transcription" toast that
           // never called the API. Every row now opens the visit.
           return React.createElement('button', { key: v.id, onClick: () => openVisit(v.id), style: {
-            display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '19px 22px', width: '100%', textAlign: 'left',
+            display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', minHeight: 130, boxSizing: 'border-box', padding: '16px 22px', width: '100%', textAlign: 'left',
             border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', background: 'transparent', cursor: 'pointer' },
             onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
             onMouseLeave: e => e.currentTarget.style.background = 'transparent' },

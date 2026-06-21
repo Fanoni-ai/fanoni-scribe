@@ -54,6 +54,12 @@ describe('verifyCitations — span grounding', () => {
     expect(findings[0].severity).toBe('critical');
     expect(findings[0].blocking).toBe(true);
   });
+
+  it('accepts a clinical synonym: "Hyperlipidemia" cited to "managing your cholesterol" (BUG-032)', () => {
+    const tx = [u('DOCTOR', "We're managing your cholesterol.")];
+    const soap = { assessment: ['Hyperlipidemia'], assessmentSources: [[0]] };
+    expect(verifyCitations(soap, tx)).toHaveLength(0);
+  });
 });
 
 describe('checkDoseFidelity — the 5mg→50mg class of error', () => {
@@ -83,6 +89,12 @@ describe('checkDoseFidelity — the 5mg→50mg class of error', () => {
     const soap = { citations: { medications: [{ name: 'lisinopril', dose: '40 mg' }] } };
     const findings = checkDoseFidelity(soap, transcript);
     expect(findings[0].field).toBe('medications[0]');
+  });
+
+  it('matches digit-grouped doses: "1,000 milligrams" supports "1000 mg" (BUG-032)', () => {
+    const transcript = [u('DOCTOR', 'Continue metformin 1,000 milligrams twice daily.')];
+    const soap = { citations: { medications: [{ name: 'metformin', dose: '1000 mg' }] } };
+    expect(checkDoseFidelity(soap, transcript)).toHaveLength(0);
   });
 });
 

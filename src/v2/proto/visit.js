@@ -26,7 +26,14 @@
     const cit = (sp && sp.citations) || {};
     const structured = sp ? {
       icd: (sp.icd10 || []).map(c => ({ code: c.code, label: c.display, note: c.rationale || '', source: c.source, confidence: c.confidence, decision: c.decision })),
-      vitalsList: (cit.vitals || []).map(x => x.display),
+      /* #125 — billing codes the clinician attests to on sign. E/M + CPT are
+       * produced by the pipeline but were never surfaced for review. */
+      em: sp.em || null,
+      emRationale: sp.emRationale || '',
+      emDecision: sp.emDecision || null,
+      cpt: (sp.cpt || []).map(c => ({ code: c.code, display: c.display, modifier: c.modifier || '', rationale: c.rationale || '', decision: c.decision })),
+      // #136 — show the measured value + unit, not just the label.
+      vitalsList: (cit.vitals || []).map(x => (x.value != null && x.value !== '') ? `${x.display}: ${x.value}${x.unit ? ' ' + x.unit : ''}` : x.display),
       medsList: (cit.medications || []).map(m => ({ name: m.name, detail: m.dose || '' })),
       pmhList: (cit.pmh || []).map(x => x.display),
       familyList: (cit.familyHistory || []).map(f => ({ rel: f.relation, cond: f.condition, age: '' })),
@@ -103,6 +110,19 @@
   }
 
   function SoapNote({ chief, onCite, soap }) {
+    /* #126/BUG-026 — on a LIVE visit with no SOAP yet, render an honest empty
+     * state. The old `soap || D.soap` fell back to the design pack's mock Sofia
+     * asthma narrative (fabricated HPI/ROS/exam) on a real patient's chart. */
+    const live = !!D.live;
+    if (live && !soap) {
+      return React.createElement('div', { className: 'card', style: { overflow: 'hidden', alignSelf: 'start' } },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px', borderBottom: '1px solid var(--line)' } },
+          React.createElement('h3', { style: { fontSize: 17 } }, 'SOAP note'),
+          React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Standard SOAP')),
+        React.createElement('div', { style: { padding: '44px 24px', textAlign: 'center' } },
+          React.createElement('p', { style: { fontSize: 14.5, color: 'var(--muted)' } }, 'No SOAP note generated yet.'),
+          chief && chief !== '—' && React.createElement('p', { style: { fontSize: 13, color: 'var(--faint)', marginTop: 8 } }, `Chief complaint: ${chief}`)));
+    }
     const s = soap || D.soap;
     const Section = ({ title, cite, children }) => React.createElement('div', { style: { marginBottom: 22 } },
       React.createElement('div', { className: 'label-eyebrow', style: { color: 'var(--o-700)', fontSize: 11, letterSpacing: '0.55px', marginBottom: 8 } }, title, cite && React.createElement(CiteChip, { refs: cite, onClick: onCite ? () => onCite(cite.split(',').map(x => parseInt(x.trim(), 10))) : null })),
@@ -173,6 +193,40 @@
         .then(() => { announce(); if (window.fanoniReload) window.fanoniReload(); })
         .catch((e) => { setIcd(s => ({ ...s, [i]: undefined })); fx.toast('Could not save decision', { body: (e && e.message) || '', tone: 'warn' }); });
     };
+    /* #125 — E/M + CPT review. New/Established + the MDM level each code
+     * implies (CMS 2021), so the clinician sees WHY this level, not just a
+     * number. Accept/dismiss persists like ICD-10 (decision on soap). */
+    const EM_INFO = {
+      '99202': ['New patient', 'Straightforward MDM'], '99203': ['New patient', 'Low MDM'],
+      '99204': ['New patient', 'Moderate MDM'], '99205': ['New patient', 'High MDM'],
+      '99212': ['Established patient', 'Straightforward MDM'], '99213': ['Established patient', 'Low MDM'],
+      '99214': ['Established patient', 'Moderate MDM'], '99215': ['Established patient', 'High MDM'],
+    };
+    const [emDec, setEmDec] = React.useState(st.emDecision ? (st.emDecision === 'dismissed' ? 'rejected' : 'accepted') : undefined);
+    const [cptDec, setCptDec] = React.useState(() => {
+      const init = {}; (st.cpt || []).forEach((c, i) => { if (c.decision) init[i] = c.decision === 'dismissed' ? 'rejected' : 'accepted'; }); return init;
+    });
+    /* Persist a soap mutation (accept/dismiss) — same edit({soap}) path as ICD-10. */
+    const patchSoap = (mutate, revert, okMsg) => {
+      if (!live || !st._lv) { fx.toast(okMsg.title, { body: okMsg.body, tone: okMsg.tone }); return; }
+      const soap = JSON.parse(JSON.stringify(st._lv.soap)); mutate(soap);
+      window.fanoniVisits.edit(st._lv.id, { soap })
+        .then(() => { fx.toast(okMsg.title, { body: okMsg.body, tone: okMsg.tone }); if (window.fanoniReload) window.fanoniReload(); })
+        .catch((e) => { revert(); fx.toast('Could not save decision', { body: (e && e.message) || '', tone: 'warn' }); });
+    };
+    const decideEm = (status) => {
+      setEmDec(status);
+      patchSoap((soap) => { soap.emDecision = status === 'accepted' ? 'accepted' : 'dismissed'; }, () => setEmDec(undefined),
+        { title: status === 'accepted' ? 'E/M accepted' : 'E/M dismissed', body: `${st.em} ${status === 'accepted' ? 'confirmed for billing' : 'removed from the bill'}.`, tone: status === 'accepted' ? 'success' : 'warn' });
+    };
+    const decideCpt = (i, code, status) => {
+      setCptDec((s) => ({ ...s, [i]: status }));
+      patchSoap((soap) => { if (soap.cpt && soap.cpt[i]) soap.cpt[i].decision = status === 'accepted' ? 'accepted' : 'dismissed'; },
+        () => setCptDec((s) => ({ ...s, [i]: undefined })),
+        { title: status === 'accepted' ? 'CPT accepted' : 'CPT dismissed', body: `${code} ${status === 'accepted' ? 'added to the bill' : 'removed from suggestions'}.`, tone: status === 'accepted' ? 'success' : 'warn' });
+    };
+    const dxBasis = (st.icd || []).filter((_c, i) => icd[i] !== 'rejected').map((c) => c.code).join(', ');
+
     const VRow = ({ k, v, u }) => React.createElement('div', null,
       React.createElement('div', { className: 'label-eyebrow', style: { fontSize: 10.5 } }, k),
       React.createElement('div', { style: { fontWeight: 700, fontSize: 19, marginTop: 3 } }, v, u && React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginLeft: 3 } }, u)));
@@ -203,6 +257,41 @@
                     React.createElement('button', { onClick: () => decide(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
           })),
       ),
+      // #125 — Billing & coding: E/M level + CPT the clinician attests to.
+      live && (st.em || (st.cpt && st.cpt.length > 0)) && React.createElement('div', { className: 'card', style: { padding: 20, borderRadius: 'var(--r-lg)', marginBottom: 18 } },
+        React.createElement('div', { style: { marginBottom: 14 } },
+          React.createElement('h3', { style: { fontSize: 16, fontWeight: 600, color: 'var(--ink)' } }, 'Billing & coding'),
+          React.createElement('p', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 2 } }, 'You attest to these codes when you sign. Review the level and supporting diagnoses.')),
+        // E/M level row
+        st.em && (function () {
+          const info = EM_INFO[st.em] || ['Office visit', ''];
+          const status = emDec;
+          return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 12, background: 'var(--bg-2)', marginBottom: st.cpt && st.cpt.length ? 12 : 0, opacity: status === 'rejected' ? 0.5 : 1 } },
+            React.createElement('span', { className: 'mono', style: { flex: 'none', fontWeight: 700, fontSize: 13, color: 'var(--o-700)', background: '#eaf2fa', borderRadius: 8, padding: '5px 10px', textDecoration: status === 'rejected' ? 'line-through' : 'none' } }, st.em),
+            React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+              React.createElement('div', { style: { fontSize: 14, fontWeight: 600, color: 'var(--ink)' } }, `E/M · ${info[0]}`, info[1] && React.createElement('span', { style: { fontWeight: 500, color: 'var(--muted)' } }, ` · ${info[1]}`)),
+              React.createElement('p', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 } }, st.emRationale || 'No justification text was generated — confirm the level supports the documented MDM or time.'),
+              dxBasis && React.createElement('p', { style: { fontSize: 12, color: 'var(--faint)', marginTop: 3 } }, `Supporting Dx: ${dxBasis}`)),
+            status
+              ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
+              : React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+                  React.createElement('button', { onClick: () => decideEm('accepted'), className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
+                  React.createElement('button', { onClick: () => decideEm('rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
+        })(),
+        // CPT rows (procedures / orders performed in-visit)
+        (st.cpt || []).map((c, i) => {
+          const status = cptDec[i];
+          return React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 12, background: 'var(--bg-2)', marginTop: 10, opacity: status === 'rejected' ? 0.5 : 1 } },
+            React.createElement('span', { className: 'mono', style: { flex: 'none', fontWeight: 700, fontSize: 13, color: 'var(--o-700)', background: '#eaf2fa', borderRadius: 8, padding: '5px 10px', textDecoration: status === 'rejected' ? 'line-through' : 'none' } }, c.code, c.modifier && React.createElement('span', { style: { color: 'var(--muted)' } }, `-${c.modifier}`)),
+            React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+              React.createElement('div', { style: { fontSize: 14, fontWeight: 600, color: 'var(--ink)' } }, c.display),
+              c.rationale && React.createElement('p', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 } }, c.rationale)),
+            status
+              ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
+              : React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+                  React.createElement('button', { onClick: () => decideCpt(i, c.code, 'accepted'), className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
+                  React.createElement('button', { onClick: () => decideCpt(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
+        })),
       React.createElement('div', null,
         React.createElement(DataCard, { title: 'VITALS' },
           live

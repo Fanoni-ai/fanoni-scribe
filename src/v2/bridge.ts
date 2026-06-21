@@ -93,6 +93,9 @@ export interface FanoniAuthBridge {
 export interface FanoniData {
   live?: boolean;
   loadedAt?: number;
+  /* Team metric cards — live-derived (BUG-020). Undefined in mock/preview. */
+  teamPendingInvites?: number;
+  teamRolesInUse?: number;
   [key: string]: unknown;
 }
 
