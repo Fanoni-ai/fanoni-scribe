@@ -13,7 +13,7 @@
   }
 
   /* ---------- TEAM ---------- */
-  function Team() {
+  function Team({ go }) {
     const { role, seatsFull } = window.useApp();
     const canManage = window.can(role, 'teamManage');
     const roleTones = { brand: 'brand', neutral: 'plain', blue: 'blue', warn: 'warnDot' };
@@ -47,7 +47,7 @@
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
           React.createElement(Icon, { name: 'alert', size: 19, color: 'var(--o-600)' }),
           React.createElement('div', { style: { fontSize: 14.5 } }, React.createElement('b', { style: { color: 'var(--o-700)' } }, 'All 25 seats are in use.'), React.createElement('span', { style: { color: 'var(--ink-2)' } }, '  Upgrade your plan or remove a member to invite someone new.'))),
-        React.createElement('button', { className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Upgrade plan')),
+        window.can(role, 'billing') && React.createElement('button', { onClick: () => go('billing'), className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Upgrade plan')),
 
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 22 } },
         React.createElement(MetricCard, { icon: 'users', value: String(seatCount), label: 'MEMBERS' }),

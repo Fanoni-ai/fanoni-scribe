@@ -517,8 +517,10 @@
       // safety alerts (live visits) — critical alerts block signing
       lm && React.createElement(SafetyAlerts, { alerts: lm.alerts }),
 
-      // waveform
-      React.createElement('div', { style: { marginBottom: 18 } }, React.createElement(Waveform, { total: dur, seed: p.id.length + 5 })),
+      // decorative waveform — #134: only when the REAL audio player isn't shown,
+      // so it never implies it's visualizing the actual recording on a live visit.
+      !(lm && lm.lv && lm.lv.hasAudio && window.VisitAudioPlayer) &&
+        React.createElement('div', { style: { marginBottom: 18 } }, React.createElement(Waveform, { total: dur, seed: p.id.length + 5 })),
 
       // real audio player (#106) — only for live visits that actually have
       // uploaded audio; uses the server-stored duration (#104/#105).
