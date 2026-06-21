@@ -11,6 +11,7 @@ import {
   audit as auditApi,
   auth as authApi,
   billing as billingApi,
+  clinical as clinicalApi,
   forms as formsApi,
   notifications as notificationsApi,
   patients as patientsApi,
@@ -76,6 +77,7 @@ window.fanoniPatients = {
   get: (id: string) => patientsApi.get(id),
   create: (body: Parameters<typeof patientsApi.create>[0]) => patientsApi.create(body),
   update: (id: string, body: Parameters<typeof patientsApi.update>[1]) => patientsApi.update(id, body),
+  medications: (id: string) => clinicalApi.medications(id).then((r) => r.medications),
 };
 
 /* Phase 4 bridges: notifications, forms, billing, profile. Same pattern —
