@@ -62,8 +62,8 @@ services:
       GCP_FHIR_STORE:       ${GCP_FHIR_STORE:-}
       FHIR_BACKEND:         ${FHIR_BACKEND:-postgres}
       GEMINI_LOCATION:      ${GEMINI_LOCATION:-}
-      GEMINI_PRO_MODEL:     ${GEMINI_PRO_MODEL:-gemini-2.5-pro}
-      GEMINI_FLASH_MODEL:   ${GEMINI_FLASH_MODEL:-gemini-2.5-flash}
+      GEMINI_PRO_MODEL:     ${GEMINI_PRO_MODEL:-gemini-3.1-pro-preview}
+      GEMINI_FLASH_MODEL:   ${GEMINI_FLASH_MODEL:-gemini-3.5-flash}
       ICD10_PROVIDER:       ${ICD10_PROVIDER:-gemini}
       ANTHROPIC_API_KEY:    ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL:      ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
@@ -125,8 +125,8 @@ services:
       GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-us-central1}
       GOOGLE_APPLICATION_CREDENTIALS: /home/app/.config/gcloud/application_default_credentials.json
       GEMINI_LOCATION:      ${GEMINI_LOCATION:-}
-      GEMINI_PRO_MODEL:     ${GEMINI_PRO_MODEL:-gemini-2.5-pro}
-      GEMINI_FLASH_MODEL:   ${GEMINI_FLASH_MODEL:-gemini-2.5-flash}
+      GEMINI_PRO_MODEL:     ${GEMINI_PRO_MODEL:-gemini-3.1-pro-preview}
+      GEMINI_FLASH_MODEL:   ${GEMINI_FLASH_MODEL:-gemini-3.5-flash}
       ICD10_PROVIDER:       ${ICD10_PROVIDER:-gemini}
       ANTHROPIC_API_KEY:    ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL:      ${ANTHROPIC_MODEL:-claude-sonnet-4-5}

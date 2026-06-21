@@ -72,9 +72,9 @@ EHR (EncounterChartV2)                 fanoni-scribe API              Daily.co
 
 | Step | Model | Input | Output |
 |---|---|---|---|
-| 1. Transcription | `gemini-2.5-pro` (multimodal) | raw audio (webm/opus) | transcript text |
-| 2. Clinical extract | `gemini-2.5-pro` (structured) | transcript | structured JSON (HPI, ROS, Exam, A&P) |
-| 3. ICD-10 + E/M | `gemini-2.5-flash` or Claude | structured JSON | ICD-10 codes, E/M level |
+| 1. Transcription | `gemini-3.1-pro-preview` (multimodal) | raw audio (webm/opus) | transcript text |
+| 2. Clinical extract | `gemini-3.1-pro-preview` (structured) | transcript | structured JSON (HPI, ROS, Exam, A&P) |
+| 3. ICD-10 + E/M | `gemini-3.5-flash` or Claude | structured JSON | ICD-10 codes, E/M level |
 
 BullMQ worker runs steps 1–3 in sequence. Results land in `visits.soap` (JSONB column). Visit status transitions: `in-progress` → `processing` → `draft`.
 

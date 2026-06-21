@@ -39,15 +39,16 @@ const Env = z.object({
   GOOGLE_GENAI_VERTEX:      z.string().optional().transform((v) => v === 'true' || v === '1'),
   GOOGLE_CLOUD_PROJECT:     z.string().optional(),
   GOOGLE_CLOUD_LOCATION:    z.string().default('us-central1'),
-  /* Vertex location for GEMINI calls specifically. Gemini 3.x models
-   * (3.5-flash GA, 3.1-pro-preview) are served ONLY from the `global`
-   * endpoint — probing us-central1 returns 404 (verified 2026-06-09).
-   * Defaults to GOOGLE_CLOUD_LOCATION so existing 2.5 deployments are
-   * unchanged; set GEMINI_LOCATION=global to reach 3.x models. FHIR/GCS
-   * residency is unaffected (separate services, separate location). */
+  /* Vertex location for GEMINI calls specifically. The Gemini 3.x models
+   * we run (gemini-3.1-pro-preview, gemini-3.5-flash) are served ONLY from
+   * the `global` endpoint — probing us-central1 returns 404 (verified
+   * 2026-06-09). Deploy scripts 09/10 set GEMINI_LOCATION=global; this
+   * default falls back to GOOGLE_CLOUD_LOCATION only as a safety net (local
+   * dev uses the public GOOGLE_AI_API_KEY endpoint, where location is
+   * irrelevant). FHIR/GCS residency is unaffected (separate services). */
   GEMINI_LOCATION:          z.string().optional(),
-  GEMINI_PRO_MODEL:         z.string().default('gemini-2.5-pro'),
-  GEMINI_FLASH_MODEL:       z.string().default('gemini-2.5-flash'),
+  GEMINI_PRO_MODEL:         z.string().default('gemini-3.1-pro-preview'),
+  GEMINI_FLASH_MODEL:       z.string().default('gemini-3.5-flash'),
 
   // Step 3 (ICD-10 + E/M) provider.
   //  • 'gemini' (default) → Gemini Flash. Cheap, fast, single provider.
