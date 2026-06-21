@@ -190,13 +190,34 @@ function nestedNumArray(v: unknown): number[][] {
   return Array.isArray(v) ? v.map(numArray) : [];
 }
 
+/* Conservative clinical-term ↔ lay-term synonyms so a correct citation isn't
+ * flagged as "unsupported" just because the clinician used the everyday word
+ * (BUG-032: "Hyperlipidemia" citing "managing your cholesterol"). Kept narrow —
+ * each entry is a well-established equivalence, not a loose association. */
+const CLINICAL_SYNONYMS: Record<string, string[]> = {
+  hyperlipidemia: ['cholesterol', 'lipid', 'lipids', 'dyslipidemia'],
+  dyslipidemia: ['cholesterol', 'lipid', 'lipids', 'hyperlipidemia'],
+  hypertension: ['blood', 'pressure'],
+  hypertensive: ['blood', 'pressure'],
+  diabetes: ['sugar', 'sugars', 'glucose', 'glycemic'],
+  diabetic: ['sugar', 'sugars', 'glucose', 'glycemic'],
+  hyperglycemia: ['sugar', 'sugars', 'glucose'],
+  neuropathy: ['numbness', 'tingling'],
+  neuropathic: ['numbness', 'tingling'],
+};
+
 /** Does the cited span lexically support the claim? Supported iff at least one
- *  significant token of the claim appears in the referenced utterances. */
+ *  significant token of the claim — or a well-established clinical synonym of
+ *  it — appears in the referenced utterances. */
 function spanSupports(claimText: string, refText: string): boolean {
   const claimTokens = significantTokens(claimText);
   if (claimTokens.size === 0) return true; // nothing substantive to verify
   const refTokens = significantTokens(refText);
-  for (const t of claimTokens) if (refTokens.has(t)) return true;
+  for (const t of claimTokens) {
+    if (refTokens.has(t)) return true;
+    const syns = CLINICAL_SYNONYMS[t];
+    if (syns && syns.some((s) => refTokens.has(s))) return true;
+  }
   return false;
 }
 
@@ -264,7 +285,9 @@ const NUMBER_WORDS: Record<string, number> = {
  *  "one thousand" match SOAP doses written as "500" / "1000". Handles the
  *  common "<tens> <unit>" and "<n> hundred/thousand" dictation patterns. */
 function normalizeSpokenNumbers(text: string): string {
-  let out = text.toLowerCase();
+  // Strip digit-grouping commas first: ASR/dictation often writes "1,000 mg"
+  // for a SOAP dose stored as "1000 mg" (BUG-032 false positive).
+  let out = text.toLowerCase().replace(/(?<=\d),(?=\d{3}\b)/g, '');
   // "<a> hundred|thousand [<b>]"  e.g. "five hundred", "one thousand", "five hundred twenty"
   out = out.replace(
     /\b(one|two|three|four|five|six|seven|eight|nine)\s+(hundred|thousand)(?:\s+(?:and\s+)?(\w+))?\b/g,

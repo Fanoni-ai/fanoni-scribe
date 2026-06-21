@@ -32,7 +32,8 @@
       emRationale: sp.emRationale || '',
       emDecision: sp.emDecision || null,
       cpt: (sp.cpt || []).map(c => ({ code: c.code, display: c.display, modifier: c.modifier || '', rationale: c.rationale || '', decision: c.decision })),
-      vitalsList: (cit.vitals || []).map(x => x.display),
+      // #136 — show the measured value + unit, not just the label.
+      vitalsList: (cit.vitals || []).map(x => (x.value != null && x.value !== '') ? `${x.display}: ${x.value}${x.unit ? ' ' + x.unit : ''}` : x.display),
       medsList: (cit.medications || []).map(m => ({ name: m.name, detail: m.dose || '' })),
       pmhList: (cit.pmh || []).map(x => x.display),
       familyList: (cit.familyHistory || []).map(f => ({ rel: f.relation, cond: f.condition, age: '' })),
