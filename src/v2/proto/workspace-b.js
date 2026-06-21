@@ -21,6 +21,12 @@
     const [menu, setMenu] = React.useState(null);     // member index
     const [modal, setModal] = React.useState(null);   // { type, m }
     const seatCount = seatsFull ? 25 : (D.team ? D.team.length : 5);
+    /* BUG-020: live-derive the metric cards. Pending invites comes from
+     * team_invites (D.teamPendingInvites); roles-in-use is the distinct
+     * member roles. Mock/preview keeps the design pack's illustrative values. */
+    const live = !!D.live;
+    const pendingInvites = live ? (D.teamPendingInvites ?? 0) : 1;
+    const rolesInUse = live ? (D.teamRolesInUse ?? new Set((D.team || []).map((m) => m.role)).size) : 4;
 
     const MenuItem = ({ icon, label, danger, onClick }) => React.createElement('button', { onClick, style: {
       display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '9px 12px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -45,8 +51,8 @@
 
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 22 } },
         React.createElement(MetricCard, { icon: 'users', value: String(seatCount), label: 'MEMBERS' }),
-        React.createElement(MetricCard, { icon: 'bell', value: '1', label: 'PENDING INVITES' }),
-        React.createElement(MetricCard, { icon: 'shield', value: '4', label: 'ROLES IN USE' }),
+        React.createElement(MetricCard, { icon: 'bell', value: String(pendingInvites), label: 'PENDING INVITES' }),
+        React.createElement(MetricCard, { icon: 'shield', value: String(rolesInUse), label: 'ROLES IN USE' }),
         React.createElement(MetricCard, { icon: 'user', value: `${seatCount} / 25`, label: 'SEAT CAPACITY', accent: seatsFull }),
       ),
       React.createElement('style', null, `@media (max-width: 820px){
