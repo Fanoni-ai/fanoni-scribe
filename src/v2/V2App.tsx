@@ -21,6 +21,8 @@ import { loadLiveData } from './live-data';
 import { ForgotPassword, ResetPassword, AcceptInvite } from './auth-screens';
 import { LegalDoc } from './legal';
 import { RecordFlowLive } from './RecordFlowLive';
+import { PatientFormModal } from './PatientFormModal';
+import './VisitAudioPlayer';   // registers window.VisitAudioPlayer for proto/visit.js
 
 import './globals';            // window.React — MUST precede proto imports
 import './theme.css';          // design tokens/styles, scoped to .fanoni-v2
@@ -122,6 +124,7 @@ export default function V2App() {
   const realRole = user ? user.role.toLowerCase() : DEFAULTS.role;
   const role = previewRole ?? realRole;
   const [recording, setRecording] = useState<string | boolean | null>(null);
+  const [patientForm, setPatientForm] = useState<{ mode: 'add' | 'edit'; patientId?: string } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   /* ---- auth bridge for the design's SignIn / SignUp screens ---- */
@@ -208,13 +211,17 @@ export default function V2App() {
       void signOut().finally(() => { navigate('/', { replace: true }); });
       return;
     }
+    /* absolute paths (e.g. '/visits?tab=draft') navigate verbatim so screens
+     * can deep-link into a filtered view; bare ids map through ROUTE_PATH. */
+    if (id.startsWith('/')) { navigate(id); return; }
     navigate(ROUTE_PATH[id] ?? '/dashboard');
   };
   const openVisit = (id: string) => navigate(`/visits/${id}`);
   const openTemplate = (id: string) => navigate(`/templates/${id}`);
   const openPatient = (id: string) => navigate(`/patients/${id}`);
   const startRecording = (pid?: string) => setRecording(pid || true);
-  const fx = { toast, startRecording, openPatient, openVisit, go };
+  const openPatientForm = (mode: 'add' | 'edit', patientId?: string) => setPatientForm({ mode, patientId });
+  const fx = { toast, startRecording, openPatient, openVisit, openPatientForm, go };
 
   let body;
   if (route === 'landing') body = h(w.Landing, { go });
@@ -244,7 +251,7 @@ export default function V2App() {
     else if (route === 'audit') inner = h(w.AuditLog, { go });
     else if (route === 'billing') inner = h(w.Billing, { go });
     else if (route === 'profile') inner = h(w.UserProfile, { go });
-    else if (route === 'visits') inner = h(w.Visits, { go, openVisit });
+    else if (route === 'visits') inner = h(w.Visits, { go, openVisit, initialTab: new URLSearchParams(location.search).get('tab') ?? '' });
     else if (route === 'patients') inner = h(w.Patients, { go, openVisit });
     else if (route === 'team') inner = h(w.Team, { go, openVisit });
     else if (route === 'analytics') inner = h(w.Analytics, { go, openVisit });
@@ -267,6 +274,17 @@ export default function V2App() {
               setRecording(null);
               toast('Draft saved', { body: 'The note is ready to review and sign.' });
               openVisit(newVisitId);
+            },
+          }),
+          patientForm != null && h(PatientFormModal, {
+            mode: patientForm.mode,
+            patientId: patientForm.patientId,
+            onClose: () => setPatientForm(null),
+            onSaved: (id: string, name: string) => {
+              const adding = patientForm.mode === 'add';
+              setPatientForm(null);
+              toast(adding ? 'Patient added' : 'Patient updated', { body: name });
+              if (adding && id) openPatient(id);
             },
           }),
           h(w.ToastHost, null),

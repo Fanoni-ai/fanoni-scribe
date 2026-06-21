@@ -134,8 +134,15 @@
       if (!agree || busy) return;
       const bridge = window.fanoniAuth;
       if (!bridge) { go('dashboard'); return; }
+      /* Client-side validation mirrors the API's SignupInput (#95) so a too-short
+       * password etc. shows an actionable message here instead of bouncing off
+       * the server as a generic "Request failed (400)". */
+      if (clinic.trim().length < 2) { setErr('Enter your clinic name (at least 2 characters).'); return; }
+      if (name.trim().length < 2) { setErr('Enter your name (at least 2 characters).'); return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { setErr('Enter a valid email address.'); return; }
+      if (password.length < 12) { setErr('Password must be at least 12 characters.'); return; }
       setBusy(true); setErr(null);
-      bridge.signUp({ clinicName: clinic, name, email, password })
+      bridge.signUp({ clinicName: clinic.trim(), name: name.trim(), email: email.trim(), password })
         .then(() => go('dashboard'))
         .catch((e) => { setErr((e && e.message) || 'Sign-up failed.'); setBusy(false); });
     };

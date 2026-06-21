@@ -17,11 +17,14 @@ export type RecorderState = 'idle' | 'requesting' | 'recording' | 'stopped' | 'd
 
 export interface RecorderResult {
   state: RecorderState;
+  paused: boolean;
   durationMs: number;
   levels: number[];
   error: string | null;
   start(): Promise<void>;
   stop(): Promise<{ blob: Blob; mime: string; durationMs: number }>;
+  pause(): void;
+  resume(): void;
   cancel(): void;
 }
 
@@ -47,6 +50,7 @@ const NUM_LEVEL_BUCKETS = 32;
 
 export function useRecorder(): RecorderResult {
   const [state, setState]       = useState<RecorderState>('idle');
+  const [paused, setPaused]     = useState(false);
   const [durationMs, setDur]    = useState(0);
   const [levels, setLevels]     = useState<number[]>(() => new Array(NUM_LEVEL_BUCKETS).fill(0));
   const [error, setError]       = useState<string | null>(null);
@@ -55,6 +59,12 @@ export function useRecorder(): RecorderResult {
   const recorderRef   = useRef<MediaRecorder | null>(null);
   const chunksRef     = useRef<Blob[]>([]);
   const startedAtRef  = useRef<number>(0);
+  /* Pause accounting: durationMs is wall-clock since start MINUS the time
+   * spent paused, so a paused recorder freezes its timer (and captures no
+   * audio while paused). pauseStartRef is the in-progress pause's start;
+   * pausedAccumRef is the total completed paused time. */
+  const pauseStartRef = useRef<number>(0);
+  const pausedAccumRef = useRef<number>(0);
   const mimeRef       = useRef<string>('');
   const audioCtxRef   = useRef<AudioContext | null>(null);
   const analyserRef   = useRef<AnalyserNode | null>(null);
@@ -80,7 +90,10 @@ export function useRecorder(): RecorderResult {
   const start = useCallback(async () => {
     setError(null);
     setState('requesting');
+    setPaused(false);
     setDur(0);
+    pauseStartRef.current = 0;
+    pausedAccumRef.current = 0;
     chunksRef.current = [];
     levelBufRef.current = new Array(NUM_LEVEL_BUCKETS).fill(0);
     setLevels(levelBufRef.current.slice());
@@ -122,7 +135,9 @@ export function useRecorder(): RecorderResult {
     rec.addEventListener('stop', () => {
       const finalMime = mime || rec.mimeType || 'audio/webm';
       const blob = new Blob(chunksRef.current, { type: finalMime });
-      const durMs = Date.now() - startedAtRef.current;
+      // discount any paused time (including an in-progress pause) from the duration
+      const extraPause = pauseStartRef.current ? Date.now() - pauseStartRef.current : 0;
+      const durMs = Date.now() - startedAtRef.current - pausedAccumRef.current - extraPause;
       cleanup();
       stopResolveRef.current?.({ blob, mime: finalMime, durationMs: durMs });
       stopResolveRef.current = null;
@@ -160,8 +175,12 @@ export function useRecorder(): RecorderResult {
     const buf = new Uint8Array(analyserRef.current?.fftSize ?? 0);
     let bucket = 0;
     const tick = () => {
-      if (!recorderRef.current || recorderRef.current.state !== 'recording') return;
-      setDur(Date.now() - startedAtRef.current);
+      const r = recorderRef.current;
+      // keep the RAF loop alive while paused (state === 'paused') so resume
+      // picks straight back up; only stop it once the recorder is inactive.
+      if (!r || r.state === 'inactive') return;
+      if (r.state !== 'recording') { rafRef.current = requestAnimationFrame(tick); return; }
+      setDur(Date.now() - startedAtRef.current - pausedAccumRef.current);
       if (analyserRef.current) {
         analyserRef.current.getByteTimeDomainData(buf);
         let peak = 0;
@@ -188,8 +207,32 @@ export function useRecorder(): RecorderResult {
       stopResolveRef.current = resolve;
       stopRejectRef.current = reject;
       setState('stopped');
+      setPaused(false);
       rec.stop(); // triggers the 'stop' event handler above
     });
+  }, []);
+
+  /* Pause/resume halt audio capture without ending the session — nothing is
+   * recorded while paused, so the room can hold a private aside mid-visit. */
+  const pause = useCallback(() => {
+    const rec = recorderRef.current;
+    if (rec && rec.state === 'recording') {
+      try { rec.pause(); } catch { /* ignore */ }
+      pauseStartRef.current = Date.now();
+      setPaused(true);
+    }
+  }, []);
+
+  const resume = useCallback(() => {
+    const rec = recorderRef.current;
+    if (rec && rec.state === 'paused') {
+      if (pauseStartRef.current) {
+        pausedAccumRef.current += Date.now() - pauseStartRef.current;
+        pauseStartRef.current = 0;
+      }
+      try { rec.resume(); } catch { /* ignore */ }
+      setPaused(false);
+    }
   }, []);
 
   const cancel = useCallback(() => {
@@ -199,10 +242,13 @@ export function useRecorder(): RecorderResult {
     }
     cleanup();
     setState('idle');
+    setPaused(false);
     setDur(0);
+    pauseStartRef.current = 0;
+    pausedAccumRef.current = 0;
   }, [cleanup]);
 
-  return { state, durationMs, levels, error, start, stop, cancel };
+  return { state, paused, durationMs, levels, error, start, stop, pause, resume, cancel };
 }
 
 export function fmtRecordingTime(ms: number): string {

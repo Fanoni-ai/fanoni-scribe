@@ -338,7 +338,7 @@
         err && React.createElement('div', { role: 'alert', style: { padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13.5, marginBottom: 14 } }, err),
         React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 12 } },
           React.createElement('button', { onClick: onClose, className: 'btn btn-ghost' }, 'Cancel'),
-          React.createElement('button', { onClick: save, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, React.createElement(Icon, { name: 'check', size: 15 }), busy ? 'Saving…' : 'Sign amendment'))));
+          React.createElement('button', { onClick: save, disabled: !canSave, className: 'btn btn-primary', style: canSave ? null : { opacity: .5, cursor: 'not-allowed' } }, React.createElement(Icon, { name: 'check', size: 15 }), busy ? 'Saving…' : 'Sign amendment'))));
   }
 
   function VisitDetail({ visitId, go }) {
@@ -430,6 +430,11 @@
 
       // waveform
       React.createElement('div', { style: { marginBottom: 18 } }, React.createElement(Waveform, { total: dur, seed: p.id.length + 5 })),
+
+      // real audio player (#106) — only for live visits that actually have
+      // uploaded audio; uses the server-stored duration (#104/#105).
+      lm && lm.lv && lm.lv.hasAudio && window.VisitAudioPlayer &&
+        React.createElement(window.VisitAudioPlayer, { visitId: lm.lv.id, durationSec: lm.lv.durationSec, mime: lm.lv.audioMime }),
 
       inFlight
         ? React.createElement('div', { className: 'card', style: { padding: 48, textAlign: 'center' } },

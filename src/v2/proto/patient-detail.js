@@ -16,6 +16,12 @@
     const role = window.useRole();
     const p = D.byId(patientId) || D.patients[0];
     const visits = D.visits.filter(v => v.patient === p.id);
+
+    /* #97 — Edit patient via the full intake modal (PatientFormModal). */
+    const editPatient = () => {
+      if (!D.live) { fx.toast('Preview mode', { body: 'Sign in to a live clinic to edit patients.', tone: 'info' }); return; }
+      fx.openPatientForm('edit', p.id);
+    };
     const meds = { sofia: [['Albuterol HFA', '90 mcg \u00b7 2 puffs PRN'], ['Fluticasone', '110 mcg \u00b7 BID']], grace: [['Sumatriptan', '50 mg \u00b7 PO PRN']], david: [['Metformin', '1000 mg \u00b7 BID'], ['Lisinopril', '20 mg \u00b7 daily']], henry: [['Apixaban', '5 mg \u00b7 BID'], ['Metoprolol', '50 mg \u00b7 BID']] }[p.id] || [];
     /* Latest vitals: only when the patient record actually carries vitals \u2014
      * never fabricated. Accepts the structured-vitals shape
@@ -72,7 +78,7 @@
           React.createElement('h1', { style: { fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em' } }, p.name),
           React.createElement('div', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)', marginTop: 4 } }, `${p.sex} \u00b7 ${p.dob} \u00b7 ${p.age}y \u00b7 MRN ${p.mrn}`)),
         window.can(role, 'create') && React.createElement('button', { onClick: () => fx.startRecording(p.id), className: 'btn btn-primary' }, React.createElement(Icon, { name: 'mic', size: 16 }), 'New visit'),
-        React.createElement('button', { className: 'btn btn-quiet' }, React.createElement(Icon, { name: 'edit', size: 15 }), 'Edit')),
+        window.can(role, 'editPatients') && React.createElement('button', { onClick: editPatient, className: 'btn btn-quiet' }, React.createElement(Icon, { name: 'edit', size: 15 }), 'Edit')),
 
       // two-column layout: LEFT = visit history (flex:1), RIGHT = 372px summary rail
       React.createElement('div', { className: 'v2-pd-cols', style: { display: 'flex', gap: 16, alignItems: 'flex-start' } },

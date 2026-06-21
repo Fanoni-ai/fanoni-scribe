@@ -97,7 +97,7 @@
           React.createElement('div', { style: { fontSize: 15 } },
             React.createElement('b', { style: { color: 'var(--o-700)' } }, `${drafts.length} unsigned ${drafts.length === 1 ? 'note' : 'notes'}`), React.createElement('span', { style: { color: 'var(--ink-2)' } }, `  \u00b7  ${draftNames}`)),
         ),
-        React.createElement('button', { onClick: () => go('visits'), className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Review now'),
+        React.createElement('button', { onClick: () => go('/visits?tab=draft'), className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Review now'),
       ),
 
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: 20, alignItems: 'stretch' } },
@@ -113,7 +113,7 @@
                 : `You have ${N.today} ${N.today === 1 ? 'visit' : 'visits'} on today's schedule. ${N.signed} signed so far${N.pctSigned >= 50 ? ' — nice pace.' : '.'}`),
             React.createElement('div', { style: { display: 'flex', gap: 12, marginTop: 26, alignItems: 'center' } },
               window.can(role, 'create') && React.createElement('button', { onClick: () => fx.startRecording(), className: 'btn', style: { background: '#fff', color: 'var(--o-700)' } }, React.createElement(Icon, { name: 'plus', size: 17 }), 'New visit'),
-              React.createElement('button', { onClick: () => go('visits'), className: 'btn', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.22)' } }, isReadOnly ? 'View visits' : 'Review drafts'),
+              React.createElement('button', { onClick: () => go(isReadOnly ? 'visits' : '/visits?tab=draft'), className: 'btn', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.22)' } }, isReadOnly ? 'View visits' : 'Review drafts'),
               isReadOnly && React.createElement('span', { className: 'badge', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.25)', padding: '8px 13px', fontSize: 13 } }, React.createElement(Icon, { name: 'eye', size: 15 }), 'Read-only'),
             ),
             React.createElement('div', { style: { display: 'flex', gap: 12, marginTop: 26 } }, miniStat(String(N.today), 'TODAY'), miniStat(String(N.signed), 'SIGNED'), miniStat(String(N.week), 'THIS WEEK')),
@@ -180,17 +180,25 @@
   }
 
   /* ---------- VISITS ---------- */
-  function Visits({ openVisit }) {
+  function Visits({ openVisit, initialTab }) {
     const role = window.useRole();
     const fx = window.useFx();
-    const [tab, setTab] = React.useState('all');
+    const TAB_IDS = ['all', 'draft', 'signed', 'error'];
+    const [tab, setTab] = React.useState(TAB_IDS.includes(initialTab) ? initialTab : 'all');
+    /* deep-link support (#108/#112): dashboard "Review drafts" / "Review now"
+     * navigate to /visits?tab=draft — sync the active tab when that changes. */
+    React.useEffect(() => { if (TAB_IDS.includes(initialTab)) setTab(initialTab); }, [initialTab]);
+    // provider filter (#110): a real dropdown over the distinct providers
+    const [prov, setProv] = React.useState('all');
+    const [provOpen, setProvOpen] = React.useState(false);
+    const providers = Array.from(new Set(D.visits.map(v => v.provider).filter(x => x && x !== '—')));
     const tabs = [
       { id: 'all', label: 'All visits', n: D.visits.length },
       { id: 'draft', label: 'Drafts', n: D.visits.filter(v => v.status === 'draft').length },
       { id: 'signed', label: 'Signed', n: D.visits.filter(v => v.status === 'signed').length },
       { id: 'error', label: 'Errors', n: D.visits.filter(v => v.status === 'error').length },
     ];
-    const rows = D.visits.filter(v => tab === 'all' ? true : v.status === tab);
+    const rows = D.visits.filter(v => (tab === 'all' || v.status === tab) && (prov === 'all' || v.provider === prov));
     const cols = '150px 240px 300px 160px 110px 120px 28px';
 
     return React.createElement('div', null,
@@ -210,7 +218,15 @@
         ),
         React.createElement('div', { style: { display: 'flex', gap: 10 } },
           React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, React.createElement(Icon, { name: 'calendar', size: 16, color: 'var(--muted)' }), 'Last 7 days'),
-          React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'All providers', React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
+          React.createElement('div', { style: { position: 'relative' } },
+            React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' }, onClick: () => setProvOpen(o => !o) },
+              prov === 'all' ? 'All providers' : prov, React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
+            provOpen && React.createElement('div', { className: 'card', style: { position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 30, minWidth: 200, padding: 6, boxShadow: 'var(--sh-lg)' } },
+              ['all'].concat(providers).map(pv => React.createElement('button', { key: pv, onClick: () => { setProv(pv); setProvOpen(false); }, style: {
+                display: 'block', width: '100%', textAlign: 'left', padding: '9px 12px', borderRadius: 8, border: 'none',
+                background: prov === pv ? 'var(--surface-2)' : 'transparent', cursor: 'pointer', fontSize: 14, color: 'var(--ink-2)', fontWeight: prov === pv ? 600 : 500 } },
+                pv === 'all' ? 'All providers' : pv))),
+          ),
         ),
       ),
       React.createElement('div', { className: 'card', style: { overflow: 'hidden' } },
@@ -248,37 +264,37 @@
     const fx = window.useFx();
     const mobile = useIsMobile();
     const [q, setQ] = React.useState('');
-    const [adding, setAdding] = React.useState(false);
+    const [recentFirst, setRecentFirst] = React.useState(true);
     const cols = '1.3fr 1.6fr 1.1fr 150px 28px';
-    const list = D.patients.filter(p => !q.trim() || (p.name + ' ' + p.mrn + ' ' + p.dob).toLowerCase().includes(q.toLowerCase()));
-    // #46 — quick add. A full intake modal is future work; this captures the
-    // two required fields (name + MRN) and creates a real patient.
-    const addPatient = async () => {
+    const filtered = D.patients.filter(p => !q.trim() || (p.name + ' ' + p.mrn + ' ' + p.dob).toLowerCase().includes(q.toLowerCase()));
+    // recency = the patient's most recent visit timestamp (from D.visits._live)
+    const lastVisitTs = {};
+    for (const v of D.visits) {
+      const ts = v._live && v._live.startedAt ? new Date(v._live.startedAt).getTime() : 0;
+      if (ts > (lastVisitTs[v.patient] || 0)) lastVisitTs[v.patient] = ts;
+    }
+    const list = filtered.slice().sort((a, b) => {
+      const d = (lastVisitTs[b.id] || 0) - (lastVisitTs[a.id] || 0);
+      return recentFirst ? d : -d;
+    });
+    // #96 — full intake modal (PatientFormModal, mounted at the app level).
+    const addPatient = () => {
       if (!D.live) { fx.toast('Preview mode', { body: 'Sign in to a live clinic to add patients.', tone: 'info' }); return; }
-      const name = window.prompt('Patient full name'); if (!name || !name.trim()) return;
-      const mrn = window.prompt('Medical record number (MRN)'); if (!mrn || !mrn.trim()) return;
-      setAdding(true);
-      try {
-        const p = await window.fanoniPatients.create({ name: name.trim(), mrn: mrn.trim() });
-        if (window.fanoniReload) await window.fanoniReload();
-        fx.toast('Patient added', { body: name.trim(), tone: 'success' });
-        if (p && p.id && fx.openPatient) fx.openPatient(p.id);
-      } catch (e) {
-        fx.toast('Could not add patient', { body: (e && e.message) || '', tone: 'error' });
-      } finally { setAdding(false); }
+      fx.openPatientForm('add');
     };
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Patients', sub: `${D.patients.length} patients in your clinic`,
         actions: [
           window.isReadOnly(role) && React.createElement('span', { key: 'r', style: { alignSelf: 'center' } }, React.createElement(window.ReadOnlyPill)),
-          window.can(role, 'editPatients') && React.createElement('button', { key: 'a', onClick: addPatient, disabled: adding, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), adding ? 'Adding…' : 'Add patient'),
+          window.can(role, 'editPatients') && React.createElement('button', { key: 'a', onClick: addPatient, className: 'btn btn-primary' }, React.createElement(Icon, { name: 'plus', size: 17 }), 'Add patient'),
         ] }),
       React.createElement('div', { style: { display: 'flex', gap: 12, marginBottom: 20 } },
         React.createElement('div', { style: { flex: 1, position: 'relative' } },
           React.createElement(Icon, { name: 'search', size: 17, color: 'var(--faint)', style: { position: 'absolute', left: 15, top: '50%', transform: 'translateY(-50%)' } }),
           React.createElement('input', { className: 'field', value: q, onChange: e => setQ(e.target.value), placeholder: 'Search by name, date of birth, or MRN\u2026', style: { paddingLeft: 44 } })),
         React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'All providers', React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
-        React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'Recent first', React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
+        // sort toggle (#111): newest-visit-first vs oldest-first
+        React.createElement('button', { className: 'btn btn-ghost', style: { fontWeight: 500, color: 'var(--ink-2)' }, onClick: () => setRecentFirst(v => !v) }, recentFirst ? 'Recent first' : 'Oldest first', React.createElement(Icon, { name: 'chevD', size: 15, color: 'var(--muted)' })),
       ),
       // Mobile (<=820px): real card layout \u2014 avatar + name + "sex \u00b7 age \u00b7 MRN" +
       // chevron, then a wrapped pill row of conditions + allergies. The desktop

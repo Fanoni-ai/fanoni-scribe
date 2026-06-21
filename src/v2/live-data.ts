@@ -46,6 +46,7 @@ window.fanoniVisits = {
   edit: (id: string, body: Parameters<typeof visitsApi.edit>[1]) => visitsApi.edit(id, body),
   transcribe: (id: string) => visitsApi.transcribe(id),
   audioUrl: (id: string) => visitsApi.audioUrl(id),
+  audioBlobUrl: (id: string) => visitsApi.audioBlobUrl(id),
 };
 
 /* Bridges for the proto screens that write back (Settings / Team /
@@ -71,6 +72,7 @@ window.fanoniAnalytics = {
   exportCsvUrl: (params?: { from?: string; to?: string }) => analyticsApi.exportCsvUrl(params),
 };
 window.fanoniPatients = {
+  get: (id: string) => patientsApi.get(id),
   create: (body: Parameters<typeof patientsApi.create>[0]) => patientsApi.create(body),
   update: (id: string, body: Parameters<typeof patientsApi.update>[1]) => patientsApi.update(id, body),
 };

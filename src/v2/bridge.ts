@@ -29,6 +29,7 @@ export interface FanoniVisitsBridge {
   edit(id: string, body: any): Promise<any>;
   transcribe(id: string): Promise<any>;
   audioUrl(id: string): string;
+  audioBlobUrl(id: string): Promise<string>;
 }
 export interface FanoniTenantBridge {
   save(patch: any): Promise<any>;
@@ -50,6 +51,7 @@ export interface FanoniAnalyticsBridge {
   exportCsvUrl(params?: { from?: string; to?: string }): string;
 }
 export interface FanoniPatientsBridge {
+  get(id: string): Promise<any>;
   create(body: any): Promise<any>;
   update(id: string, body: any): Promise<any>;
 }
@@ -110,6 +112,11 @@ declare global {
     fanoniAuth?: FanoniAuthBridge;
     fanoniReload?: () => Promise<void> | void;
     fanoniToast?: (message: string, opts?: unknown) => void;
+    /* React component (registered by VisitAudioPlayer.tsx) that proto/visit.js
+     * mounts via React.createElement — declared here so a typo can't compile
+     * silently (gotcha #20). */
+    VisitAudioPlayer?: (props: { visitId: string; durationSec: number | null; mime?: string | null }) => unknown;
+    PatientFormModal?: (props: { mode: 'add' | 'edit'; patientId?: string; onClose: () => void; onSaved: (id: string, name: string) => void }) => unknown;
     FANONI_GOOGLE?: boolean;
     FANONI_LIVE_BUILD?: boolean;
   }

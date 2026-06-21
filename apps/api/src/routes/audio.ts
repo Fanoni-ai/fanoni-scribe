@@ -69,14 +69,22 @@ audioRouter.post('/:visitId/audio', requireRole('Owner', 'Admin', 'Provider'), u
 
       const stored = await storage.put(req.user!.tid, req.params.visitId, req.file!.buffer, req.file!.mimetype);
 
+      // #104/#105 — the client sends the recorder's wall-clock duration. It is
+      // authoritative: `NOW() - started_at` overcounts (it includes the setup +
+      // consent time before capture began) and the WebM container's own
+      // duration header is famously corrupt for MediaRecorder blobs.
+      const rawDur = (req.body as { durationSec?: unknown } | undefined)?.durationSec;
+      const n = rawDur == null || rawDur === '' ? NaN : Number(rawDur);
+      const clientDurationSec = Number.isFinite(n) && n > 0 && n < 24 * 3600 ? Math.round(n) : null;
+
       await client.query(
         `UPDATE visits
             SET audio_path = $1, audio_mime = $2, audio_bytes = $3, audio_sha256 = $4,
                 ended_at = NOW(),
-                duration_sec = COALESCE(duration_sec, EXTRACT(EPOCH FROM (NOW() - started_at))::int),
+                duration_sec = COALESCE($6::int, duration_sec, EXTRACT(EPOCH FROM (NOW() - started_at))::int),
                 updated_at = NOW()
           WHERE id = $5`,
-        [stored.path, req.file!.mimetype, stored.bytes, stored.sha256, req.params.visitId],
+        [stored.path, req.file!.mimetype, stored.bytes, stored.sha256, req.params.visitId, clientDurationSec],
       );
       return stored;
     });
@@ -103,13 +111,56 @@ audioRouter.get('/:visitId/audio', async (req, res, next) => {
     if (!audio) throw new HttpError(404, 'not-found', 'Visit not found');
     if (!audio.audio_path) throw new HttpError(404, 'not-found', 'No audio for this visit');
 
+    const size = await storage.size(audio.audio_path);
+    res.setHeader('Content-Type', audio.audio_mime ?? 'audio/webm');
+    // #102 — advertise Range support. Without it, Chromium's <audio> element
+    // frequently fails to play (or plays silent) a streamed MediaRecorder
+    // WebM/Opus blob that has no seekable duration cue.
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    // A Range request asks for a byte window — honor it with a 206 so the
+    // browser can seek. Audit only the opening request (start === 0 or a
+    // full GET) so seeking doesn't flood the audit log with 'audio.played'.
+    const rangeHeader = req.headers.range;
+    const m = rangeHeader ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
+    if (m) {
+      let start: number;
+      let end: number;
+      if (m[1] === '' && m[2] !== '') {
+        // suffix range `bytes=-N` → the LAST N bytes (RFC 7233 §2.1)
+        const n = parseInt(m[2], 10);
+        start = Math.max(0, size - n);
+        end = size - 1;
+      } else {
+        start = m[1] ? parseInt(m[1], 10) : 0;
+        end = m[2] ? parseInt(m[2], 10) : size - 1;
+      }
+      if (Number.isNaN(start)) start = 0;
+      if (Number.isNaN(end) || end >= size) end = size - 1;
+      if (start > end || start >= size) {
+        res.status(416).setHeader('Content-Range', `bytes */${size}`).end();
+        return;
+      }
+      if (start === 0) {
+        await writeAudit({
+          tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+          action: 'audio.played', targetKind: 'visit', targetId: req.params.visitId,
+          outcome: 'success', req,
+        });
+      }
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      storage.stream(audio.audio_path, { start, end }).pipe(res);
+      return;
+    }
+
     await writeAudit({
       tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
       action: 'audio.played', targetKind: 'visit', targetId: req.params.visitId,
       outcome: 'success', req,
     });
-
-    res.setHeader('Content-Type', audio.audio_mime ?? 'audio/webm');
+    res.setHeader('Content-Length', String(size));
     storage.stream(audio.audio_path).pipe(res);
   } catch (err) { next(err); }
 });

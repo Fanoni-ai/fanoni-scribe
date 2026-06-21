@@ -431,7 +431,7 @@ function RecordStep({ visit, mode, onDone, onError }: {
     try {
       setUploading(true);
       const result = await rec.stop();
-      await visitsApi.uploadAudio(visit.id, result.blob, result.mime);
+      await visitsApi.uploadAudio(visit.id, result.blob, result.mime, result.durationMs);
       await visitsApi.transcribe(visit.id);
       onDone();
     } catch (e) {
@@ -454,28 +454,39 @@ function RecordStep({ visit, mode, onDone, onError }: {
   }
 
   const live = rec.state === 'recording';
+  const capturing = live && !rec.paused;   // mic is actively recording audio
   return (
     <>
-      <Head title={mode === 'dictate' ? 'Dictating' : 'Recording'} sub={`${visit.patientName} · say "stop recording" anytime to pause the room.`} />
+      <Head title={mode === 'dictate' ? 'Dictating' : 'Recording'} sub={`${visit.patientName} · audio only — pause or stop anytime.`} />
       {micBlocked && (
         <Muted style={{ marginBottom: 14 }} >
           Microphone unavailable ({rec.error ?? 'permission denied'}) — you can still upload an audio file below.
         </Muted>
       )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '22px 20px', borderRadius: 14, background: 'var(--surface-2)', marginBottom: 18 }}>
-        <span style={{ width: 14, height: 14, borderRadius: '50%', background: live ? 'var(--danger, #dc2626)' : 'var(--faint)', animation: live ? 'pulse 1.2s ease-in-out infinite' : undefined }} />
+        <span style={{ width: 14, height: 14, borderRadius: '50%', background: capturing ? 'var(--danger, #dc2626)' : 'var(--faint)', animation: capturing ? 'pulse 1.2s ease-in-out infinite' : undefined }} />
         <span className="mono" style={{ fontSize: 28, fontWeight: 700, letterSpacing: '0.02em' }}>{fmtRecordingTime(rec.durationMs)}</span>
+        {rec.paused && <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--muted)' }}>PAUSED</span>}
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 3, height: 36 }}>
           {rec.levels.map((lvl, i) => (
-            <span key={i} style={{ flex: 1, height: live ? `${10 + lvl * 85}%` : '18%', borderRadius: 2, background: 'var(--o-300)', opacity: live ? 0.9 : 0.4, transition: 'height .15s' }} />
+            <span key={i} style={{ flex: 1, height: capturing ? `${10 + lvl * 85}%` : '18%', borderRadius: 2, background: 'var(--o-300)', opacity: capturing ? 0.9 : 0.4, transition: 'height .15s' }} />
           ))}
         </div>
       </div>
       {!confirming ? (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-          <button className="btn btn-primary" style={{ padding: '13px 24px', fontSize: 15 }} disabled={!live} onClick={() => setConfirming(true)}>
-            Stop &amp; generate note
-          </button>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button className="btn btn-ghost" style={{ padding: '13px 22px', fontSize: 15 }} disabled={!live}
+              onClick={() => (rec.paused ? rec.resume() : rec.pause())}>
+              {rec.paused ? 'Resume' : 'Pause'}
+            </button>
+            {/* Stop halts capture immediately (pauses the mic), THEN asks to
+              * confirm — the room is never recorded during the dialog. */}
+            <button className="btn btn-primary" style={{ padding: '13px 24px', fontSize: 15 }} disabled={!live}
+              onClick={() => { rec.pause(); setConfirming(true); }}>
+              Stop &amp; generate note
+            </button>
+          </div>
           <label style={{ fontSize: 13, color: 'var(--muted)', cursor: uploading ? 'default' : 'pointer' }}>
             or <span style={{ color: 'var(--o-700)', fontWeight: 600 }}>upload an audio file</span> instead
             <input type="file" accept="audio/*" data-testid="v2-upload-audio" style={{ display: 'none' }} disabled={uploading}
@@ -484,9 +495,9 @@ function RecordStep({ visit, mode, onDone, onError }: {
         </div>
       ) : (
         <div style={{ textAlign: 'center' }}>
-          <Muted style={{ marginBottom: 12 }}>End the visit and draft the note from this recording?</Muted>
+          <Muted style={{ marginBottom: 12 }}>Recording paused. End the visit and draft the note, or keep recording?</Muted>
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
-            <button className="btn btn-ghost" disabled={uploading} onClick={() => setConfirming(false)}>Keep recording</button>
+            <button className="btn btn-ghost" disabled={uploading} onClick={() => { rec.resume(); setConfirming(false); }}>Keep recording</button>
             <button className="btn btn-primary" disabled={uploading} onClick={stopAndUpload}>{uploading ? 'Uploading…' : 'End visit'}</button>
           </div>
         </div>

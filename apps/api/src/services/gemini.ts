@@ -202,6 +202,13 @@ Rules:
  - Transcribe ONLY what was said. Do not summarize.
  - Diarize accurately. The first voice greeting the patient is the DOCTOR
    unless the participant list says otherwise.
+ - A clinical visit has AT LEAST TWO speakers. NEVER attribute every utterance
+   to a single speaker. The clinician (DOCTOR) asks questions, gives
+   instructions, and summarizes; the PATIENT (or guardian) describes symptoms
+   and answers. Alternate the speaker label as the conversation turns.
+ - If unsure who is speaking on a line, infer from content — questions /
+   orders / counseling are the DOCTOR; symptom descriptions / answers are the
+   PATIENT — rather than defaulting the whole transcript to one label.
  - When an INTERPRETER is present: keep their literal translation as the
    utterance text, BUT label them INTERPRETER. The semantic content is
    attributed by the downstream extract step.
@@ -297,37 +304,81 @@ export async function transcribe(
   const effectiveParticipants: Participant[] = isDictate
     ? [{ role: 'DOCTOR' }]
     : participants;
-  const userPrompt = isDictate
+  const baseUserPrompt = isDictate
     ? `This audio is a doctor dictating a visit note in monologue. There is no patient or other speaker. Transcribe verbatim. Output JSON only.`
-    : `${participantsLine(participants)}\n\nTranscribe the recording. Output JSON only.`;
-  const res = await c.models.generateContent({
-    model: env.GEMINI_PRO_MODEL,
-    contents: [{
-      role: 'user',
-      parts: [
-        { inlineData: { mimeType: mime, data: audio.toString('base64') } },
-        { text: userPrompt },
-      ],
-    }],
-    config: {
-      systemInstruction: isDictate ? DICTATE_SYSTEM : TRANSCRIBE_SYSTEM,
-      responseMimeType: 'application/json',
-      responseSchema: buildTranscribeSchema(effectiveParticipants),
-      temperature: 0.1,
-      maxOutputTokens: 8192,
-    },
-  });
+    : `${participantsLine(participants)}\n\nTranscribe the recording. Attribute every utterance to the correct speaker. Output JSON only.`;
 
-  const text = res.text;
-  if (!text) throw new Error('Gemini returned no text for transcript');
+  const run = async (extra?: string): Promise<TranscriptUtterance[]> => {
+    const res = await c.models.generateContent({
+      model: env.GEMINI_PRO_MODEL,
+      contents: [{
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: mime, data: audio.toString('base64') } },
+          { text: extra ? `${baseUserPrompt}\n\n${extra}` : baseUserPrompt },
+        ],
+      }],
+      config: {
+        systemInstruction: isDictate ? DICTATE_SYSTEM : TRANSCRIBE_SYSTEM,
+        responseMimeType: 'application/json',
+        responseSchema: buildTranscribeSchema(effectiveParticipants),
+        temperature: 0.1,
+        maxOutputTokens: 8192,
+      },
+    });
+    const text = res.text;
+    if (!text) throw new Error('Gemini returned no text for transcript');
+    try {
+      const parsed = JSON.parse(text) as { transcript: TranscriptUtterance[] };
+      return parsed.transcript ?? [];
+    } catch (err) {
+      log.error('gemini transcribe JSON parse failed', { err: (err as Error).message, sample: text.slice(0, 240) });
+      throw new Error('Gemini returned invalid JSON for transcript');
+    }
+  };
 
-  try {
-    const parsed = JSON.parse(text) as { transcript: TranscriptUtterance[] };
-    return parsed.transcript ?? [];
-  } catch (err) {
-    log.error('gemini transcribe JSON parse failed', { err: (err as Error).message, sample: text.slice(0, 240) });
-    throw new Error('Gemini returned invalid JSON for transcript');
+  const expectedRoles = effectiveParticipants.length > 0
+    ? new Set(effectiveParticipants.map((p) => p.role)).size
+    : 2; // default roster = DOCTOR + PATIENT
+
+  let transcript = await run();
+
+  /* #103 — a conversational visit whose transcript collapses to a SINGLE
+   * speaker label is the diarization failure QA reported ("sometimes only the
+   * patient is labeled"). Re-prompt ONCE with an explicit correction and keep
+   * whichever pass attributes more distinct speakers. The guard is
+   * deterministic and only fires on the degenerate single-speaker result, so
+   * it costs nothing on the happy path. */
+  if (needsRediarization(transcript, expectedRoles, isDictate)) {
+    const only = transcript[0]?.speaker;
+    log.warn('transcribe: single-speaker result for a conversation — re-diarizing', {
+      utterances: transcript.length, onlySpeaker: only, expectedRoles,
+    });
+    const retry = await run(
+      `IMPORTANT: your previous attempt labeled EVERY utterance as "${only}". ` +
+      `That is incorrect for a multi-speaker clinical visit. Re-transcribe and ` +
+      `correctly attribute each utterance — the clinician (DOCTOR) asks questions ` +
+      `and gives guidance; the PATIENT and any guardian/interpreter describe ` +
+      `symptoms and answer. Use the declared roles. Output JSON only.`,
+    );
+    if (distinctSpeakers(retry) > distinctSpeakers(transcript)) transcript = retry;
   }
+
+  return transcript;
+}
+
+/* #103 diarization guard — pure, unit-tested helpers (no model call). */
+export function distinctSpeakers(transcript: TranscriptUtterance[]): number {
+  return new Set(transcript.map((u) => u.speaker)).size;
+}
+/** True when a conversational (non-dictation) transcript with >= 2 expected
+ *  roles collapsed to a single speaker label — the signal to re-diarize. */
+export function needsRediarization(
+  transcript: TranscriptUtterance[],
+  expectedRoles: number,
+  isDictate: boolean,
+): boolean {
+  return !isDictate && expectedRoles >= 2 && transcript.length >= 2 && distinctSpeakers(transcript) === 1;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
