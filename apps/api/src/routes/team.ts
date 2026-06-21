@@ -65,6 +65,10 @@ const InviteInput = z.object({
   role:  z.enum(['Owner', 'Admin', 'Provider', 'Reviewer']),
 });
 
+/* Seat cap for clinics without a paid subscription (pilot). When a Stripe
+ * subscription exists, tenant_billing.seats is the authoritative cap instead. */
+const PILOT_SEAT_LIMIT = 25;
+
 /* POST /api/team/invite — create a single invite token + email it.
  *
  * Single-invite shape for now; bulk (array) lands in PR 2 with the
@@ -107,6 +111,27 @@ teamRouter.post('/invite', requireRole('Owner', 'Admin'), async (req, res, next)
     if (pending) {
       throw new HttpError(409, 'invite-pending',
         `A pending invite already exists for ${input.email}. Resend or cancel the existing one first.`);
+    }
+
+    // Seat-limit enforcement (#55): active members + outstanding invites must
+    // stay under the tenant's seat cap (purchased subscription seats, else the
+    // pilot default). Blocks at the limit with 402.
+    const seat = await withTenant(req.user!.tid, async (client) => {
+      const { rows: [m] } = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM users WHERE tenant_id = $1 AND COALESCE(status, 'active') = 'active'`,
+        [req.user!.tid]);
+      const { rows: [p] } = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM team_invites
+          WHERE tenant_id = $1 AND accepted_at IS NULL AND cancelled_at IS NULL`,
+        [req.user!.tid]);
+      const { rows: [b] } = await client.query<{ seats: number | null }>(
+        `SELECT seats FROM tenant_billing WHERE tenant_id = $1`, [req.user!.tid]);
+      const purchased = Number(b?.seats ?? 0);
+      return { used: Number(m.n) + Number(p.n), cap: purchased > 0 ? purchased : PILOT_SEAT_LIMIT };
+    });
+    if (seat.used >= seat.cap) {
+      throw new HttpError(402, 'seat-limit',
+        `All ${seat.cap} seats are in use. Remove a member or upgrade your plan before inviting someone new.`);
     }
 
     // Mint the invite.

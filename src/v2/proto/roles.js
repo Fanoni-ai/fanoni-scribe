@@ -25,8 +25,10 @@
   const can = (role, cap) => (MATRIX[cap] || []).includes(role);
   const isReadOnly = (role) => role === 'reviewer';
 
-  // which routes a role may open (others -> 403). Unlisted routes = allowed.
-  const ROUTE_CAP = { audit: 'audit', billing: 'billing' };
+  // which routes a role may open (others -> NoAccess). Unlisted routes = allowed.
+  // #50 — Settings + Team were openable by Provider/Reviewer even though their
+  // writes 403 server-side; gate the whole route so they see NoAccess instead.
+  const ROUTE_CAP = { audit: 'audit', billing: 'billing', settings: 'settingsClinic', team: 'teamManage' };
   const routeAllowed = (role, route) => { const cap = ROUTE_CAP[route]; return cap ? can(role, cap) : true; };
 
   const RoleCtx = React.createContext({ role: 'owner', seatsFull: false });

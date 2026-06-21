@@ -77,7 +77,17 @@
           React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--o-600)' } }), 'Doctor'),
           React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--o-300)' } }), 'Patient'),
         ),
-        React.createElement('button', { onClick: () => fx.toast('Transcript copied', { tone: 'info' }), className: 'btn btn-quiet', style: { fontSize: 13.5, padding: '7px 12px' } }, React.createElement(Icon, { name: 'copy', size: 15 }), 'Copy'),
+        React.createElement('button', { onClick: () => {
+          // #45 — actually copy the transcript (was a toast with no copy).
+          const text = lines.map(l => `${l.who === 'doctor' ? 'DOCTOR' : 'PATIENT'} [${l.t}]: ${l.text}`).join('\n');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text)
+              .then(() => fx.toast('Transcript copied', { tone: 'info' }))
+              .catch(() => fx.toast('Could not copy', { body: 'Clipboard access was blocked.', tone: 'warn' }));
+          } else {
+            fx.toast('Copy not supported', { body: 'This browser blocks clipboard access.', tone: 'warn' });
+          }
+        }, className: 'btn btn-quiet', style: { fontSize: 13.5, padding: '7px 12px' } }, React.createElement(Icon, { name: 'copy', size: 15 }), 'Copy'),
       ),
       React.createElement('div', { style: { maxHeight: 560, overflowY: 'auto' } },
         lines.map((l, i) => {
