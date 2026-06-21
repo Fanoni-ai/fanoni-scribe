@@ -59,8 +59,13 @@
               React.createElement('h2', { className: 'serif', style: { fontSize: 22, fontWeight: 700, marginTop: 8 } }, planLabel),
               React.createElement('p', { style: { color: 'rgba(255,255,255,.85)', marginTop: 6, fontSize: 14.5 } }, renewText)),
             React.createElement('div', { style: { textAlign: 'right' } },
-              React.createElement('div', { style: { fontSize: 36, fontWeight: 700 } }, '$245', React.createElement('span', { style: { fontSize: 15, fontWeight: 500, opacity: .8 } }, '/mo')),
-              React.createElement('div', { style: { fontSize: 13, color: 'rgba(255,255,255,.8)', marginTop: 2 } }, '5 seats \u00d7 $49'))),
+              // BUG-022: the live API exposes no price/amount, so show the real
+              // seat count in live mode; keep the rich $/seat mock for preview.
+              live
+                ? React.createElement('div', { style: { fontSize: 22, fontWeight: 700 } }, `${b.seats || 0} active ${(b.seats === 1) ? 'seat' : 'seats'}`)
+                : React.createElement(React.Fragment, null,
+                    React.createElement('div', { style: { fontSize: 36, fontWeight: 700 } }, '$245', React.createElement('span', { style: { fontSize: 15, fontWeight: 500, opacity: .8 } }, '/mo')),
+                    React.createElement('div', { style: { fontSize: 13, color: 'rgba(255,255,255,.8)', marginTop: 2 } }, '5 seats \u00d7 $49')))),
           React.createElement('div', { style: { position: 'relative', display: 'flex', gap: 12, marginTop: 22, flexWrap: 'wrap' } },
             (live && !b.configured)
               ? React.createElement('span', { className: 'badge', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '8px 14px', fontSize: 13.5 } }, 'Included during pilot \u2014 self-serve billing is coming soon')
@@ -76,19 +81,29 @@
           !live && usageRow('Storage', '', 31, '6.2 / 20 GB'))),
       // (b) two-column row \u2014 payment method (left) + next invoice (right)
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'stretch', marginBottom: 20 } },
-        // payment method
+        // payment method — BUG-022: the live API carries no card data. Show the
+        // real state (portal-managed with a subscription, or none) in live mode;
+        // keep the mock Visa card only for preview.
         React.createElement(Bill, { title: 'Payment method' },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)' } },
-            React.createElement('div', { style: { width: 46, height: 32, borderRadius: 7, background: 'linear-gradient(135deg, var(--o-500), var(--o-700))', display: 'grid', placeItems: 'center', flex: 'none' } }, React.createElement(Icon, { name: 'card', size: 18, color: '#fff' })),
-            React.createElement('div', { style: { flex: 1 } }, React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, 'Visa ending 4242'), React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Expires 09 / 2028')),
-            (b.configured && isOwner && b.hasSubscription) && React.createElement('button', { onClick: openPortal, className: 'btn btn-ghost' }, 'Update'))),
-        // next invoice
+          (live && !b.hasSubscription)
+            ? React.createElement('div', { style: { padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)', color: 'var(--muted)', fontSize: 13.5 } }, 'No payment method on file — added when you start a subscription.')
+            : React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)' } },
+                React.createElement('div', { style: { width: 46, height: 32, borderRadius: 7, background: 'linear-gradient(135deg, var(--o-500), var(--o-700))', display: 'grid', placeItems: 'center', flex: 'none' } }, React.createElement(Icon, { name: 'card', size: 18, color: '#fff' })),
+                React.createElement('div', { style: { flex: 1 } },
+                  React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, live ? 'Card on file' : 'Visa ending 4242'),
+                  React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, live ? 'Managed in the billing portal' : 'Expires 09 / 2028')),
+                (isOwner && b.hasSubscription) && React.createElement('button', { onClick: openPortal, className: 'btn btn-ghost' }, 'Update'))),
+        // next invoice — BUG-022: no amount from the live API. With a live
+        // subscription show the renew date (amount lives in the portal); with
+        // no subscription show an honest empty state; preview keeps the mock.
         React.createElement(Bill, { title: 'Next invoice' },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-            React.createElement('div', { style: { flex: 1 } },
-              React.createElement('div', { style: { fontSize: 24, fontWeight: 700, color: 'var(--ink)' } }, '$245.00'),
-              React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 3 } }, renewText)),
-            b.hasSubscription && React.createElement('span', { className: 'badge', style: { color: 'var(--ok)', background: 'var(--ok-bg)', border: '1px solid var(--ok-line)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--ok)' } }), 'Auto-pay on'))),
+          (live && !b.hasSubscription)
+            ? React.createElement('div', { style: { color: 'var(--muted)', fontSize: 13.5 } }, 'No upcoming invoice.')
+            : React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                React.createElement('div', { style: { flex: 1 } },
+                  React.createElement('div', { style: { fontSize: 24, fontWeight: 700, color: 'var(--ink)' } }, live ? renewText : '$245.00'),
+                  !live && React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 3 } }, renewText)),
+                b.hasSubscription && React.createElement('span', { className: 'badge', style: { color: 'var(--ok)', background: 'var(--ok-bg)', border: '1px solid var(--ok-line)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--ok)' } }), 'Auto-pay on'))),
       ),
       // (c) invoices \u2014 FULL WIDTH list
       React.createElement(Bill, { pad: 0 },
