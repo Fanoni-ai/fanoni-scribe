@@ -11,6 +11,7 @@ import {
   audit as auditApi,
   auth as authApi,
   billing as billingApi,
+  clinical as clinicalApi,
   forms as formsApi,
   notifications as notificationsApi,
   patients as patientsApi,
@@ -24,6 +25,7 @@ import {
   type ApiForm,
   type ApiNotification,
   type ApiPatient,
+  type ApiTeamInvite,
   type ApiUser,
   type ApiVisit,
 } from '../lib/api';
@@ -75,6 +77,7 @@ window.fanoniPatients = {
   get: (id: string) => patientsApi.get(id),
   create: (body: Parameters<typeof patientsApi.create>[0]) => patientsApi.create(body),
   update: (id: string, body: Parameters<typeof patientsApi.update>[1]) => patientsApi.update(id, body),
+  medications: (id: string) => clinicalApi.medications(id).then((r) => r.medications),
 };
 
 /* Phase 4 bridges: notifications, forms, billing, profile. Same pattern —
@@ -210,7 +213,7 @@ export interface LiveData {
 export async function loadLiveData(user: ApiUser): Promise<void> {
   const canAudit = user.role === 'Owner' || user.role === 'Admin';
 
-  const [visitsRes, patientsRes, teamRes, auditRes, tenantRes, notifsRes, formsRes, billingRes, meRes] =
+  const [visitsRes, patientsRes, teamRes, auditRes, tenantRes, notifsRes, formsRes, billingRes, meRes, invitesRes] =
     await Promise.allSettled([
       visitsApi.list({ limit: 200 }).then((r) => r.visits),
       patientsApi.list().then((r) => r.patients),
@@ -221,6 +224,10 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
       formsApi.list().then((r) => r.forms),
       billingApi.get(),
       authApi.me(),
+      /* Pending invites live in the separate team_invites table (Owner/Admin
+       * only, same gate as the roster + audit). Best-effort — non-admins and
+       * any failure fall through to 0 so the Team metric never shows a mock. */
+      canAudit ? teamApi.listInvites().then((r) => r.invites) : Promise.resolve<ApiTeamInvite[]>([]),
     ]);
 
   /* S1: the core clinical fetches failing means we have nothing real to
@@ -313,6 +320,12 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
     isSelf: m.id === user.id,
   }));
 
+  /* Team metric cards — derived from live data (BUG-020). Pending invites
+   * come from team_invites; roles-in-use is the distinct active-member roles. */
+  const apiInvites = invitesRes.status === 'fulfilled' ? invitesRes.value : [];
+  const teamPendingInvites = apiInvites.length;
+  const teamRolesInUse = new Set(team.map((m) => m.role)).size;
+
   const audit = apiAudit.map((e) => ({
     ts: `${fmtDate(e.at)} · ${fmtTime(e.at)}`,
     who: e.actorName ?? 'System',
@@ -385,6 +398,7 @@ export async function loadLiveData(user: ApiUser): Promise<void> {
    * pack's sample until W2. */
   Object.assign(data, {
     patients, visits, schedule, activity, icdCodes, team, audit, byId,
+    teamPendingInvites, teamRolesInUse,
     /* Phase 4 live surfaces */
     notifications, notifUnread, forms, billing, profile,
     /* full tenant settings — Settings screen + record-flow consent

@@ -450,7 +450,7 @@ export async function runTranscribePipeline(ctx: PipelineActor): Promise<Pipelin
         medications:   extract.medications.map((m) => ({ name: m.name, dose: m.dose, sources: m.sources ?? [] })),
         allergies:     extract.allergies.map((a) => ({ substance: a.substance, sources: a.sources ?? [] })),
         familyHistory: extract.familyHistory.map((f) => ({ relation: f.relation, condition: f.condition, sources: f.sources ?? [] })),
-        vitals:        extract.vitals.map((v)   => ({ code: v.code, display: v.display, sources: v.sources ?? [] })),
+        vitals:        extract.vitals.map((v)   => ({ code: v.code, display: v.display, value: v.value, unit: v.unit, sources: v.sources ?? [] })),
       },
     };
 

@@ -13,7 +13,7 @@
   }
 
   /* ---------- TEAM ---------- */
-  function Team() {
+  function Team({ go }) {
     const { role, seatsFull } = window.useApp();
     const canManage = window.can(role, 'teamManage');
     const roleTones = { brand: 'brand', neutral: 'plain', blue: 'blue', warn: 'warnDot' };
@@ -21,6 +21,12 @@
     const [menu, setMenu] = React.useState(null);     // member index
     const [modal, setModal] = React.useState(null);   // { type, m }
     const seatCount = seatsFull ? 25 : (D.team ? D.team.length : 5);
+    /* BUG-020: live-derive the metric cards. Pending invites comes from
+     * team_invites (D.teamPendingInvites); roles-in-use is the distinct
+     * member roles. Mock/preview keeps the design pack's illustrative values. */
+    const live = !!D.live;
+    const pendingInvites = live ? (D.teamPendingInvites ?? 0) : 1;
+    const rolesInUse = live ? (D.teamRolesInUse ?? new Set((D.team || []).map((m) => m.role)).size) : 4;
 
     const MenuItem = ({ icon, label, danger, onClick }) => React.createElement('button', { onClick, style: {
       display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '9px 12px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -41,12 +47,12 @@
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
           React.createElement(Icon, { name: 'alert', size: 19, color: 'var(--o-600)' }),
           React.createElement('div', { style: { fontSize: 14.5 } }, React.createElement('b', { style: { color: 'var(--o-700)' } }, 'All 25 seats are in use.'), React.createElement('span', { style: { color: 'var(--ink-2)' } }, '  Upgrade your plan or remove a member to invite someone new.'))),
-        React.createElement('button', { className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Upgrade plan')),
+        window.can(role, 'billing') && React.createElement('button', { onClick: () => go('billing'), className: 'btn', style: { background: '#fff', color: 'var(--o-700)', border: '1px solid #f0d9b6' } }, 'Upgrade plan')),
 
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 22 } },
         React.createElement(MetricCard, { icon: 'users', value: String(seatCount), label: 'MEMBERS' }),
-        React.createElement(MetricCard, { icon: 'bell', value: '1', label: 'PENDING INVITES' }),
-        React.createElement(MetricCard, { icon: 'shield', value: '4', label: 'ROLES IN USE' }),
+        React.createElement(MetricCard, { icon: 'bell', value: String(pendingInvites), label: 'PENDING INVITES' }),
+        React.createElement(MetricCard, { icon: 'shield', value: String(rolesInUse), label: 'ROLES IN USE' }),
         React.createElement(MetricCard, { icon: 'user', value: `${seatCount} / 25`, label: 'SEAT CAPACITY', accent: seatsFull }),
       ),
       React.createElement('style', null, `@media (max-width: 820px){
@@ -361,6 +367,9 @@
     const [txnRet, setTxnRet] = React.useState(String(t.transcriptRetentionDays || 365));
     const { busy, save } = useTenantSave();
     const live = !!D.live;
+    /* BUG-027 — honest placeholder for clinic-profile fields the tenant API
+     * doesn't carry yet (specialty/NPI/default-template/note-format). */
+    const notSet = () => React.createElement('span', { style: { fontSize: 14, color: 'var(--faint)' } }, 'Not set');
     const onSave = () => save({
       name,
       documentationLanguage: lang,
@@ -380,12 +389,14 @@
         React.createElement(SRow, { label: 'Street address', sub: 'Appears on documents and claims', control: sInput({ value: address, onChange: setAddress }) }),
         React.createElement(SRow, { label: 'State of practice', sub: 'Drives state-specific consent and compliance text', control: sSelect({ value: stateP, options: US_STATES.map(s => ({ v: s, l: s || '— Select —' })), onChange: setStateP }) }),
         React.createElement(SRow, { label: 'Timezone', sub: "Schedule and “today” are computed in this zone", control: sSelect({ value: tz, options: TIMEZONES, onChange: setTz }) }),
-        React.createElement(SRow, { label: 'Specialty', control: sSelect({ value: 'Family medicine', options: ['Family medicine', 'Internal medicine', 'Pediatrics', 'Cardiology', 'Psychiatry'], disabled: live }) }),
-        React.createElement(SRow, { label: 'NPI', last: true, control: React.createElement('span', { className: 'mono', style: { fontSize: 14, color: 'var(--ink-2)' } }, '1356824099') })),
+        React.createElement(SRow, { label: 'Specialty', control: live ? notSet() : sSelect({ value: 'Family medicine', options: ['Family medicine', 'Internal medicine', 'Pediatrics', 'Cardiology', 'Psychiatry'], disabled: true }) }),
+        // BUG-027: no tenant field for NPI yet — show honest "Not set" on live,
+        // never a fabricated regulatory identifier.
+        React.createElement(SRow, { label: 'NPI', last: true, control: live ? notSet() : React.createElement('span', { className: 'mono', style: { fontSize: 14, color: 'var(--ink-2)' } }, '1356824099') })),
 
       React.createElement(SCard, { title: 'Note defaults', pad: '8px 28px 10px' },
-        React.createElement(SRow, { label: 'Default template', sub: 'Applied to new visits', control: sSelect({ value: 'SOAP — General', options: ['SOAP — General'], disabled: live }) }),
-        React.createElement(SRow, { label: 'Note format', control: sSelect({ value: 'SOAP', options: ['SOAP', 'APSO', 'Narrative'], disabled: live }) }),
+        React.createElement(SRow, { label: 'Default template', sub: 'Applied to new visits', control: live ? notSet() : sSelect({ value: 'SOAP — General', options: ['SOAP — General'], disabled: true }) }),
+        React.createElement(SRow, { label: 'Note format', control: live ? notSet() : sSelect({ value: 'SOAP', options: ['SOAP', 'APSO', 'Narrative'], disabled: true }) }),
         React.createElement(SRow, { label: 'Include citations', sub: 'Link note lines to transcript', control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement(SRow, { label: 'Auto-sign clean notes', sub: 'Sign when confidence > 95%', last: true, control: React.createElement(PreviewToggle, { on: false }) })),
 

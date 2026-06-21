@@ -54,6 +54,7 @@ export interface FanoniPatientsBridge {
   get(id: string): Promise<any>;
   create(body: any): Promise<any>;
   update(id: string, body: any): Promise<any>;
+  medications(id: string): Promise<any[]>;
 }
 export interface FanoniNotificationsBridge {
   markRead(id: string): Promise<any>;
@@ -92,6 +93,9 @@ export interface FanoniAuthBridge {
 export interface FanoniData {
   live?: boolean;
   loadedAt?: number;
+  /* Team metric cards — live-derived (BUG-020). Undefined in mock/preview. */
+  teamPendingInvites?: number;
+  teamRolesInUse?: number;
   [key: string]: unknown;
 }
 

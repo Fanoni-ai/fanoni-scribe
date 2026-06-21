@@ -48,7 +48,10 @@
 
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Billing & Subscription', sub: 'Manage your plan, payment method, and invoices.',
-        actions: [React.createElement('button', { key: 'b', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Download all')] }),
+        // #134 — "Download all" has no handler; on live, statement downloads
+        // live in the Stripe billing portal (linked below), so only show the
+        // demo button in preview/mock mode.
+        actions: live ? [] : [React.createElement('button', { key: 'b', className: 'btn btn-ghost' }, React.createElement(Icon, { name: 'download', size: 16 }), 'Download all')] }),
       // (a) plan card \u2014 FULL WIDTH dark navy hero
       React.createElement('div', { className: 'card', style: { padding: 0, overflow: 'hidden', marginBottom: 20 } },
         React.createElement('div', { style: { background: 'var(--o-950)', color: '#fff', padding: 26, position: 'relative', overflow: 'hidden' } },
@@ -59,8 +62,13 @@
               React.createElement('h2', { className: 'serif', style: { fontSize: 22, fontWeight: 700, marginTop: 8 } }, planLabel),
               React.createElement('p', { style: { color: 'rgba(255,255,255,.85)', marginTop: 6, fontSize: 14.5 } }, renewText)),
             React.createElement('div', { style: { textAlign: 'right' } },
-              React.createElement('div', { style: { fontSize: 36, fontWeight: 700 } }, '$245', React.createElement('span', { style: { fontSize: 15, fontWeight: 500, opacity: .8 } }, '/mo')),
-              React.createElement('div', { style: { fontSize: 13, color: 'rgba(255,255,255,.8)', marginTop: 2 } }, '5 seats \u00d7 $49'))),
+              // BUG-022: the live API exposes no price/amount, so show the real
+              // seat count in live mode; keep the rich $/seat mock for preview.
+              live
+                ? React.createElement('div', { style: { fontSize: 22, fontWeight: 700 } }, `${b.seats || 0} active ${(b.seats === 1) ? 'seat' : 'seats'}`)
+                : React.createElement(React.Fragment, null,
+                    React.createElement('div', { style: { fontSize: 36, fontWeight: 700 } }, '$245', React.createElement('span', { style: { fontSize: 15, fontWeight: 500, opacity: .8 } }, '/mo')),
+                    React.createElement('div', { style: { fontSize: 13, color: 'rgba(255,255,255,.8)', marginTop: 2 } }, '5 seats \u00d7 $49')))),
           React.createElement('div', { style: { position: 'relative', display: 'flex', gap: 12, marginTop: 22, flexWrap: 'wrap' } },
             (live && !b.configured)
               ? React.createElement('span', { className: 'badge', style: { background: 'rgba(255,255,255,.16)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '8px 14px', fontSize: 13.5 } }, 'Included during pilot \u2014 self-serve billing is coming soon')
@@ -76,19 +84,29 @@
           !live && usageRow('Storage', '', 31, '6.2 / 20 GB'))),
       // (b) two-column row \u2014 payment method (left) + next invoice (right)
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'stretch', marginBottom: 20 } },
-        // payment method
+        // payment method — BUG-022: the live API carries no card data. Show the
+        // real state (portal-managed with a subscription, or none) in live mode;
+        // keep the mock Visa card only for preview.
         React.createElement(Bill, { title: 'Payment method' },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)' } },
-            React.createElement('div', { style: { width: 46, height: 32, borderRadius: 7, background: 'linear-gradient(135deg, var(--o-500), var(--o-700))', display: 'grid', placeItems: 'center', flex: 'none' } }, React.createElement(Icon, { name: 'card', size: 18, color: '#fff' })),
-            React.createElement('div', { style: { flex: 1 } }, React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, 'Visa ending 4242'), React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, 'Expires 09 / 2028')),
-            (b.configured && isOwner && b.hasSubscription) && React.createElement('button', { onClick: openPortal, className: 'btn btn-ghost' }, 'Update'))),
-        // next invoice
+          (live && !b.hasSubscription)
+            ? React.createElement('div', { style: { padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)', color: 'var(--muted)', fontSize: 13.5 } }, 'No payment method on file — added when you start a subscription.')
+            : React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 14, padding: 16, borderRadius: 12, border: '1px solid var(--line-2)', background: 'var(--surface-2)' } },
+                React.createElement('div', { style: { width: 46, height: 32, borderRadius: 7, background: 'linear-gradient(135deg, var(--o-500), var(--o-700))', display: 'grid', placeItems: 'center', flex: 'none' } }, React.createElement(Icon, { name: 'card', size: 18, color: '#fff' })),
+                React.createElement('div', { style: { flex: 1 } },
+                  React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5 } }, live ? 'Card on file' : 'Visa ending 4242'),
+                  React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)' } }, live ? 'Managed in the billing portal' : 'Expires 09 / 2028')),
+                (isOwner && b.hasSubscription) && React.createElement('button', { onClick: openPortal, className: 'btn btn-ghost' }, 'Update'))),
+        // next invoice — BUG-022: no amount from the live API. With a live
+        // subscription show the renew date (amount lives in the portal); with
+        // no subscription show an honest empty state; preview keeps the mock.
         React.createElement(Bill, { title: 'Next invoice' },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-            React.createElement('div', { style: { flex: 1 } },
-              React.createElement('div', { style: { fontSize: 24, fontWeight: 700, color: 'var(--ink)' } }, '$245.00'),
-              React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 3 } }, renewText)),
-            b.hasSubscription && React.createElement('span', { className: 'badge', style: { color: 'var(--ok)', background: 'var(--ok-bg)', border: '1px solid var(--ok-line)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--ok)' } }), 'Auto-pay on'))),
+          (live && !b.hasSubscription)
+            ? React.createElement('div', { style: { color: 'var(--muted)', fontSize: 13.5 } }, 'No upcoming invoice.')
+            : React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                React.createElement('div', { style: { flex: 1 } },
+                  React.createElement('div', { style: { fontSize: 24, fontWeight: 700, color: 'var(--ink)' } }, live ? renewText : '$245.00'),
+                  !live && React.createElement('div', { style: { fontSize: 13, color: 'var(--muted)', marginTop: 3 } }, renewText)),
+                b.hasSubscription && React.createElement('span', { className: 'badge', style: { color: 'var(--ok)', background: 'var(--ok-bg)', border: '1px solid var(--ok-line)' } }, React.createElement('span', { className: 'dot', style: { background: 'var(--ok)' } }), 'Auto-pay on'))),
       ),
       // (c) invoices \u2014 FULL WIDTH list
       React.createElement(Bill, { pad: 0 },
@@ -220,11 +238,15 @@
         React.createElement('div', { className: 'card', style: { padding: 0 } },
           cardHead('Notifications'),
           React.createElement('div', { style: { padding: '0 22px' } },
-            window.ToggleRow ? React.createElement(React.Fragment, null,
+            // #134 — no notification-preferences API yet; on live these toggles
+            // persist nothing, so disable them with an honest "Preview" affordance
+            // (matching the Settings PreviewToggle). Preview/mock stays interactive.
+            window.ToggleRow ? React.createElement('div', { style: live ? { opacity: .45, pointerEvents: 'none' } : null, title: live ? 'Preview — not wired to your clinic yet' : undefined },
               React.createElement(window.ToggleRow, { title: 'Email notifications', desc: 'Digests, reminders, and clinic activity.', on: true }),
               React.createElement(window.ToggleRow, { title: 'Sound on new recording', desc: 'Play a chime when a recording finishes processing.', on: false }),
               React.createElement(window.ToggleRow, { title: 'Compact note view', desc: 'Show denser transcripts and SOAP layouts.', on: false, last: true }),
-            ) : null))),
+            ) : null,
+            live && React.createElement('p', { style: { fontSize: 12.5, color: 'var(--faint)', padding: '2px 0 14px' } }, 'Preview — notification preferences aren’t wired to your clinic yet.')))),
     );
   }
 

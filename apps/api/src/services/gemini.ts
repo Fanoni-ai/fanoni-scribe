@@ -402,7 +402,12 @@ Produce a JSON object conforming to the response schema:
   ros                   Review of Systems: { system: finding string }
   physicalExam          { system: finding string }
   assessmentPlan        { assessment: [], plan: [] }
-  vitals[]              code + display + value + unit (BP, HR, RR, SpO2, Temp)
+  vitals[]              code + display + value + unit. Capture EVERY vital
+                        explicitly stated, each as its own object with the
+                        numeric value: BP (e.g. 148/92 mmHg), HR (bpm), RR,
+                        SpO2 (%), Temp (°F/°C), Weight (lb/kg), Height, BMI,
+                        Pain (0-10). Do NOT drop a vital that was said, and
+                        NEVER emit a vital without its value.
 
 Hard rules:
  • Include ONLY information explicitly stated or demonstrated in the audio.

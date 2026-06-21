@@ -195,7 +195,7 @@
         e('span', { style: { fontSize: 11.5, fontWeight: 600, color: 'var(--ink-2)', letterSpacing: '.02em', textTransform: 'uppercase' } }, tpl.title),
         e('div', { style: { flex: 1 } }),
         e('button', { onClick: live ? () => dupTemplate(templateId, () => go('templates')) : undefined, className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13.5 } }, 'Duplicate'),
-        e('button', { className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13.5 } }, 'Set as default'),
+        !live && e('button', { className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13.5 } }, 'Set as default'),
         e('button', { onClick: live ? () => dupTemplate(templateId, () => go('templates')) : undefined, className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13.5 } },
           e(Icon, { name: 'plus', size: 16 }), 'Add to my library')),
       /* header card */
@@ -230,7 +230,7 @@
                   e('div', { style: { fontSize: 14, fontWeight: 600 } }, s.label),
                   s.hint && e('div', { style: { fontSize: 12.5, color: '#64748b', marginTop: 3, lineHeight: 1.4 } }, s.hint)),
                 e('span', { style: { fontSize: 13, fontWeight: 600, color: 'var(--o-700)', cursor: 'pointer', flex: 'none' } }, 'Edit')))),
-          e('button', { className: 'btn btn-ghost', style: { alignSelf: 'flex-start', padding: '9px 14px', fontSize: 13.5 } }, e(Icon, { name: 'plus', size: 15 }), 'Add section'),
+          !live && e('button', { className: 'btn btn-ghost', style: { alignSelf: 'flex-start', padding: '9px 14px', fontSize: 13.5 } }, e(Icon, { name: 'plus', size: 15 }), 'Add section'),
           /* preserved About copy */
           e('div', { style: { borderTop: '1px solid var(--line)', paddingTop: 14, marginTop: 2 } },
             e('h3', { style: { fontSize: 15, fontWeight: 600, marginBottom: 8 } }, 'About this template'),
@@ -247,7 +247,8 @@
             e('h4', { style: { fontSize: 15, fontWeight: 600, marginBottom: 12 } }, 'Tags'),
             e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
               [tpl.specialty, tpl.type].map((t, i) => e('span', { key: i, className: 'badge', style: { background: 'var(--o-50)', color: 'var(--o-700)', border: '1px solid var(--o-100)', padding: '6px 12px', fontSize: 13 } }, t)))),
-          e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20 } },
+          /* #134 — sharing isn't built (no API); show the demo card in preview only. */
+          !live && e('div', { className: 'card', style: { borderRadius: 'var(--r-lg)', padding: 20 } },
             e('h4', { style: { fontSize: 15, fontWeight: 600, marginBottom: 12 } }, 'Share'),
             e('div', { style: { display: 'flex', gap: 10 } }, shareBtn('link'), shareBtn('linkedin'), shareBtn('mail'))))),
     );
