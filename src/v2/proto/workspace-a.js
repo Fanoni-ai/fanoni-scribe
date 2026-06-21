@@ -199,7 +199,12 @@
       { id: 'error', label: 'Errors', n: D.visits.filter(v => v.status === 'error').length },
     ];
     const rows = D.visits.filter(v => (tab === 'all' || v.status === tab) && (prov === 'all' || v.provider === prov));
-    const cols = '150px 240px 300px 160px 110px 120px 28px';
+    /* BUG-021: fluid columns so the row fits the card on <=1440px laptops.
+     * The old fixed-pixel template (150+240+300+160+110+120+28 ≈ 1248px)
+     * overflowed the content card (~946px @1280, ~1106px @1440) and, with
+     * the card's overflow:hidden, silently clipped the STATUS badge. minmax
+     * floors keep each column readable; fr lets them share the real width. */
+    const cols = 'minmax(120px,0.9fr) minmax(160px,1.4fr) minmax(150px,1.6fr) minmax(130px,1fr) 84px 96px 28px';
 
     return React.createElement('div', null,
       React.createElement(PageHead, { title: 'Visits', sub: `${D.visits.length} visits \u00b7 ${D.visits.filter(v => v.status === 'draft').length} awaiting signature`,
@@ -237,7 +242,7 @@
           const p = D.byId(v.patient);
           if (!p) return null;
           return React.createElement('button', { key: v.id, onClick: () => v.status === 'error' ? fx.toast('Retrying transcription', { body: `${p.name}'s recording is being re-processed.`, tone: 'warn' }) : openVisit(v.id), style: {
-            display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', padding: '19px 22px', width: '100%', textAlign: 'left',
+            display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center', minHeight: 130, boxSizing: 'border-box', padding: '16px 22px', width: '100%', textAlign: 'left',
             border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', background: 'transparent', cursor: 'pointer' },
             onMouseEnter: e => e.currentTarget.style.background = 'var(--surface-2)',
             onMouseLeave: e => e.currentTarget.style.background = 'transparent' },
