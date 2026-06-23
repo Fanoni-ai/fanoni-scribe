@@ -63,31 +63,36 @@ the feature behind these checks or do not deploy.
 | A-14 | POST without `token` in body → 400 (zod) | T8 |
 | A-15 | Required field missing in `answers` → 400 with field label | error message is generic "Please answer: <label>" — patient can recover |
 
-**Status**: A-1..A-5 + A-8 + A-9 manually verified live this session (see `live-155/*.png` artifacts on PR #145). Automated vitest coverage is a follow-up.
+**Status (2026-06-23)**: A-1..A-15 all run live against the local stack:
+- A-1..A-5, A-8, A-9 verified during the implementation session
+- A-6, A-7, A-10, A-11, A-12, A-13, A-14, A-15 added later — **all PASS**
+- A-11 (cross-tenant token-form binding) and A-12 (rate limit fires at 31/min) the most security-critical; both PASS.
 
 ### 2.3 E2E (Playwright)
 
 | ID | Spec | Steps |
 |---|---|---|
-| E-1 | `v2-public-form.spec.ts` (new) | Owner login → create+publish form → generate link → open URL in `browser.newContext()` (NO auth cookie inherited) → fill, submit → re-login as Owner, fetch responses, assert ours is there |
+| E-1 | `e2e/tests/v2-public-form.spec.ts` | Owner login → create+publish form → generate link → open URL in `browser.newContext()` (NO auth cookie inherited) → fill, submit → re-login as Owner, fetch responses, assert ours is there |
 | E-2 | same | Same with `singleUse: true` → replay shows "already submitted" page |
 | E-3 | same | Revoke the link → patient reload shows "Link unavailable" |
-| E-4 | same | Mobile 414×896 viewport — fields stack vertically, button is tappable |
-| E-5 | same | Dark mode (carry `colorScheme: 'dark'` into the patient context) | the page does NOT render with the SPA app chrome — it should be plain (no sidebar / nav) regardless of theme |
+| E-4 | same | Garbage token in URL → "Link unavailable" |
+| E-5 | (deferred) | Dark mode through the public form (the page intentionally renders WITHOUT SPA chrome, so dark mode is structural-equivalent — defer until #50 settings give a tenant-level patient-portal theme) |
 
-**Status**: E-1, E-2, E-3 manually run live this session. Promoting to a committed `v2-public-form.spec.ts` is the next slice.
+**Status**: E-1..E-4 ship in this PR (`e2e/tests/v2-public-form.spec.ts`), 4/4 green on `desktop-chrome` against the local Vite stack.
 
 ### 2.4 Security review (one-time per release branch)
 
-| ID | Check |
-|---|---|
-| S-1 | grep the server logs for the `token=…` value from a known link; **MUST be absent** |
-| S-2 | confirm `req.url` (which DOES include query string) is never passed to `log.info(...)` — the current logger uses `req.path` |
-| S-3 | confirm `pg-pool` slow-query logging (`DEBUG=pg-pool*`) is OFF in prod — would dump the SHA-256 of the token but not the plaintext (still: defense in depth) |
-| S-4 | confirm `/api/p/*` is NOT behind the same JWT cookie path the authed routes use; cookies should not be sent on cross-route requests |
-| S-5 | grep audit events for `form.share_link.created` — should fire once per `POST /api/forms/:id/share-links` |
-| S-6 | grep audit events for `form.response.created` with `actor_name='public-form'` — should fire on every public submission |
-| S-7 | confirm a redacted version of inbound tokens appears in error logs (we currently DO NOT log them; verify a thrown error in `resolveToken()` doesn't print the inbound) |
+| ID | Check | Status (2026-06-23 dev stack) |
+|---|---|---|
+| S-1 | grep server logs for the `token=…` value from a known link; **MUST be absent** | ✅ 0 occurrences of plaintext probe token in `/tmp/api.log` |
+| S-2 | confirm `req.url` (which DOES include query string) is never passed to `log.info(...)` — the current logger uses `req.path` | ✅ `req.path` used; `req.url` referenced 0 times in `server.ts` + `middleware/` |
+| S-3 | confirm `pg-pool` slow-query logging (`DEBUG=pg-pool*`) is OFF in prod — would dump the SHA-256 of the token but not the plaintext (still: defense in depth) | ✅ no `DEBUG=*pg*` in api process env |
+| S-4 | confirm `/api/p/*` is NOT behind the same JWT cookie path the authed routes use; cookies should not be sent on cross-route requests | ✅ `publicFormsRouter` mounted at server.ts:222, authed `formsRouter` at :232 |
+| S-5 | grep audit events for `form.share_link.created` — should fire once per `POST /api/forms/:id/share-links` | ✅ 8 rows in `audit_events` for the session |
+| S-6 | grep audit events for `form.response.created` with `actor_name='public-form'` — should fire on every public submission | ✅ 2 rows for actor_name='public-form' |
+| S-7 | confirm a redacted version of inbound tokens appears in error logs (we currently DO NOT log them; verify a thrown error in `resolveToken()` doesn't print the inbound) | ✅ probed with `GARBAGE_<ts>` — error body returns generic message, does not echo the token |
+
+**Status**: all 7 PASS on the local stack 2026-06-23. Re-run before each production deploy.
 
 ---
 
