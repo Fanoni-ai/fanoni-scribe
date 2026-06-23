@@ -18,15 +18,14 @@ const LIMIT = Math.min(200, Number(process.env.LIMIT ?? 20));
 if (!PASS) { console.error('Set OWNER_PASSWORD'); process.exit(2); }
 
 const j = (r) => r.json();
-const health = await fetch(`${BASE}/api/health`).then(j);
-const aug = health.pipeline?.comprehendMedicalAugment ?? {};
-console.log(`comprehendMedicalAugment: active=${aug.active} configured=${aug.configured} region=${aug.region} minScore=${aug.minScore}`);
-
 const { accessToken } = await fetch(`${BASE}/api/auth/login`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ email: EMAIL, password: PASS }),
 }).then(j);
 const H = { Authorization: `Bearer ${accessToken}` };
+const health = await fetch(`${BASE}/api/health/details`, { headers: H }).then(j);
+const aug = health.pipeline?.comprehendMedicalAugment ?? {};
+console.log(`comprehendMedicalAugment: active=${aug.active} configured=${aug.configured} region=${aug.region} minScore=${aug.minScore}`);
 
 const { visits } = await fetch(`${BASE}/api/visits?limit=${LIMIT}`, { headers: H }).then(j);
 const withSoap = visits.filter((v) => (v.soap?.icd10 ?? []).length > 0);

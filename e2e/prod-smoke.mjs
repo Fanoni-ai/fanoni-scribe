@@ -18,7 +18,7 @@ const probe = await pwRequest.newContext();
 console.log(`1. /api/health → 200?`);
 const hr = await probe.get(`${BASE}/api/health`);
 const hb = await hr.json();
-console.log(`   status=${hr.status()}  db=${hb.db}  gemini.configured=${hb.pipeline.gemini.configured}  queue=${hb.queue.enabled}`);
+console.log(`   status=${hr.status()}  db=${hb.db}  version=${hb.version}`);
 await probe.dispose();
 
 console.log(`2. Login as ${EMAIL}…`);
@@ -61,7 +61,7 @@ console.log(`   cancel status: ${cancel.status()}`);
 
 console.log('\n══════════════════════════════════════════════════════════════');
 console.log('  PRODUCTION SMOKE TEST PASSED');
-console.log('  - /api/health returns ok=true, db=true, gemini configured');
+console.log('  - public /api/health returns only ok/db/version');
 console.log('  - Login + token refresh working');
 console.log('  - Patient creation working');
 console.log('  - Visit creation with mode=dictate working (= migration 020 applied)');

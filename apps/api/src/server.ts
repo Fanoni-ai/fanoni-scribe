@@ -4,7 +4,6 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { env } from './env.js';
-import { healthcheck } from './db.js';
 import { errorHandler } from './middleware/error.js';
 import { authRouter } from './routes/auth.js';
 import { patientsRouter } from './routes/patients.js';
@@ -27,7 +26,7 @@ import { formsRouter } from './routes/forms.js';
 import { billingRouter, stripeWebhookHandler } from './routes/billing.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { log } from './log.js';
-import { getQueueStats } from './queue.js';
+import { healthRouter } from './routes/health.js';
 
 export function createApp() {
   const app = express();
@@ -127,80 +126,8 @@ export function createApp() {
     next();
   });
 
-  // Health endpoints.
-  app.get('/api/health/fhir-store', async (_req, res) => {
-    try {
-      const { ping } = await import('./services/fhir-store.js');
-      const result = await ping();
-      res.status(result.ok ? 200 : 503).json({
-        backend: env.FHIR_BACKEND,
-        project: env.GOOGLE_CLOUD_PROJECT,
-        dataset: env.GCP_FHIR_DATASET,
-        store:   env.GCP_FHIR_STORE,
-        ...result,
-      });
-    } catch (err) {
-      res.status(503).json({ ok: false, error: (err as Error).message });
-    }
-  });
-
-  app.get('/api/health', async (_req, res) => {
-    const db = await healthcheck();
-    const queue = await getQueueStats().catch((err) => ({
-      enabled: env.REDIS_URL ? true : false,
-      error: (err as Error).message,
-    }));
-    res.status(db ? 200 : 503).json({
-      ok: db,
-      db,
-      queue,
-      pipeline: {
-        // Step 1+2 — Gemini Pro (transcribe + structured extract)
-        gemini: {
-          configured: !!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX,
-          mode:       env.GOOGLE_GENAI_VERTEX ? 'vertex-ai' : 'public-api',
-          baaEligible: env.GOOGLE_GENAI_VERTEX,
-          proModel:   env.GEMINI_PRO_MODEL,
-          flashModel: env.GEMINI_FLASH_MODEL,
-        },
-        // Step 3 — ICD-10 + E/M reasoning
-        icd10: {
-          provider: env.ICD10_PROVIDER,
-          configured: env.ICD10_PROVIDER === 'gemini'
-            ? (!!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX)
-            : !!env.ANTHROPIC_API_KEY,
-          model: env.ICD10_PROVIDER === 'gemini' ? env.GEMINI_FLASH_MODEL : env.ANTHROPIC_MODEL,
-        },
-        // AWS Comprehend Medical augment for step 3 ICD-10. Cross-checks
-        // the LLM's codes against a purpose-built classifier.
-        comprehendMedicalAugment: {
-          active: env.ICD10_AUGMENT_AWS,
-          configured: !!env.AWS_ACCESS_KEY_ID && !!env.AWS_SECRET_ACCESS_KEY,
-          region: env.AWS_REGION,
-          minScore: env.ICD10_AUGMENT_AWS_MIN_SCORE,
-          note: env.ICD10_AUGMENT_AWS
-            ? 'Runs InferICD10CM on every visit and merges high-confidence codes alongside the LLM codes.'
-            : 'Inactive — set ICD10_AUGMENT_AWS=true to enable ICD-10 cross-check.',
-        },
-        // FHIR Store mirror — written alongside Postgres when enabled.
-        fhirStore: {
-          backend: env.FHIR_BACKEND,
-          configured: !!env.GCP_FHIR_DATASET && !!env.GCP_FHIR_STORE && !!env.GOOGLE_CLOUD_PROJECT,
-          project: env.GOOGLE_CLOUD_PROJECT,
-          dataset: env.GCP_FHIR_DATASET,
-          store: env.GCP_FHIR_STORE,
-        },
-      },
-      // Legacy shape — kept so the existing Admin tab keeps rendering.
-      llm: {
-        provider: 'gemini',
-        configured: !!env.GOOGLE_AI_API_KEY || env.GOOGLE_GENAI_VERTEX,
-        proModel:   env.GEMINI_PRO_MODEL,
-        flashModel: env.GEMINI_FLASH_MODEL,
-      },
-      version: process.env.APP_VERSION ?? 'dev',
-    });
-  });
+  // Public liveness + authenticated operational diagnostics (#161).
+  app.use('/api/health', healthRouter);
 
   // Routes.
   app.use('/api/auth',     authRouter);

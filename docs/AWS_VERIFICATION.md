@@ -8,7 +8,8 @@
 
 ### Per-environment flags (10 seconds)
 ```sh
-curl -s $BASE/api/health | jq .pipeline.comprehendMedicalAugment
+curl -s -H "Authorization: Bearer $TOKEN" $BASE/api/health/details \
+  | jq .pipeline.comprehendMedicalAugment
 # expect: { active: true, configured: true, region: "us-east-2", minScore: 0.45, ... }
 ```
 `configured` = AWS keys mounted. `active` = `ICD10_AUGMENT_AWS=true`. Both
