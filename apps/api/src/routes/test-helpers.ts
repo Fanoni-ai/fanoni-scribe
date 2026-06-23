@@ -135,3 +135,47 @@ testHelpersRouter.post('/sign-consent', async (req, res, next) => {
     res.status(201).json({ id });
   } catch (err) { next(err); }
 });
+
+/* POST /api/_test/seed-user
+ *
+ * Idempotently create (or update the password of) a user in the caller's
+ * tenant with a given role. Used by e2e specs that need to log in as a
+ * non-Owner role (e.g. Reviewer for #147). Production never mounts this
+ * router (server.ts gates on NODE_ENV != production), so the obvious
+ * "this is an account-takeover endpoint" concern is contained to dev/CI.
+ */
+import { hashPassword } from '../auth.js';
+
+const SeedUserInput = z.object({
+  email:    z.string().email().max(254),
+  password: z.string().min(8).max(200),
+  name:     z.string().min(2).max(120),
+  role:     z.enum(['Owner', 'Admin', 'Provider', 'Reviewer']),
+});
+
+testHelpersRouter.post('/seed-user', async (req, res, next) => {
+  try {
+    const input = SeedUserInput.parse(req.body);
+    const hash = await hashPassword(input.password);
+    const newId = 'usr_' + Math.random().toString(36).slice(2, 14);
+
+    const userId = await withTenant(req.user!.tid, async (client) => {
+      /* ON CONFLICT (tenant_id, email) — the unique constraint from
+       * migration 001 — updates the password hash + role so a spec can
+       * reset the user between runs. Name is preserved when not provided. */
+      const { rows } = await client.query<{ id: string }>(
+        `INSERT INTO users (id, tenant_id, email, password_hash, name, role)
+         VALUES ($1, $2, lower($3), $4, $5, $6)
+         ON CONFLICT (tenant_id, email)
+         DO UPDATE SET password_hash = EXCLUDED.password_hash,
+                       role          = EXCLUDED.role,
+                       name          = COALESCE(users.name, EXCLUDED.name)
+         RETURNING id`,
+        [newId, req.user!.tid, input.email, hash, input.name, input.role],
+      );
+      return rows[0]!.id;
+    });
+
+    res.status(201).json({ id: userId, email: input.email, role: input.role });
+  } catch (err) { next(err); }
+});

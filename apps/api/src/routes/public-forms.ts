@@ -23,6 +23,7 @@ import rateLimit from 'express-rate-limit';
 import { adminPool, withTenant } from '../db.js';
 import { HttpError } from '../middleware/error.js';
 import { writeAudit } from '../audit.js';
+import { makeRateLimitStore } from '../lib/rate-limit-store.js';
 import {
   hashShareToken, looksLikeShareToken, checkShareLink,
   type ShareLinkRow,
@@ -31,16 +32,22 @@ import {
 export const publicFormsRouter = Router();
 
 /* 30 attempts / minute / IP. A real patient hits this twice (GET then POST);
- * a token-guessing attacker is locked out fast. */
+ * a token-guessing attacker is locked out fast.
+ *
+ * Backed by Redis in prod so the limit is per-IP-globally, not per-pod —
+ * with Cloud Run's max 10 api instances, an in-memory store would let an
+ * attacker burst across pods for an effective 300/min. See
+ * apps/api/src/lib/rate-limit-store.ts.
+ *
+ * We deliberately key by IP only — no token, no user identifier — so
+ * legitimate patients sharing a corporate egress IP can't lock each
+ * other out via single-use semantics. */
 const publicLimiter = rateLimit({
   windowMs: 60_000,
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
-  /* Same store as the rest of the app (in-memory by default; Redis in prod).
-   * We deliberately key by IP only — no token, no user identifier — so
-   * legitimate patients sharing a corporate egress IP can't lock each
-   * other out via single-use semantics. */
+  store: makeRateLimitStore('public-forms'),
 });
 publicFormsRouter.use(publicLimiter);
 
