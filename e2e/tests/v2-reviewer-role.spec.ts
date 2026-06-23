@@ -59,14 +59,15 @@ async function seedReviewer(request: APIRequestContext, ownerToken: string) {
 }
 
 async function logInAs(page: Page, email: string, password: string) {
+  /* Mirror loginAsOwner from e2e/helpers.ts — DON'T waitForLoadState
+   * networkidle; the V2 SPA opens a sustained connection (visits poll +
+   * notifications) so networkidle never fires in CI. Wait for the URL
+   * to redirect off /login instead. */
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
   await page.locator('#email').fill(email);
   await page.locator('#password').fill(password);
   await page.getByRole('button', { name: /^sign in$/i }).click();
   await page.waitForURL((u) => !/\/login|\/signin/.test(u.pathname), { timeout: 15_000 });
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(500);
 }
 
 test.describe('Reviewer role — chart-mutating controls hidden (#147)', () => {
@@ -77,8 +78,8 @@ test.describe('Reviewer role — chart-mutating controls hidden (#147)', () => {
     const visitId = await seedDraftWithCodes(ctxRequest, ownerToken);
 
     await page.goto(`/visits/${visitId}`);
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(1000);
+    /* See logInAs note — wait for a stable DOM signal, not networkidle. */
+    await page.getByText(/ICD-10 suggestions/i).first().waitFor({ timeout: 15_000 });
     await page.getByText(/ICD-10 suggestions/i).first().scrollIntoViewIfNeeded();
     const accepts = await page.getByRole('button', { name: /^Accept$/ }).count();
     expect(accepts, 'Owner should see at least one Accept button').toBeGreaterThanOrEqual(1);
@@ -97,10 +98,8 @@ test.describe('Reviewer role — chart-mutating controls hidden (#147)', () => {
     await logInAs(page, REVIEWER.email, REVIEWER.password);
 
     await page.goto(`/visits/${visitId}`);
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(1000);
+    await page.getByText(/ICD-10 suggestions/i).first().waitFor({ timeout: 15_000 });
     await page.getByText(/ICD-10 suggestions/i).first().scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
 
     /* Sanity: the Read-only access pill should show, confirming we did
      * land as a Reviewer (not as Owner). */
