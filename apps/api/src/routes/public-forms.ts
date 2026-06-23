@@ -165,23 +165,42 @@ publicFormsRouter.post('/forms/responses', async (req, res, next) => {
       }
     }
 
-    /* Atomically write the response AND increment the share-link counter.
+    /* Atomically CLAIM the share-link before inserting the response.
+     *
+     * The conditional UPDATE re-asserts every invalidator the route
+     * checked above (revoked / expired / single-use consumed) inside
+     * the transaction, in one round trip. If the RETURNING set is
+     * empty, another concurrent submission won the race and we must
+     * NOT insert a response — return 410 instead. This closes the
+     * race a code reviewer flagged on the original implementation:
+     * two concurrent POSTs could both observe used_count = 0 between
+     * checkShareLink() and the unconditional UPDATE, both insert,
+     * both increment — silently breaking the single-use guarantee.
+     *
      * RLS re-engages via withTenant once we know the tenant id. */
     const responseId = await withTenant(row.tenant_id, async (client) => {
+      const claim = await client.query<{ id: string }>(
+        `UPDATE form_share_links
+            SET used_count = used_count + 1, last_used_at = NOW()
+          WHERE id = $1
+            AND revoked_at IS NULL
+            AND expires_at > NOW()
+            AND (NOT single_use OR used_count = 0)
+          RETURNING id`,
+        [row.id],
+      );
+      if (claim.rows.length === 0) return null;
       const ins = await client.query<{ id: string }>(
         `INSERT INTO form_responses (tenant_id, form_id, patient_id, answers, created_by)
          VALUES ($1, $2, $3, $4, NULL)
          RETURNING id`,
         [row.tenant_id, row.form_id, row.patient_id, JSON.stringify(filtered)],
       );
-      await client.query(
-        `UPDATE form_share_links
-            SET used_count = used_count + 1, last_used_at = NOW()
-          WHERE id = $1`,
-        [row.id],
-      );
       return ins.rows[0]!.id;
     });
+    if (responseId === null) {
+      throw new HttpError(410, 'consumed', 'This link is no longer valid.');
+    }
 
     writeAudit({
       tenantId: row.tenant_id, actorId: null, actorName: 'public-form',

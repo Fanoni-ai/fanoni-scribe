@@ -127,4 +127,37 @@ test.describe('Public forms — tokenized patient access (#155)', () => {
     await expect(p.getByRole('heading', { name: /unavailable/i })).toBeVisible();
     await ctx.close();
   });
+
+  /* E-5 (regression): single-use must hold under concurrent submission.
+   * The original implementation read used_count = 0 in checkShareLink,
+   * then unconditionally incremented — two simultaneous POSTs could both
+   * pass the check and both store a response. Closed by an atomic
+   * conditional UPDATE that re-asserts the single-use invariant inside
+   * the transaction. PR #145 review thread carries the original finding. */
+  test('E-5: 8 concurrent POSTs against a single-use link — exactly one wins', async ({ page }) => {
+    await loginAsOwner(page);
+    const ctxRequest = page.context().request;
+    const ownerToken = await getAccessToken(page, ctxRequest);
+    const form = await seedPublishedForm(ctxRequest, ownerToken);
+    const link = await issueLink(ctxRequest, ownerToken, form.id, { singleUse: true });
+
+    /* Fire 8 POSTs in parallel via Promise.all; the runtime gives them
+     * the closest thing to simultaneous arrival we can produce here. */
+    const codes = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+      ctxRequest.post(`${E2E_BASE_URL}/api/p/forms/responses`, {
+        headers: { 'Content-Type': 'application/json' },
+        data: { token: link.token, answers: { q1: `parallel-${i}` } },
+      }).then((r) => r.status())
+    ));
+    const won = codes.filter((c) => c === 201).length;
+    const blocked = codes.filter((c) => c === 410).length;
+    expect(won, `expected exactly one 201, got codes ${JSON.stringify(codes)}`).toBe(1);
+    expect(blocked).toBe(7);
+
+    /* And the server stores exactly one response. */
+    const resp = await ctxRequest.get(`${E2E_BASE_URL}/api/forms/${form.id}/responses`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    }).then((r) => r.json());
+    expect(resp.responses.length).toBe(1);
+  });
 });

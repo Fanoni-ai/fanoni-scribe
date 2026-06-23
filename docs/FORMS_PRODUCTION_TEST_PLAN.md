@@ -24,6 +24,7 @@ the feature behind these checks or do not deploy.
 | T8 | **Unauthenticated access to authed surfaces** — attacker tries to POST `/api/forms` without auth | `requireAuth` is wired to the entire `formsRouter` (Phase 4 router pattern). Public surface is a SEPARATE router (`publicFormsRouter`) under `/api/p`. |
 | T9 | **DoS via token-validation cost** | The route fetches one row by indexed hash lookup. No iteration over the share-links table. |
 | T10 | **PII leakage in error messages** | All 404/410 messages are generic ("This link is no longer valid."). Never echoes the form name, patient name, clinic name, or token. |
+| T11 | **Single-use TOCTOU** — two concurrent submissions both pass the "used_count == 0" gate and both store a response | Conditional UPDATE atomically re-asserts the single-use invariant inside the transaction: `UPDATE … WHERE id=$1 AND revoked_at IS NULL AND expires_at > NOW() AND (NOT single_use OR used_count = 0) RETURNING id`. Insertion only happens if the claim returns a row; otherwise the route returns 410 'consumed'. Regression test: A-16. |
 
 ---
 
@@ -62,6 +63,7 @@ the feature behind these checks or do not deploy.
 | A-13 | POST without `Content-Type: application/json` → 400 / 415 | normal Express behavior |
 | A-14 | POST without `token` in body → 400 (zod) | T8 |
 | A-15 | Required field missing in `answers` → 400 with field label | error message is generic "Please answer: <label>" — patient can recover |
+| A-16 | **Concurrent submit on single-use** — 8 parallel POSTs against the same single-use link: exactly 1 returns 201, the other 7 return 410, the server stores exactly 1 `form_response`. | Closes the race the original implementation had (read used_count → check → increment was not atomic). |
 
 **Status (2026-06-23)**: A-1..A-15 all run live against the local stack:
 - A-1..A-5, A-8, A-9 verified during the implementation session
