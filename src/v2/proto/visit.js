@@ -175,6 +175,16 @@
     const st = data || D.structured;
     const live = !!data;
     const fx = window.useFx();
+    /* #147 — Accept/Dismiss mutates the chart. Reviewer is read-only;
+     * the role matrix gates the buttons. The accepted/dismissed pills
+     * still render so the Reviewer sees the chart state, just without
+     * the interactive controls — a "Pending" badge takes their place. */
+    const role = window.useRole ? window.useRole() : 'owner';
+    const canReviewCodes = window.can ? window.can(role, 'reviewCodes') : true;
+    const pendingPill = () => React.createElement('span', { className: 'badge',
+      style: { flex: 'none', color: 'var(--muted)', background: 'var(--bg-2)',
+        border: '1px solid var(--line-2)', padding: '4px 9px', fontSize: 11.5, fontWeight: 600 } },
+      'Pending review');
     /* live wiring (#45): seed local accept/dismiss state from the PERSISTED
      * decision field; decide() PATCHes the full SOAP back (decision added,
      * source/rationale preserved — CLAUDE.md gotcha 18). */
@@ -252,9 +262,11 @@
               React.createElement(SourceBadge, { source: c.source }),
               status
                 ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
-                : React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+                : canReviewCodes
+                ? React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
                     React.createElement('button', { onClick: () => decide(i, c.code, 'accepted'), className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
-                    React.createElement('button', { onClick: () => decide(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
+                    React.createElement('button', { onClick: () => decide(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss'))
+                : pendingPill());
           })),
       ),
       // #125 — Billing & coding: E/M level + CPT the clinician attests to.
@@ -274,9 +286,11 @@
               dxBasis && React.createElement('p', { style: { fontSize: 12, color: 'var(--faint)', marginTop: 3 } }, `Supporting Dx: ${dxBasis}`)),
             status
               ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
-              : React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+              : canReviewCodes
+              ? React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
                   React.createElement('button', { onClick: () => decideEm('accepted'), className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
-                  React.createElement('button', { onClick: () => decideEm('rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
+                  React.createElement('button', { onClick: () => decideEm('rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss'))
+              : pendingPill());
         })(),
         // CPT rows (procedures / orders performed in-visit)
         (st.cpt || []).map((c, i) => {
@@ -288,9 +302,11 @@
               c.rationale && React.createElement('p', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 } }, c.rationale)),
             status
               ? React.createElement('span', { className: 'badge', style: { flex: 'none', color: status === 'accepted' ? 'var(--o-700)' : 'var(--muted)', background: status === 'accepted' ? 'var(--o-50)' : 'var(--bg-2)', border: `1px solid ${status === 'accepted' ? 'var(--o-150)' : 'var(--line-2)'}` } }, React.createElement(Icon, { name: status === 'accepted' ? 'check' : 'x', size: 12 }), status === 'accepted' ? 'Accepted' : 'Dismissed')
-              : React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+              : canReviewCodes
+              ? React.createElement('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
                   React.createElement('button', { onClick: () => decideCpt(i, c.code, 'accepted'), className: 'btn btn-primary', style: { padding: '9px 14px', fontSize: 13 } }, React.createElement(Icon, { name: 'check', size: 14 }), 'Accept'),
-                  React.createElement('button', { onClick: () => decideCpt(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss')));
+                  React.createElement('button', { onClick: () => decideCpt(i, c.code, 'rejected'), className: 'btn btn-ghost', style: { padding: '9px 14px', fontSize: 13 } }, 'Dismiss'))
+              : pendingPill());
         })),
       React.createElement('div', null,
         React.createElement(DataCard, { title: 'VITALS' },
