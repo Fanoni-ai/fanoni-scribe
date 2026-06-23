@@ -418,7 +418,19 @@
 
       React.createElement(SCard, { title: 'Recording', pad: '8px 28px 10px' },
         React.createElement(SRow, { label: 'Transcription language', sub: 'Documentation language for drafted notes', control: sSelect({ value: lang, options: Object.entries(LANG_LABELS).map(([v, l]) => ({ v, l })), onChange: setLang }) }),
-        React.createElement(SRow, { label: 'Audio retention', sub: 'Quoted to patients on the consent screen', control: sSelect({ value: audio, options: [{ v: '7', l: '7 days' }, { v: '14', l: '14 days' }, { v: '30', l: '30 days' }, { v: '60', l: '60 days' }, { v: '90', l: '90 days' }], onChange: setAudio }) }),
+        React.createElement(SRow, { label: 'Audio retention', sub: 'Quoted to patients on the consent screen', control: sSelect({
+          value: audio,
+          /* #150 — only offer values the GCS bucket lifecycle honors.
+           * Cap surfaced by GET /api/tenant.audioRetentionMaxDays; falls
+           * back to 30 (current bucket lifecycle) when the field is
+           * absent (older API, mock data). Anything higher would cause
+           * the consent text to quote a longer retention than GCS
+           * actually enforces — see apps/api/src/lib/retention.ts. */
+          options: [7, 14, 30, 60, 90]
+            .filter((d) => d <= ((t && t.audioRetentionMaxDays) || 30))
+            .map((d) => ({ v: String(d), l: `${d} days` })),
+          onChange: setAudio,
+        }) }),
         React.createElement(SRow, { label: 'Transcript retention', sub: 'How long unsigned draft transcripts are kept', control: sSelect({ value: txnRet, options: [{ v: '90', l: '90 days' }, { v: '180', l: '180 days' }, { v: '365', l: '1 year' }, { v: '1095', l: '3 years' }, { v: '2555', l: '7 years' }], onChange: setTxnRet }) }),
         React.createElement(SRow, { label: 'Consent prompt', sub: 'Require consent before recording', control: React.createElement(PreviewToggle, { on: true }) }),
         React.createElement(SRow, { label: 'Ambient mode', sub: 'Hands-free start on visit open', last: true, control: React.createElement(PreviewToggle, { on: true }) }),

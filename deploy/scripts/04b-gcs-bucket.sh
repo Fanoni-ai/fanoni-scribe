@@ -4,6 +4,17 @@
 # This MUST run before deploying the api / worker — the storage driver
 # expects the bucket to exist at boot time.
 #
+# Retention lockstep (#150): the 30-day lifecycle here is the floor for
+# what the runtime can offer. Bumping this number REQUIRES bumping
+# AUDIO_RETENTION_BUCKET_CAP_DAYS in apps/api/src/lib/retention.ts to
+# match, in this order:
+#   1. update retention.ts (deploy goes out — UI still offers only
+#      the OLD lower values, which is safe)
+#   2. re-run THIS script against prod (storage now keeps audio longer)
+#   3. UI auto-picks up the new cap from GET /api/tenant on next load
+# Reversing that order would have the UI offer a number the bucket
+# does not yet honor — i.e. the consent text would lie.
+#
 # Configuration:
 #   • Bucket name : $GCS_BUCKET (default fanoni-scribe-audio)
 #   • Region      : $REGION    (default us-central1)
