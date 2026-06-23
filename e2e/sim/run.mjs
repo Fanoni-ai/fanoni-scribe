@@ -18,6 +18,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { synthesize } from './synth.mjs';
+import { evaluate, provenanceTally } from './assert.mjs';
 
 const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:8088';
 const EMAIL = process.env.OWNER_EMAIL ?? 'admin@fanoni.local';
@@ -44,11 +45,6 @@ const api = async (path, opts = {}) => {
 };
 
 const step = (m) => console.log(`\n>>> ${m}`);
-const results = [];
-const check = (name, pass, detail) => {
-  results.push({ name, pass, detail });
-  console.log(`  ${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`);
-};
 
 // ── 1. login ────────────────────────────────────────────────────────────
 step(`login ${EMAIL} @ ${BASE}`);
@@ -93,52 +89,14 @@ if (v.status === 'error') { console.error('pipeline errored'); process.exit(1); 
 
 // ── 5. evaluate criteria ───────────────────────────────────────────────
 step('evaluate criteria');
-const soap = v.soap ?? {};
-const flat = JSON.stringify(soap).toLowerCase();
-const icdCodes = (soap.icd10 ?? []).map((c) => c.code);
-const c = scenario.criteria ?? {};
-
-for (const code of c.requiredIcd ?? []) {
-  check(`requiredIcd ${code}`, icdCodes.some((x) => x.startsWith(code)), `got [${icdCodes.join(', ')}]`);
+const { results, passed } = evaluate(scenario, v);
+for (const r of results) {
+  console.log(`  ${r.pass ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? ` — ${r.detail}` : ''}`);
 }
-for (const term of c.forbiddenTerms ?? []) {
-  check(`forbiddenTerm !${term}`, !flat.includes(term.toLowerCase()));
-}
-const alertKinds = (v.safetyAlerts ?? []).map((a) => a.kind);
-if ((c.expectedAlerts ?? []).length === 0) {
-  check('no critical safety alerts', !(v.safetyAlerts ?? []).some((a) => a.severity === 'critical'), `alerts: [${alertKinds.join(', ')}]`);
-} else {
-  for (const kind of c.expectedAlerts) check(`expectedAlert ${kind}`, alertKinds.includes(kind));
-}
-for (const med of c.medList ?? []) {
-  check(`med ${med}`, flat.includes(med.toLowerCase()));
-}
-for (const s of c.hpiMustInclude ?? []) {
-  check(`hpi includes "${s}"`, (soap.hpi ?? '').toLowerCase().includes(s.toLowerCase()));
-}
-
-// #66/#77 Layer B — hallucination-guardrail assertions over the REAL pipeline
-// output. soap.guardrails is stamped by the pipeline (services/guardrails.ts);
-// this is where adversarial clinical scenarios prove the guard actually fired.
-const guardrails = soap.guardrails ?? { findings: [], blocked: false };
-const gKinds = (guardrails.findings ?? []).map((f) => f.kind);
-for (const kind of c.expectGuardrails ?? []) {
-  check(`guardrail fired: ${kind}`, gKinds.includes(kind), `kinds: [${gKinds.join(', ') || 'none'}]`);
-}
-for (const kind of c.forbidGuardrails ?? []) {
-  check(`no guardrail: ${kind}`, !gKinds.includes(kind), `kinds: [${gKinds.join(', ') || 'none'}]`);
-}
-if (c.expectBlocked != null) {
-  check(`guardrail blocked=${c.expectBlocked}`, !!guardrails.blocked === c.expectBlocked, `blocked=${!!guardrails.blocked}`);
-}
-
-// provenance footnote (informational — asserted only by aws-augment-report)
-const bySource = {};
-for (const code of soap.icd10 ?? []) bySource[code.source ?? 'llm'] = (bySource[code.source ?? 'llm'] ?? 0) + 1;
-console.log(`  provenance: ${JSON.stringify(bySource)}`);
+console.log(`  provenance: ${JSON.stringify(provenanceTally(v))}`);
 
 // ── 6. report + cleanup ────────────────────────────────────────────────
-const passed = results.every((r) => r.pass);
+const soap = v.soap ?? {};
 const report = {
   scenario: scenario.id, base: BASE, visitId: visit.id, status: v.status,
   pipelineSeconds: Math.round((Date.now() - t0) / 1000),
