@@ -42,6 +42,11 @@ export function initTheme(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   apply(resolveTheme(getChoice()));
 
+  /* Expose the API to the V2 prototype (.js files that can't import TS).
+   * Bridge typing lives in src/v2/bridge.ts. */
+  window.fanoniSetTheme = setTheme;
+  window.fanoniGetTheme = getTheme;
+
   if (mediaListenerAttached) return;
   mediaListenerAttached = true;
 

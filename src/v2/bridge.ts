@@ -116,6 +116,10 @@ declare global {
     fanoniAuth?: FanoniAuthBridge;
     fanoniReload?: () => Promise<void> | void;
     fanoniToast?: (message: string, opts?: unknown) => void;
+    /* Personal theme preference (#146). proto Settings calls these to flip
+     * the SPA between light / dark / system without a page reload. */
+    fanoniSetTheme?: (choice: 'light' | 'dark' | 'system') => void;
+    fanoniGetTheme?: () => 'light' | 'dark' | 'system';
     /* React component (registered by VisitAudioPlayer.tsx) that proto/visit.js
      * mounts via React.createElement — declared here so a typo can't compile
      * silently (gotcha #20). */

@@ -380,9 +380,25 @@
       address: address.trim() ? address : null,
       transcriptRetentionDays: Number(txnRet),
     });
+    /* Personal theme preference (#146). Per-user, persisted to localStorage
+     * via window.fanoniSetTheme — not a tenant setting, so it bypasses the
+     * SaveBar and applies instantly. Defaults to whatever the OS prefers. */
+    const [theme, setThemeState] = React.useState(
+      (window.fanoniGetTheme && window.fanoniGetTheme()) || 'system');
+    const onThemeChange = (next) => {
+      setThemeState(next);
+      if (window.fanoniSetTheme) window.fanoniSetTheme(next);
+    };
+
     return React.createElement('div', { style: { maxWidth: 860 } },
       React.createElement('h1', { style: { fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' } }, 'Settings'),
       React.createElement('p', { style: { color: 'var(--muted)', marginTop: 4, marginBottom: 24 } }, 'Clinic, note, and recording preferences'),
+
+      React.createElement(SCard, { title: 'Appearance', pad: '8px 28px 10px' },
+        React.createElement(SRow, { label: 'Theme', sub: 'Light, dark, or follow your system. Personal preference — not shared.',
+          last: true,
+          control: sSelect({ value: theme, onChange: onThemeChange,
+            options: [{ v: 'system', l: 'Match system' }, { v: 'light', l: 'Light' }, { v: 'dark', l: 'Dark' }] }) })),
 
       React.createElement(SCard, { title: 'Clinic profile' },
         React.createElement(SRow, { label: 'Clinic name', control: sInput({ value: name, onChange: setName }) }),
