@@ -12,6 +12,8 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { env } from '../env.js';
 import { log } from '../log.js';
+import { replaceAudioObject } from '../services/audio-object-lifecycle.js';
+import type { PoolClient } from 'pg';
 
 export const audioRouter = Router();
 audioRouter.use(requireAuth);
@@ -56,37 +58,41 @@ audioRouter.post('/:visitId/audio', requireRole('Owner', 'Admin', 'Provider'), u
       throw new HttpError(415, 'unsupported-media-type', 'Uploaded file is not a recognized audio format');
     }
 
-    const result = await withTenant(req.user!.tid, async (client) => {
-      const { rows } = await client.query<{ status: string }>(
-        `SELECT status FROM visits WHERE id = $1`,
-        [req.params.visitId],
-      );
-      const v = rows[0];
-      if (!v) throw new HttpError(404, 'not-found', 'Visit not found');
-      if (!['in-progress', 'error'].includes(v.status)) {
-        throw new HttpError(409, 'conflict', `Cannot upload audio for visit in status "${v.status}"`);
-      }
+    const rawDur = (req.body as { durationSec?: unknown } | undefined)?.durationSec;
+    const n = rawDur == null || rawDur === '' ? NaN : Number(rawDur);
+    const clientDurationSec = Number.isFinite(n) && n > 0 && n < 24 * 3600 ? Math.round(n) : null;
 
-      const stored = await storage.put(req.user!.tid, req.params.visitId, req.file!.buffer, req.file!.mimetype);
-
-      // #104/#105 — the client sends the recorder's wall-clock duration. It is
-      // authoritative: `NOW() - started_at` overcounts (it includes the setup +
-      // consent time before capture began) and the WebM container's own
-      // duration header is famously corrupt for MediaRecorder blobs.
-      const rawDur = (req.body as { durationSec?: unknown } | undefined)?.durationSec;
-      const n = rawDur == null || rawDur === '' ? NaN : Number(rawDur);
-      const clientDurationSec = Number.isFinite(n) && n > 0 && n < 24 * 3600 ? Math.round(n) : null;
-
-      await client.query(
-        `UPDATE visits
-            SET audio_path = $1, audio_mime = $2, audio_bytes = $3, audio_sha256 = $4,
-                ended_at = NOW(),
-                duration_sec = COALESCE($6::int, duration_sec, EXTRACT(EPOCH FROM (NOW() - started_at))::int),
-                updated_at = NOW()
-          WHERE id = $5`,
-        [stored.path, req.file!.mimetype, stored.bytes, stored.sha256, req.params.visitId, clientDurationSec],
-      );
-      return stored;
+    const result = await replaceAudioObject<PoolClient>({
+      runTransaction: (work) => withTenant(req.user!.tid, work),
+      lockCurrent: async (client) => {
+        const { rows } = await client.query<{ status: string; audio_path: string | null }>(
+          `SELECT status, audio_path FROM visits WHERE id = $1 FOR UPDATE`,
+          [req.params.visitId],
+        );
+        const visit = rows[0];
+        if (!visit) throw new HttpError(404, 'not-found', 'Visit not found');
+        if (!['in-progress', 'error'].includes(visit.status)) {
+          throw new HttpError(409, 'conflict', `Cannot upload audio for visit in status "${visit.status}"`);
+        }
+        return visit.audio_path;
+      },
+      writeObject: () => storage.put(
+        req.user!.tid, req.params.visitId, req.file!.buffer, req.file!.mimetype),
+      persistPointer: async (client, stored) => {
+        await client.query(
+          `UPDATE visits
+              SET audio_path = $1, audio_mime = $2, audio_bytes = $3, audio_sha256 = $4,
+                  ended_at = NOW(),
+                  duration_sec = COALESCE($6::int, duration_sec, EXTRACT(EPOCH FROM (NOW() - started_at))::int),
+                  updated_at = NOW()
+            WHERE id = $5`,
+          [stored.path, req.file!.mimetype, stored.bytes, stored.sha256, req.params.visitId, clientDurationSec],
+        );
+      },
+      removeObject: (path) => storage.remove(path),
+      onCleanupError: (phase, error) => log.error('audio object cleanup failed', {
+        phase, visitId: req.params.visitId, err: (error as Error).message,
+      }),
     });
 
     await writeAudit({

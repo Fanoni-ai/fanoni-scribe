@@ -37,7 +37,7 @@ const ts = Date.now().toString(36);
   const r = await req('/health', { token: '' });
   const h = await j(r);
   check('health', 'GET /health 200 ok+db', r.status === 200 && h.ok === true && h.db === true);
-  check('health', 'pipeline flags present', !!h.pipeline?.gemini && !!h.pipeline?.comprehendMedicalAugment);
+  check('health', 'public health is minimal', Object.keys(h).every((k) => ['ok', 'db', 'version'].includes(k)));
 }
 
 /* ── auth ───────────────────────────────────────────────────────────── */
@@ -55,6 +55,9 @@ const ts = Date.now().toString(36);
   check('auth', 'no token → 401', r.status === 401);
   r = await req('/patients', { token: 'garbage.token.here' });
   check('auth', 'bad token → 401', r.status === 401);
+  r = await req('/health/details');
+  const details = await j(r);
+  check('health', 'authenticated operational details present', r.status === 200 && !!details.pipeline?.gemini && !!details.pipeline?.comprehendMedicalAugment);
 }
 
 /* ── patients ───────────────────────────────────────────────────────── */

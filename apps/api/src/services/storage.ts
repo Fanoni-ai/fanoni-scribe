@@ -11,7 +11,7 @@
  * tenant prefix so future IAM policies can grant per-tenant access without
  * inspecting object metadata.
  */
-import { mkdir, writeFile, stat, readFile, unlink } from 'node:fs/promises';
+import { mkdir, writeFile, stat, readFile, unlink, readdir } from 'node:fs/promises';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -34,6 +34,7 @@ export interface Storage {
   size(path: string): Promise<number>;
   read(path: string): Promise<Buffer>;
   remove(path: string): Promise<void>;
+  list(): Promise<{ path: string; createdAt: Date }[]>;
   /** Optional: return a time-limited signed URL for direct browser access. */
   signedUrl?(path: string, expiresInMs?: number): Promise<string>;
 }
@@ -69,6 +70,27 @@ class LocalStorageDriver implements Storage {
 
   async remove(path: string): Promise<void> {
     await unlink(join(env.STORAGE_PATH, path)).catch(() => {});
+  }
+
+  async list(): Promise<{ path: string; createdAt: Date }[]> {
+    const out: { path: string; createdAt: Date }[] = [];
+    const walk = async (dir: string, prefix = ''): Promise<void> => {
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        const relative = prefix ? join(prefix, entry.name) : entry.name;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) await walk(full, relative);
+        else if (entry.isFile()) {
+          const fileStat = await stat(full);
+          out.push({
+            path: relative,
+            createdAt: fileStat.birthtimeMs > 0 ? fileStat.birthtime : fileStat.mtime,
+          });
+        }
+      }
+    };
+    await walk(env.STORAGE_PATH);
+    return out;
   }
 }
 
@@ -129,6 +151,14 @@ class GcsStorageDriver implements Storage {
 
   async remove(path: string): Promise<void> {
     await this.file(path).delete({ ignoreNotFound: true });
+  }
+
+  async list(): Promise<{ path: string; createdAt: Date }[]> {
+    const [files] = await this.client.bucket(this.bucketName).getFiles();
+    return files.map((file) => ({
+      path: file.name,
+      createdAt: new Date(file.metadata.timeCreated ?? file.metadata.updated ?? 0),
+    }));
   }
 
   async signedUrl(path: string, expiresInMs = 15 * 60_000): Promise<string> {
