@@ -47,6 +47,8 @@ export type AuditAction =
   | 'form.updated'
   | 'form.deleted'
   | 'form.response.created'
+  | 'form.share_link.created'
+  | 'form.share_link.revoked'
   | 'billing.checkout.started'
   | 'billing.portal.opened'
   | 'billing.subscription.updated'
