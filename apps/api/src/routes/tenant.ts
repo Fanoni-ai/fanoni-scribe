@@ -25,10 +25,12 @@ interface TenantRow {
   consent_template: string | null;
   audio_retention_days: number;
   transcript_retention_days: number;
+  include_citations: boolean;
+  ambient_mode: boolean;
   created_at: string;
 }
 
-const TENANT_COLS = 'id, name, region, tz, documentation_language, address, state_of_practice, consent_template, audio_retention_days, transcript_retention_days, created_at';
+const TENANT_COLS = 'id, name, region, tz, documentation_language, address, state_of_practice, consent_template, audio_retention_days, transcript_retention_days, include_citations, ambient_mode, created_at';
 
 function row2json(r: TenantRow) {
   return {
@@ -42,6 +44,9 @@ function row2json(r: TenantRow) {
     consentTemplate: r.consent_template,
     audioRetentionDays:      r.audio_retention_days,
     transcriptRetentionDays: r.transcript_retention_days,
+    /* #151 — formerly dead Settings toggles, now backed by real columns. */
+    includeCitations:        r.include_citations,
+    ambientMode:             r.ambient_mode,
     createdAt: r.created_at,
   };
 }
@@ -83,6 +88,9 @@ const UpdateInput = z.object({
   // per-tenant bucket lifecycles; the runtime contract is this cap.
   audioRetentionDays:      z.coerce.number().int().min(1).max(AUDIO_RETENTION_BUCKET_CAP_DAYS).optional(),
   transcriptRetentionDays: z.coerce.number().int().min(1).max(3650).optional(),
+  /* #151 — formerly dead Settings toggles. */
+  includeCitations:        z.boolean().optional(),
+  ambientMode:             z.boolean().optional(),
 });
 
 tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => {
@@ -100,6 +108,8 @@ tenantRouter.patch('/', requireRole('Owner','Admin'), async (req, res, next) => 
     if (body.consentTemplate !== undefined)       push('consent_template', body.consentTemplate);
     if (body.audioRetentionDays !== undefined)      push('audio_retention_days',      body.audioRetentionDays);
     if (body.transcriptRetentionDays !== undefined) push('transcript_retention_days', body.transcriptRetentionDays);
+    if (body.includeCitations !== undefined)        push('include_citations',         body.includeCitations);
+    if (body.ambientMode !== undefined)             push('ambient_mode',              body.ambientMode);
 
     if (fields.length === 0) {
       // No-op update — just return current row.

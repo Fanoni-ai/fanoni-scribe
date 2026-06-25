@@ -1,12 +1,20 @@
 /* Tiny formatters used by web pages. */
 
-export function fmtDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
+/* Em-dash placeholder rendered when duration is missing/NaN/negative. The
+ * visit-detail audio player used to show `NaN:NaN` here when a visit had no
+ * `duration_sec` (seeded visits, EHR imports, errored uploads) — #148. */
+export const DURATION_PLACEHOLDER = '—:—';
+
+export function fmtDuration(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return DURATION_PLACEHOLDER;
+  const total = Math.floor(seconds);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export function fmtMs(ms: number): string {
+export function fmtMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return DURATION_PLACEHOLDER;
   return fmtDuration(Math.floor(ms / 1000));
 }
 

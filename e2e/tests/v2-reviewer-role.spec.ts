@@ -83,6 +83,12 @@ test.describe('Reviewer role — chart-mutating controls hidden (#147)', () => {
     await page.getByText(/ICD-10 suggestions/i).first().scrollIntoViewIfNeeded();
     const accepts = await page.getByRole('button', { name: /^Accept$/ }).count();
     expect(accepts, 'Owner should see at least one Accept button').toBeGreaterThanOrEqual(1);
+
+    /* #148 regression — audio-less seeded visit must never render NaN:NaN
+     * in the recording widget. The placeholder waveform now reads "—:—" and
+     * disables the play/seek controls when v.duration is missing. */
+    const body = await page.locator('body').innerText();
+    expect(body, 'Visit detail must not show NaN:NaN anywhere').not.toMatch(/NaN/);
   });
 
   test('Reviewer SEES NO Accept/Dismiss buttons + "Pending review" placeholders', async ({ page }) => {
