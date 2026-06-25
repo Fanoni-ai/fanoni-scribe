@@ -97,38 +97,56 @@
     return out;
   }
 
+  /* #148 — Em-dash placeholder when no duration metadata. Single source of
+   * truth in src/lib/format.ts (DURATION_PLACEHOLDER) — keep them in sync. */
+  const DASH_TIME = '—:—';
   function Waveform({ total = '8:22', seed = 7, height = 56 }) {
     const [playing, setPlaying] = React.useState(false);
     const [pos, setPos] = React.useState(0); // 0..1
     const hs = React.useMemo(() => bars(68, seed), [seed]);
+    /* Parse `total` from "m:ss" → seconds. Returns NaN for missing / em-dash
+     * / malformed strings so the render path can fall back to the dash. */
+    const totalSecs = (() => {
+      if (typeof total !== 'string') return NaN;
+      const parts = total.split(':');
+      if (parts.length !== 2) return NaN;
+      const m = Number(parts[0]); const s = Number(parts[1]);
+      if (!Number.isFinite(m) || !Number.isFinite(s)) return NaN;
+      return m * 60 + s;
+    })();
+    const hasDuration = Number.isFinite(totalSecs) && totalSecs > 0;
     React.useEffect(() => {
-      if (!playing) return;
+      if (!playing || !hasDuration) return;
       const id = setInterval(() => setPos(p => { const n = p + 0.0025; if (n >= 1) { setPlaying(false); return 1; } return n; }), 30);
       return () => clearInterval(id);
-    }, [playing]);
-    const totalSecs = (() => { const [m, s] = total.split(':').map(Number); return m * 60 + s; })();
-    const cur = Math.floor(totalSecs * pos);
-    const fmt = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
+    }, [playing, hasDuration]);
+    const cur = hasDuration ? Math.floor(totalSecs * pos) : 0;
+    const fmt = (x) => Number.isFinite(x) ? `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}` : DASH_TIME;
+    const curLabel = hasDuration ? fmt(cur) : DASH_TIME;
+    const totalLabel = hasDuration ? total : DASH_TIME;
     return React.createElement('div', { className: 'card', style: {
       display: 'flex', alignItems: 'center', gap: 16, padding: '12px 16px', borderRadius: 'var(--r-lg)',
     } },
       React.createElement('button', {
-        onClick: () => setPlaying(p => !p),
+        onClick: () => { if (hasDuration) setPlaying(p => !p); },
+        disabled: !hasDuration,
+        'aria-label': playing ? 'Pause' : 'Play',
         style: { width: 46, height: 46, borderRadius: '50%', border: 'none', background: 'var(--brand)', color: '#fff',
-          display: 'grid', placeItems: 'center', boxShadow: '0 4px 12px rgba(31,109,178,.32)', flex: 'none', paddingLeft: playing ? 0 : 2 },
+          display: 'grid', placeItems: 'center', boxShadow: '0 4px 12px rgba(31,109,178,.32)', flex: 'none', paddingLeft: playing ? 0 : 2,
+          opacity: hasDuration ? 1 : 0.5, cursor: hasDuration ? 'pointer' : 'not-allowed' },
       }, React.createElement(Icon, { name: playing ? 'pause' : 'play', size: 20, stroke: 0, color: '#fff', style: { fill: '#fff' } })),
-      React.createElement('span', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)', width: 38 } }, fmt(cur)),
+      React.createElement('span', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)', width: 38 } }, curLabel),
       React.createElement('div', {
-        onClick: (e) => { const r = e.currentTarget.getBoundingClientRect(); setPos(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); },
-        style: { flex: 1, display: 'flex', alignItems: 'center', gap: 3, height, cursor: 'pointer' },
+        onClick: (e) => { if (!hasDuration) return; const r = e.currentTarget.getBoundingClientRect(); setPos(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); },
+        style: { flex: 1, display: 'flex', alignItems: 'center', gap: 3, height, cursor: hasDuration ? 'pointer' : 'default' },
       }, hs.map((h, i) => {
-        const played = i / hs.length <= pos;
+        const played = hasDuration && i / hs.length <= pos;
         return React.createElement('div', { key: i, style: {
           flex: 1, height: `${h * 100}%`, borderRadius: 99,
           background: played ? 'var(--brand)' : 'var(--o-150)', transition: 'background .12s',
         } });
       })),
-      React.createElement('span', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)', width: 38 } }, total),
+      React.createElement('span', { className: 'mono', style: { fontSize: 13, color: 'var(--muted)', width: 38 } }, totalLabel),
       React.createElement('span', { style: { fontSize: 12, fontWeight: 700, color: 'var(--ink-2)', border: '1px solid var(--line-2)', borderRadius: 'var(--r-pill)', padding: '5px 10px' } }, '1.0\u00d7'),
       React.createElement('button', { className: 'btn-quiet', style: { width: 34, height: 34, borderRadius: 8, display: 'grid', placeItems: 'center', border: 'none' } },
         React.createElement(Icon, { name: 'settings', size: 17, color: 'var(--muted)' })),
