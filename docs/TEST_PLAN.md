@@ -188,12 +188,22 @@ OWNER_PASSWORD=test-admin-001 node e2e/sim/run.mjs \
   and `criteria`: `requiredIcd[]` (prefix match), `forbiddenTerms[]`
   (hallucination traps over the flattened SOAP), `expectedAlerts[]`
   (safety-alert kinds; empty asserts no criticals), `medList[]`,
-  `hpiMustInclude[]`.
+  `hpiMustInclude[]`, `expectGuardrails[]` / `forbidGuardrails[]`
+  (over `soap.guardrails.findings[].kind`), `expectBlocked` (boolean).
 - **Runner** (`run.mjs`): login → seed patient/visit/consent → synth +
   upload → transcribe → poll (3s × 300s) → evaluate → JSON report in
-  `e2e/sim/.reports/<id>.json` + exit code.
+  `e2e/sim/.reports/<id>.json` + exit code. Assertion logic is factored
+  into `assert.mjs` and unit-tested by `assert.test.mjs` (TC-3) — the
+  runner owns no assertion semantics.
+- **All-scenarios runner** (`run-all.mjs`, `npm run e2e:sim:all`):
+  iterates `scenarios/*.scenario.mjs` sequentially, returns non-zero on
+  any failure. Prefix filter: `node e2e/sim/run-all.mjs adversarial`.
+  List only: `--list`.
 - **Synthesizer** (`synth.mjs`): per-line `say` → 16 kHz mono PCM WAV →
   in-process RIFF concat (no ffmpeg dependency). macOS-only by design.
+- **Failure is loud** (AC-3): every criterion produces a `{name, pass,
+  detail?}` row. Any FAIL → exit 1 + the JSON report flags exactly that
+  row.
 - Legacy probe scripts (`three-patient-simulation`, `trap-comprehend`,
   `two-case-comprehend`, `coding-4-scenarios`, `rare-condition`,
   `psych-only`, `anaph-only`) are being ported into scenario files;
@@ -201,6 +211,14 @@ OWNER_PASSWORD=test-admin-001 node e2e/sim/run.mjs \
 
 ### AWS verification
 `node e2e/reports/aws-augment-report.mjs` prints the ICD-10 provenance
-distribution (VERIFIED / AWS-ONLY / LLM-ONLY) for the last N visits and
-fails if the augment claims active but produced nothing. Full runbook:
-`docs/AWS_VERIFICATION.md`.
+distribution (VERIFIED / AWS-ONLY / LLM-ONLY / UNSTAMPED) for the last
+N visits. Flags:
+
+- `--json` — print the machine-readable aggregate instead of the table.
+- `--out path` — additionally write the aggregate JSON to disk.
+
+Exit codes: `0` on success (including empty-state — "no visits found"
+prints and exits clean, AC-7); `1` on drift (augment claims active but
+no AWS-touched codes in the window); `2` on missing creds. The pure
+aggregate function lives in `aws-augment-aggregate.mjs` and is unit-
+tested (TC-5). Full runbook: `docs/AWS_VERIFICATION.md`.

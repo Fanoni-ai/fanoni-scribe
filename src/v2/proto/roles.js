@@ -13,6 +13,11 @@
   const MATRIX = {
     create:        ['owner', 'admin', 'provider'], // new visit / add patient
     sign:          ['owner', 'provider'],
+    /* #147 — Accept/Dismiss on ICD-10 / E/M / CPT mutates the chart.
+     * Reviewer is strictly read-only (see ReadOnlyPill on the header).
+     * Without this gate the UI shipped the buttons even though the
+     * Sign button was hidden — defense-in-depth fail. */
+    reviewCodes:   ['owner', 'admin', 'provider'],
     editPatients:  ['owner', 'admin', 'provider'],
     analytics:     ['owner', 'admin', 'provider', 'reviewer'],
     teamManage:    ['owner', 'admin'],

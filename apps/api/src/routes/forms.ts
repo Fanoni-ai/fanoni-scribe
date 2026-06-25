@@ -19,6 +19,11 @@ import { withTenant } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { writeAudit } from '../audit.js';
+import { env } from '../env.js';
+import {
+  generateShareToken, hashShareToken,
+  DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS,
+} from '../lib/share-tokens.js';
 
 export const formsRouter = Router();
 formsRouter.use(requireAuth);
@@ -256,5 +261,129 @@ formsRouter.post('/:id/responses', async (req, res, next) => {
       action: 'form.response.created', targetId: row.id, targetLabel: req.params.id, outcome: 'success',
     }).catch(() => {});
     res.status(201).json(resp2json(row));
+  } catch (err) { next(err); }
+});
+
+/* ─── #155 — Share-link administration (Owner/Admin) ───────────────────
+ *
+ * Generate a tokenized URL a patient can open WITHOUT logging in.
+ * Plaintext token is returned ONCE here; only the SHA-256 hash is stored.
+ * The patient-facing route lives in routes/public-forms.ts.
+ */
+
+const ShareLinkCreate = z.object({
+  patientId:     z.string().min(1).optional(),
+  expiresInDays: z.coerce.number().int().min(1).max(MAX_EXPIRY_DAYS).optional(),
+  singleUse:     z.boolean().optional(),
+});
+
+/* POST /api/forms/:id/share-links — issue a new public-access token.
+ * Returned `token` is the only time the plaintext is visible. */
+formsRouter.post('/:id/share-links', requireRole('Owner', 'Admin'), async (req, res, next) => {
+  try {
+    const input = ShareLinkCreate.parse(req.body);
+    const plaintext = generateShareToken();
+    const hash = hashShareToken(plaintext);
+    const days = input.expiresInDays ?? DEFAULT_EXPIRY_DAYS;
+
+    const row = await withTenant(req.user!.tid, async (client) => {
+      /* Confirm the form belongs to this tenant + is not archived. */
+      const form = await client.query<{ id: string; status: string; archived_at: string | null }>(
+        `SELECT id, status, archived_at FROM clinic_forms WHERE id = $1`,
+        [req.params.id],
+      );
+      if (form.rows.length === 0) throw new HttpError(404, 'not-found', 'Form not found');
+      if (form.rows[0].archived_at) throw new HttpError(409, 'archived', 'Form is archived');
+
+      /* If a patientId was passed, confirm it's in this tenant too. */
+      if (input.patientId) {
+        const p = await client.query<{ id: string }>(`SELECT id FROM patients WHERE id = $1`, [input.patientId]);
+        if (p.rows.length === 0) throw new HttpError(404, 'not-found', 'Patient not found');
+      }
+
+      const { rows } = await client.query<{
+        id: string; expires_at: string; single_use: boolean;
+      }>(
+        `INSERT INTO form_share_links (tenant_id, form_id, patient_id, token_hash, created_by,
+                                       expires_at, single_use)
+         VALUES ($1, $2, $3, $4, $5, NOW() + ($6::int || ' days')::interval, $7)
+         RETURNING id, expires_at, single_use`,
+        [req.user!.tid, req.params.id, input.patientId ?? null, hash, req.user!.sub, days,
+         input.singleUse !== false /* default true */],
+      );
+      return rows[0];
+    });
+
+    /* The URL is constructed against the configured frontend origin so the
+     * link makes sense outside our domain (email/SMS distribution). */
+    const origin = env.FRONTEND_ORIGIN[0] ?? 'http://localhost:8088';
+    const url = `${origin}/p/forms?token=${encodeURIComponent(plaintext)}`;
+
+    writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'form.share_link.created',
+      targetId: row.id, targetLabel: req.params.id, outcome: 'success',
+    }).catch(() => {});
+
+    res.status(201).json({
+      id: row.id,
+      token: plaintext,       /* shown ONCE here */
+      url,
+      expiresAt: row.expires_at,
+      singleUse: row.single_use,
+    });
+  } catch (err) { next(err); }
+});
+
+/* GET /api/forms/:id/share-links — list active links for a form. */
+formsRouter.get('/:id/share-links', requireRole('Owner', 'Admin'), async (req, res, next) => {
+  try {
+    const rows = await withTenant(req.user!.tid, async (client) => {
+      const r = await client.query<{
+        id: string; expires_at: string; single_use: boolean;
+        used_count: number; last_used_at: string | null;
+        revoked_at: string | null; patient_id: string | null;
+        created_by: string | null; created_at: string;
+      }>(
+        `SELECT id, expires_at, single_use, used_count, last_used_at,
+                revoked_at, patient_id, created_by, created_at
+           FROM form_share_links
+          WHERE form_id = $1
+          ORDER BY created_at DESC`,
+        [req.params.id],
+      );
+      return r.rows;
+    });
+    res.json({
+      shareLinks: rows.map((r) => ({
+        id: r.id, expiresAt: r.expires_at, singleUse: r.single_use,
+        usedCount: r.used_count, lastUsedAt: r.last_used_at,
+        revokedAt: r.revoked_at, patientId: r.patient_id,
+        createdBy: r.created_by, createdAt: r.created_at,
+      })),
+    });
+  } catch (err) { next(err); }
+});
+
+/* POST /api/forms/:id/share-links/:linkId/revoke — soft-invalidate a link. */
+formsRouter.post('/:id/share-links/:linkId/revoke', requireRole('Owner', 'Admin'), async (req, res, next) => {
+  try {
+    const ok = await withTenant(req.user!.tid, async (client) => {
+      const r = await client.query<{ id: string }>(
+        `UPDATE form_share_links
+            SET revoked_at = NOW(), revoked_by = $1
+          WHERE id = $2 AND form_id = $3 AND revoked_at IS NULL
+        RETURNING id`,
+        [req.user!.sub, req.params.linkId, req.params.id],
+      );
+      return r.rows[0];
+    });
+    if (!ok) throw new HttpError(404, 'not-found', 'Share link not found or already revoked');
+    writeAudit({
+      tenantId: req.user!.tid, actorId: req.user!.sub, actorName: req.user!.name,
+      action: 'form.share_link.revoked',
+      targetId: ok.id, targetLabel: req.params.id, outcome: 'success',
+    }).catch(() => {});
+    res.status(204).end();
   } catch (err) { next(err); }
 });

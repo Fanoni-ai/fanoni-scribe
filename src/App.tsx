@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 
 const V2AppLazy = lazy(() => import('./v2/V2App'));
+const PublicFormPageLazy = lazy(() => import('./pages/public/PublicFormPage'));
 
 /* Route topology — the Figma design (src/v2) IS the product. Every path
  * renders V2; the old shell is gone (deleted 2026-06-12, see
@@ -34,6 +35,15 @@ export function App() {
       <Route path="/visit/:id/review"          element={<LegacyVisit />} />
       <Route path="/visit/:id/sign"            element={<LegacyVisit />} />
       <Route path="/visit/:patientId/briefing" element={<LegacyPatient />} />
+
+      {/* #155 — public, unauthenticated patient form (token in querystring).
+       * Mounted BEFORE the V2 catch-all so it never renders the workspace
+       * shell or the auth provider. */}
+      <Route path="/p/forms" element={
+        <Suspense fallback={null}>
+          <PublicFormPageLazy />
+        </Suspense>
+      } />
 
       {/* V2 — the Figma design, every other path. */}
       <Route path="*" element={

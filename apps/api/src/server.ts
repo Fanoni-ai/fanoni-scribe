@@ -24,6 +24,7 @@ import { testHelpersRouter } from './routes/test-helpers.js';
 import { templatesRouter } from './routes/templates.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { formsRouter } from './routes/forms.js';
+import { publicFormsRouter } from './routes/public-forms.js';
 import { billingRouter, stripeWebhookHandler } from './routes/billing.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { log } from './log.js';
@@ -215,6 +216,10 @@ export function createApp() {
   // MOUNTED BEFORE the catch-all '/api' routers below — clinicalRouter applies
   // requireAuth to anything entering it, which would 401 webhook requests.
   app.use('/api/webhooks', webhooksRouter);
+  // #155 — patient-facing form submission. PUBLIC by design: a tokenized
+  // URL is the only credential, validated by the route itself. Mounted
+  // BEFORE the authed /api/forms router so requireAuth never sees it.
+  app.use('/api/p', publicFormsRouter);
   // Admin endpoints — Owner-only. Mount before catch-all '/api'.
   app.use('/api/admin/suppressions', adminSuppressionsRouter);
   app.use('/api/admin/queue', adminQueueRouter);

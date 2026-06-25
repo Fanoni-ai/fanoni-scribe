@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { withTenant } from '../db.js';
 import { writeAudit } from '../audit.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { AUDIO_RETENTION_BUCKET_CAP_DAYS } from '../lib/retention.js';
 import { HttpError } from '../middleware/error.js';
 
 export const tenantRouter = Router();
@@ -58,7 +59,10 @@ tenantRouter.get('/', async (req, res, next) => {
       return rows[0];
     });
     if (!t) throw new HttpError(404, 'not-found', 'Tenant not found');
-    res.json(row2json(t));
+    /* #150 — surface the runtime audio-retention cap so the UI dropdown
+     * stays in lockstep with the GCS bucket lifecycle without duplicating
+     * the constant. */
+    res.json({ ...row2json(t), audioRetentionMaxDays: AUDIO_RETENTION_BUCKET_CAP_DAYS });
   } catch (err) { next(err); }
 });
 
@@ -70,12 +74,14 @@ const UpdateInput = z.object({
   address:                 z.string().max(500).nullable().optional(),
   stateOfPractice:         z.string().max(80).nullable().optional(),
   consentTemplate:         z.string().max(4000).nullable().optional(),
-  // Bounded by the GCS bucket lifecycle floor (currently 30 days set by
-  // deploy/scripts/04b-gcs-bucket.sh). Raising past 30 here without also
-  // raising the bucket lifecycle means audio is still deleted at 30 even
-  // though the consent text quotes a higher number — i.e. the consent
-  // becomes a lie. The CHECK constraint in migration 010 caps at 365.
-  audioRetentionDays:      z.coerce.number().int().min(1).max(30).optional(),
+  // Bounded by the GCS bucket lifecycle floor. The cap lives in one place
+  // (src/lib/retention.ts) so the API zod, the UI dropdown, and the bucket
+  // lifecycle deploy script stay in lockstep — bumping it without also
+  // raising the bucket lifecycle would make the consent text quote a
+  // longer retention than GCS actually honors (gotcha #7). The CHECK
+  // constraint in migration 010 allows up to 365 as future headroom for
+  // per-tenant bucket lifecycles; the runtime contract is this cap.
+  audioRetentionDays:      z.coerce.number().int().min(1).max(AUDIO_RETENTION_BUCKET_CAP_DAYS).optional(),
   transcriptRetentionDays: z.coerce.number().int().min(1).max(3650).optional(),
 });
 

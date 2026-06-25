@@ -1,9 +1,10 @@
 /* Audio synthesizer for simulation scenarios (issue #57 §4a).
  *
- * macOS-only by design: uses `say` to render each dialogue line as 16 kHz
- * mono PCM WAV with a distinct voice per speaker, then concatenates the
- * RIFF data chunks in-process (no ffmpeg/afconvert dependency — all clips
- * share the exact format, so concat = header + joined data).
+ * macOS (default) uses `say` to render each dialogue line as 16 kHz mono
+ * PCM WAV with a distinct voice per speaker; Linux falls back to
+ * `espeak-ng` + `sox` (same output format). Clips are then concatenated
+ * in-process (no ffmpeg dependency — all clips share the exact format,
+ * so concat = header + joined data).
  *
  *   node e2e/sim/synth.mjs e2e/sim/scenarios/<id>.scenario.mjs [outDir]
  *
@@ -13,8 +14,25 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const VOICES = { doctor: 'Samantha', patient: 'Fred', narrator: 'Samantha' };
+/* Voice mapping. `say` and `espeak-ng` use disjoint voice names, so each
+ * platform keeps its own. The two voices per speaker MUST sound different
+ * — diarized scenarios depend on acoustic separation. */
+const VOICES = process.platform === 'darwin'
+  ? { doctor: 'Samantha', patient: 'Fred', narrator: 'Samantha' }
+  : { doctor: 'en-us+f3', patient: 'en-us+m3', narrator: 'en-us+f3' };
 const FORMAT = 'LEI16@16000';   // 16-bit little-endian PCM, 16 kHz (mono is say's default)
+
+function renderClip(voice, text, outPath) {
+  if (process.platform === 'darwin') {
+    execFileSync('say', ['-v', voice, '-o', outPath, `--data-format=${FORMAT}`, text]);
+    return;
+  }
+  // Linux path: espeak-ng → AIFF, sox → 16 kHz/16-bit/mono PCM WAV.
+  const tmp = `${outPath}.aiff`;
+  execFileSync('espeak-ng', ['-v', voice, '-w', tmp, '--', text]);
+  execFileSync('sox', [tmp, '-c', '1', '-r', '16000', '-b', '16', '-e', 'signed-integer', outPath]);
+  rmSync(tmp, { force: true });
+}
 
 export async function synthesize(scenarioPath, outDir = '/tmp/scribe-sim') {
   const { default: scenario } = await import(resolve(scenarioPath));
@@ -28,7 +46,7 @@ export async function synthesize(scenarioPath, outDir = '/tmp/scribe-sim') {
 
   const clipPaths = lines.map((line, i) => {
     const p = join(clipsDir, `${String(i).padStart(3, '0')}.wav`);
-    execFileSync('say', ['-v', VOICES[line.speaker] ?? VOICES.narrator, '-o', p, `--data-format=${FORMAT}`, line.text]);
+    renderClip(VOICES[line.speaker] ?? VOICES.narrator, line.text, p);
     return p;
   });
 
