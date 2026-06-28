@@ -299,12 +299,12 @@
         desc && React.createElement('p', { style: { color: 'var(--muted)', fontSize: 14, marginTop: 5 } }, desc)),
       React.createElement('div', { style: { padding: '0 22px' } }, children));
   }
-  function SaveBar({ onSave, busy } = {}) {
+  function SaveBar({ onSave, onCancel, busy, dirty = false } = {}) {
     const gated = !!D.live && !onSave;   // wired sections pass onSave; the rest are preview-only on live data
     return React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, marginTop: 4 } },
       gated && React.createElement('span', { style: { fontSize: 13, color: 'var(--muted)', marginRight: 'auto' } }, 'Preview \u2014 these controls aren\u2019t wired to your clinic yet.'),
-      React.createElement('button', { className: 'btn btn-quiet', disabled: gated, style: gated ? { opacity: .5, cursor: 'not-allowed' } : null }, 'Cancel'),
-      React.createElement('button', { className: 'btn btn-primary', disabled: gated || !!busy, onClick: onSave, style: gated ? { opacity: .5, cursor: 'not-allowed' } : null }, busy ? 'Saving\u2026' : 'Save changes'));
+      React.createElement('button', { className: 'btn btn-quiet', disabled: gated || !dirty || !!busy, onClick: onCancel, style: gated ? { opacity: .5, cursor: 'not-allowed' } : null }, 'Cancel'),
+      React.createElement('button', { className: 'btn btn-primary', disabled: gated || !dirty || !!busy, onClick: onSave, style: gated ? { opacity: .5, cursor: 'not-allowed' } : null }, busy ? 'Saving\u2026' : 'Save changes'));
   }
   const grid = (cols, mb) => ({ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 18, marginBottom: mb });
 
@@ -343,11 +343,6 @@
   const sInput = (props) => React.createElement('input', Object.assign({ className: 'field', style: { width: 280, maxWidth: '100%', padding: '9px 12px', fontSize: 14, textAlign: 'right' } }, props.onChange ? { value: props.value == null ? '' : props.value, onChange: e => props.onChange(e.target.value), readOnly: props.readOnly } : { defaultValue: props.value, readOnly: props.readOnly }));
   const sSelect = ({ value, options, onChange, disabled }) => React.createElement('select', { className: 'field', disabled, style: { width: 'auto', minWidth: 140, maxWidth: 280, padding: '9px 36px 9px 12px', fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? .6 : 1, appearance: 'none', backgroundImage: SELECT_CHEV, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center' }, ...(onChange ? { value, onChange: e => onChange(e.target.value) } : { defaultValue: value }) },
     (options || [value]).map((o, i) => React.createElement('option', { key: i, value: typeof o === 'object' ? o.v : o }, typeof o === 'object' ? o.l : o)));
-  function PreviewToggle({ on }) {
-    const live = !!D.live;
-    return React.createElement('span', { title: live ? 'Preview — not wired to your clinic yet' : undefined, style: { opacity: live ? .45 : 1, pointerEvents: live ? 'none' : 'auto' } }, React.createElement(Toggle, { on }));
-  }
-
   const LANG_LABELS = { en: 'English (US)', es: 'Spanish', zh: 'Chinese', vi: 'Vietnamese', tl: 'Tagalog', ar: 'Arabic', fr: 'French', patient: "Patient's language" };
 
   /* US states + common IANA zones for the compliance-relevant fields
@@ -370,6 +365,19 @@
     /* BUG-027 — honest placeholder for clinic-profile fields the tenant API
      * doesn't carry yet (specialty/NPI/default-template/note-format). */
     const notSet = () => React.createElement('span', { style: { fontSize: 14, color: 'var(--faint)' } }, 'Not set');
+    const initial = {
+      name: t.name || 'Brightpath Family Clinic', lang: t.documentationLanguage || 'en',
+      audio: String(t.audioRetentionDays || 30), consentTpl: t.consentTemplate || '',
+      stateP: t.stateOfPractice || '', tz: t.timezone || 'America/Chicago',
+      address: t.address || '', txnRet: String(t.transcriptRetentionDays || 365),
+    };
+    const current = { name, lang, audio, consentTpl, stateP, tz, address, txnRet };
+    const dirty = Object.keys(initial).some(k => current[k] !== initial[k]);
+    const onCancel = () => {
+      setName(initial.name); setLang(initial.lang); setAudio(initial.audio);
+      setConsentTpl(initial.consentTpl); setStateP(initial.stateP); setTz(initial.tz);
+      setAddress(initial.address); setTxnRet(initial.txnRet);
+    };
     const onSave = () => save({
       name,
       documentationLanguage: lang,
@@ -413,8 +421,7 @@
       React.createElement(SCard, { title: 'Note defaults', pad: '8px 28px 10px' },
         React.createElement(SRow, { label: 'Default template', sub: 'Applied to new visits', control: live ? notSet() : sSelect({ value: 'SOAP — General', options: ['SOAP — General'], disabled: true }) }),
         React.createElement(SRow, { label: 'Note format', control: live ? notSet() : sSelect({ value: 'SOAP', options: ['SOAP', 'APSO', 'Narrative'], disabled: true }) }),
-        React.createElement(SRow, { label: 'Include citations', sub: 'Link note lines to transcript', control: React.createElement(PreviewToggle, { on: true }) }),
-        React.createElement(SRow, { label: 'Auto-sign clean notes', sub: 'Sign when confidence > 95%', last: true, control: React.createElement(PreviewToggle, { on: false }) })),
+        React.createElement(SRow, { label: 'Citations', sub: 'Generated note lines remain linked to transcript evidence', last: true, control: React.createElement('span', { style: { fontSize: 14, color: 'var(--ink-2)' } }, 'Always on') })),
 
       React.createElement(SCard, { title: 'Recording', pad: '8px 28px 10px' },
         React.createElement(SRow, { label: 'Transcription language', sub: 'Documentation language for drafted notes', control: sSelect({ value: lang, options: Object.entries(LANG_LABELS).map(([v, l]) => ({ v, l })), onChange: setLang }) }),
@@ -432,16 +439,10 @@
           onChange: setAudio,
         }) }),
         React.createElement(SRow, { label: 'Transcript retention', sub: 'How long unsigned draft transcripts are kept', control: sSelect({ value: txnRet, options: [{ v: '90', l: '90 days' }, { v: '180', l: '180 days' }, { v: '365', l: '1 year' }, { v: '1095', l: '3 years' }, { v: '2555', l: '7 years' }], onChange: setTxnRet }) }),
-        React.createElement(SRow, { label: 'Consent prompt', sub: 'Require consent before recording', control: React.createElement(PreviewToggle, { on: true }) }),
-        React.createElement(SRow, { label: 'Ambient mode', sub: 'Hands-free start on visit open', last: true, control: React.createElement(PreviewToggle, { on: true }) }),
+        React.createElement(SRow, { label: 'Recording consent', sub: 'Required before audio can be uploaded', control: React.createElement('span', { style: { fontSize: 14, color: 'var(--ink-2)' } }, 'Required') }),
         React.createElement('div', { style: { padding: '4px 0 16px' } },
           React.createElement('div', { style: { fontWeight: 600, fontSize: 14.5, marginBottom: 6 } }, 'Consent script'),
           React.createElement('textarea', { className: 'field', rows: 4, style: { resize: 'vertical', lineHeight: 1.55, fontSize: 13.5 }, value: consentTpl, onChange: e => setConsentTpl(e.target.value), placeholder: 'Leave empty for the standard copy. Placeholders: {provider}, {retention_days}.' }))),
-
-      React.createElement(SCard, { title: 'Integrations', pad: '8px 28px 10px' },
-        React.createElement(SRow, { label: 'EHR sync', sub: 'Push signed notes to the chart', control: React.createElement(PreviewToggle, { on: true }) }),
-        React.createElement(SRow, { label: 'Calendar', sub: "Pull the day's schedule", control: React.createElement(PreviewToggle, { on: true }) }),
-        React.createElement(SRow, { label: 'Fax', sub: 'Send notes to referring providers', last: true, control: React.createElement(PreviewToggle, { on: false }) })),
 
       // #113 — make the BAA + Privacy Policy reachable from inside the app
       // (they were only linked from the public marketing footer). go('baa') /
@@ -452,7 +453,7 @@
         React.createElement(SRow, { label: 'Privacy Policy', last: true,
           control: React.createElement('a', { 'data-testid': 'settings-view-privacy', onClick: () => go('privacy'), style: { cursor: 'pointer', fontSize: 14, fontWeight: 600, color: 'var(--o-700)' } }, 'View →') })),
 
-      React.createElement(SaveBar, { busy, onSave: live ? onSave : undefined }));
+      React.createElement(SaveBar, { busy, dirty, onCancel, onSave: live ? onSave : undefined }));
   }
 
   Object.assign(window, { Team, Analytics, Settings, ToggleRow });

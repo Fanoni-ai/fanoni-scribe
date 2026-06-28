@@ -106,7 +106,11 @@
       const id = setInterval(() => setPos(p => { const n = p + 0.0025; if (n >= 1) { setPlaying(false); return 1; } return n; }), 30);
       return () => clearInterval(id);
     }, [playing]);
-    const totalSecs = (() => { const [m, s] = total.split(':').map(Number); return m * 60 + s; })();
+    const totalSecs = (() => {
+      const [m, s] = String(total || '').split(':').map(Number);
+      const seconds = m * 60 + s;
+      return Number.isFinite(seconds) && seconds >= 0 ? seconds : 0;
+    })();
     const cur = Math.floor(totalSecs * pos);
     const fmt = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
     return React.createElement('div', { className: 'card', style: {
