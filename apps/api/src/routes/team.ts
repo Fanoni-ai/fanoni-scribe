@@ -65,6 +65,10 @@ const InviteInput = z.object({
   role:  z.enum(['Owner', 'Admin', 'Provider', 'Reviewer']),
 });
 
+/* Seat cap for clinics without a paid subscription (pilot). When a Stripe
+ * subscription exists, tenant_billing.seats is the authoritative cap instead. */
+const PILOT_SEAT_LIMIT = 25;
+
 /* POST /api/team/invite — create a single invite token + email it.
  *
  * Single-invite shape for now; bulk (array) lands in PR 2 with the
@@ -109,19 +113,55 @@ teamRouter.post('/invite', requireRole('Owner', 'Admin'), async (req, res, next)
         `A pending invite already exists for ${input.email}. Resend or cancel the existing one first.`);
     }
 
-    // Mint the invite.
+    // Mint the invite token up front so the seat-check and the INSERT can
+    // share one transaction below.
     const inviteId  = newId('inv');
     const tokenRaw  = randomBytes(32).toString('base64url');
     const tokenHash = sha256(tokenRaw);
 
-    await withTenant(req.user!.tid, async (client) => {
+    // Seat-limit enforcement (#55): active members + outstanding invites must
+    // stay under the tenant's seat cap (purchased subscription seats, else the
+    // pilot default). Blocks at the limit with 402.
+    //
+    // Quota consumption MUST be atomic with the INSERT. Counting in one
+    // transaction and inserting in a later one is a check-then-insert race:
+    // two concurrent invites at cap-1 both read `used < cap` and both insert,
+    // overfilling the plan. So we take a per-tenant, transaction-scoped
+    // advisory lock, then count AND insert in the SAME transaction. Concurrent
+    // inviters for the same tenant serialize on the lock; the waiter re-counts
+    // only after the holder commits and sees the seat it just consumed. The
+    // advisory lock is independent of RLS and always exists (unlike a
+    // tenant_billing row, which is absent for pilot tenants), and being
+    // xact-scoped it auto-releases on COMMIT/ROLLBACK.
+    const seat = await withTenant(req.user!.tid, async (client) => {
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext('team-seat'), hashtext($1))`,
+        [req.user!.tid]);
+      const { rows: [m] } = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM users WHERE tenant_id = $1 AND COALESCE(status, 'active') = 'active'`,
+        [req.user!.tid]);
+      const { rows: [p] } = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM team_invites
+          WHERE tenant_id = $1 AND accepted_at IS NULL AND cancelled_at IS NULL`,
+        [req.user!.tid]);
+      const { rows: [b] } = await client.query<{ seats: number | null }>(
+        `SELECT seats FROM tenant_billing WHERE tenant_id = $1`, [req.user!.tid]);
+      const purchased = Number(b?.seats ?? 0);
+      const cap  = purchased > 0 ? purchased : PILOT_SEAT_LIMIT;
+      const used = Number(m.n) + Number(p.n);
+      if (used >= cap) return { ok: false as const, cap };
       await client.query(
         `INSERT INTO team_invites
            (id, tenant_id, email, name, role, token_hash, invited_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [inviteId, req.user!.tid, input.email, input.name, input.role, tokenHash, req.user!.sub],
       );
+      return { ok: true as const, cap };
     });
+    if (!seat.ok) {
+      throw new HttpError(402, 'seat-limit',
+        `All ${seat.cap} seats are in use. Remove a member or upgrade your plan before inviting someone new.`);
+    }
 
     const frontendBase = env.FRONTEND_ORIGIN[0]?.replace(/\/$/, '') ?? 'https://scribe.fanoni.ai';
     const acceptLink = `${frontendBase}/accept-invite?token=${tokenRaw}`;
