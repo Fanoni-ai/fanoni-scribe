@@ -9,6 +9,12 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError } from '../middleware/error.js';
 import { recordConsent, requiredSignersForVisit } from '../services/consent-store.js';
 import { evaluateSafety } from '../services/safety-checks.js';
+import {
+  upsertPatient, upsertEncounter, upsertComposition, writeSignProvenance,
+  FhirStoreNotConfiguredError,
+} from '../services/fhir-store.js';
+import { env } from '../env.js';
+import { log } from '../log.js';
 
 export const visitsRouter = Router();
 visitsRouter.use(requireAuth);
@@ -375,9 +381,89 @@ visitsRouter.post('/:id/sign', requireRole('Owner', 'Provider'), async (req, res
       action: 'visit.signed', targetKind: 'visit', targetId: req.params.id,
       outcome: 'success', req,
     });
+
+    // Fire-and-forget FHIR Provenance writes — only when a FHIR backend is
+    // configured. A failure logs but does NOT block the sign response; the
+    // audit row above is always written regardless.
+    if (env.FHIR_BACKEND !== 'postgres') {
+      void writeFhirSignProvenance(visit, req.user!.sub, req.user!.name).catch((err: Error) => {
+        const name = err instanceof FhirStoreNotConfiguredError ? 'FhirStoreNotConfiguredError' : err.constructor.name;
+        log.error('fhir-store: sign provenance failed (non-blocking)', {
+          visitId: req.params.id, err: err.message, type: name,
+        });
+      });
+    }
+
     res.json(row2json(visit));
   } catch (err) { next(err); }
 });
+
+/* Build FHIR Composition + three Provenance resources recording AI generation,
+ * provider review, and legal signature for a freshly-signed visit.
+ *
+ * Runs async after the HTTP 200 is sent — failures are logged but never surface
+ * to the provider. Called only when FHIR_BACKEND != 'postgres'. */
+async function writeFhirSignProvenance(visit: VisitRow, _practitionerId: string, practitionerName: string): Promise<void> {
+  const signedAt = visit.signed_at ?? new Date().toISOString();
+
+  // Build a minimal plain-text note from the denormalized SOAP blob so the
+  // Composition section text is human-readable in a FHIR viewer.
+  const soap = visit.soap as {
+    chiefComplaint?: string;
+    hpi?: string;
+    assessment?: string[];
+    plan?: string[];
+  } | null;
+  const noteLines: string[] = [];
+  if (soap?.chiefComplaint) noteLines.push(`Chief Complaint: ${soap.chiefComplaint}`);
+  if (soap?.hpi)            noteLines.push(`HPI: ${soap.hpi}`);
+  if (soap?.assessment?.length) noteLines.push(`Assessment:\n${soap.assessment.map((s) => `- ${s}`).join('\n')}`);
+  if (soap?.plan?.length)   noteLines.push(`Plan:\n${soap.plan.map((s) => `- ${s}`).join('\n')}`);
+  const noteText = noteLines.join('\n\n') || 'See encounter record.';
+
+  // 1. Ensure Patient + Encounter exist in the FHIR Store.
+  const { id: patientFhirId } = await upsertPatient({
+    id: visit.patient_id,
+    name: visit.patient_name,
+    dob: visit.patient_dob,
+    sex: visit.patient_sex as 'F' | 'M' | 'X' | 'U' | null,
+    mrn: visit.patient_mrn ?? visit.patient_id,
+    phone: null,
+    email: null,
+  });
+
+  const fhirStatus: 'in-progress' | 'finished' | 'cancelled' = 'finished';
+  const { id: encounterFhirId } = await upsertEncounter({
+    id: visit.id,
+    patientId: visit.patient_id,
+    providerName: visit.provider_name,
+    startedAt: visit.started_at,
+    endedAt: visit.ended_at,
+    status: fhirStatus,
+    chiefComplaint: visit.chief_complaint,
+  }, patientFhirId);
+
+  // 2. Write the Composition (the signed SOAP note itself).
+  const { id: compositionFhirId } = await upsertComposition({
+    id: visit.id,
+    patientFhirId,
+    encounterFhirId,
+    date: signedAt,
+    authorDisplay: practitionerName,
+    noteText,
+  });
+
+  // 3. Write the three Provenance resources.
+  const modelLabel = `Fanoni Scribe / ${env.GEMINI_PRO_MODEL}`;
+  await writeSignProvenance({
+    visitId: visit.id,
+    compositionFhirId,
+    generatedAt: visit.started_at,
+    signedAt,
+    practitionerName,
+    modelLabel,
+  });
+}
 
 /* POST /api/visits/:id/amend — HIPAA addendum on a SIGNED visit.
  *

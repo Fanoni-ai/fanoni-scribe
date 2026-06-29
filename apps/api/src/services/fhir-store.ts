@@ -352,6 +352,175 @@ export async function upsertDocumentReference(d: InternalDocumentRef): Promise<{
   } as MinimalResource));
 }
 
+// ── Composition ───────────────────────────────────────────────────────────────
+
+export interface InternalComposition {
+  /** Fanoni internal visit id — used as the identifier value. */
+  id: string;
+  patientFhirId: string;
+  encounterFhirId: string;
+  /** ISO-8601 signed timestamp. */
+  date: string;
+  /** Display name of the attesting practitioner. */
+  authorDisplay: string;
+  /** FHIR Practitioner reference for the attesting author, if available. */
+  authorReference?: string;
+  /** Plain-text SOAP note content. */
+  noteText: string;
+}
+
+export async function upsertComposition(c: InternalComposition): Promise<{ id: string; created: boolean }> {
+  return upsert('Composition', 'composition', c.id, () => ({
+    resourceType: 'Composition',
+    status: 'final',
+    type: {
+      coding: [{ system: 'http://loinc.org', code: '11506-3', display: 'Progress note' }],
+      text: 'SOAP Note',
+    },
+    subject: { reference: `Patient/${c.patientFhirId}` },
+    encounter: { reference: `Encounter/${c.encounterFhirId}` },
+    date: c.date,
+    author: [
+      c.authorReference
+        ? { reference: c.authorReference, display: c.authorDisplay }
+        : { display: c.authorDisplay },
+    ],
+    title: 'Encounter SOAP Note',
+    attester: [{
+      mode: 'legal',
+      time: c.date,
+      party: c.authorReference
+        ? { reference: c.authorReference, display: c.authorDisplay }
+        : { display: c.authorDisplay },
+    }],
+    section: [{
+      title: 'SOAP Note',
+      code: { coding: [{ system: 'http://loinc.org', code: '11506-3' }] },
+      text: { status: 'generated', div: `<div xmlns="http://www.w3.org/1999/xhtml">${c.noteText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>` },
+    }],
+  } as MinimalResource));
+}
+
+// ── Provenance ────────────────────────────────────────────────────────────────
+
+export interface SignProvenanceArgs {
+  /** Fanoni internal visit id — used to derive stable Provenance ids. */
+  visitId: string;
+  /** FHIR Composition id produced by upsertComposition. */
+  compositionFhirId: string;
+  /** FHIR DocumentReference id for the transcript, if it was written. */
+  transcriptDocRefFhirId?: string;
+  /** ISO-8601 timestamp of when the AI generated the note (visit.started_at). */
+  generatedAt: string;
+  /** ISO-8601 timestamp of when the provider signed the note. */
+  signedAt: string;
+  /** Practitioner display name (always available). */
+  practitionerName: string;
+  /** FHIR Practitioner reference if the practitioner has a FHIR id. */
+  practitionerReference?: string;
+  /** Human-readable model label, e.g. "Fanoni Scribe / gemini-2.5-pro". */
+  modelLabel: string;
+}
+
+/* Write three Provenance resources that chain custody for a signed SOAP note:
+ *   1. Generation  — AI assembler created the Composition from the transcript.
+ *   2. Review      — Practitioner authored / reviewed the draft.
+ *   3. Signature   — Practitioner legally attested and signed.
+ *
+ * Each resource is upserted (PUT if exists, POST if new) via the same
+ * identifier-based dedup as every other resource in this module.
+ * Failures are thrown; callers should catch and log without blocking sign. */
+export async function writeSignProvenance(args: SignProvenanceArgs): Promise<void> {
+  const compositionRef = `Composition/${args.compositionFhirId}`;
+  const practitionerWho = args.practitionerReference
+    ? { reference: args.practitionerReference, display: args.practitionerName }
+    : { display: args.practitionerName };
+
+  // 1. Generation Provenance — AI model assembled the note.
+  await upsert('Provenance', 'provenance-generation', args.visitId, () => ({
+    resourceType: 'Provenance',
+    target: [{ reference: compositionRef }],
+    recorded: args.generatedAt,
+    activity: {
+      coding: [{
+        system: 'http://terminology.hl7.org/CodeSystem/v3-DataOperation',
+        code: 'CREATE',
+        display: 'Create',
+      }],
+    },
+    agent: [{
+      type: {
+        coding: [{
+          system: 'http://terminology.hl7.org/CodeSystem/provenance-participant-type',
+          code: 'assembler',
+          display: 'Assembler',
+        }],
+      },
+      who: { display: args.modelLabel },
+    }],
+    entity: args.transcriptDocRefFhirId
+      ? [{ role: 'source', what: { reference: `DocumentReference/${args.transcriptDocRefFhirId}` } }]
+      : undefined,
+  } as MinimalResource));
+
+  // 2. Review Provenance — Practitioner authored / reviewed the draft before signing.
+  await upsert('Provenance', 'provenance-review', args.visitId, () => ({
+    resourceType: 'Provenance',
+    target: [{ reference: compositionRef }],
+    recorded: args.signedAt,
+    activity: {
+      coding: [{
+        system: 'http://terminology.hl7.org/CodeSystem/v3-DataOperation',
+        code: 'UPDATE',
+        display: 'Update',
+      }],
+    },
+    agent: [{
+      type: {
+        coding: [{
+          system: 'http://terminology.hl7.org/CodeSystem/provenance-participant-type',
+          code: 'author',
+          display: 'Author',
+        }],
+      },
+      who: practitionerWho,
+    }],
+  } as MinimalResource));
+
+  // 3. Signature Provenance — Practitioner legally attested the final note.
+  await upsert('Provenance', 'provenance-signature', args.visitId, () => ({
+    resourceType: 'Provenance',
+    target: [{ reference: compositionRef }],
+    recorded: args.signedAt,
+    activity: {
+      coding: [{
+        system: 'http://terminology.hl7.org/CodeSystem/v3-DataOperation',
+        code: 'ATTEST',
+        display: 'Attest',
+      }],
+    },
+    agent: [{
+      type: {
+        coding: [{
+          system: 'http://terminology.hl7.org/CodeSystem/provenance-participant-type',
+          code: 'attester',
+          display: 'Attester',
+        }],
+      },
+      who: practitionerWho,
+    }],
+    signature: [{
+      type: [{
+        system: 'urn:iso-astm:E1762-95:2013',
+        code: '1.2.840.10065.1.12.1.1',
+        display: "Author's Signature",
+      }],
+      when: args.signedAt,
+      who: practitionerWho,
+    }],
+  } as MinimalResource));
+}
+
 // ── Convenience: read all FHIR resources for a patient ─────────────────────
 
 export async function searchPatientsByName(query: string, limit = 20): Promise<{ id: string; name: string; mrn?: string }[]> {
