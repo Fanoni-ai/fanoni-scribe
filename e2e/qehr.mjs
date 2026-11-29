@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ headless: true });
+const p = await b.newContext().then(c => c.newPage());
+await p.goto('http://localhost:5174/signin', { waitUntil: 'domcontentloaded' }).catch(e => console.log('goto err', e.message));
+await p.waitForTimeout(1500);
+console.log('url:', p.url(), 'title:', await p.title().catch(() => '?'));
+const inputs = await p.locator('input').evaluateAll(els => els.map(e => ({ type: e.type, name: e.name, placeholder: e.placeholder, id: e.id, ariaLabel: e.getAttribute('aria-label') })));
+console.log('inputs:', JSON.stringify(inputs, null, 1));
+const buttons = await p.locator('button').evaluateAll(els => els.map(e => (e.innerText || '').trim()).filter(Boolean));
+console.log('buttons:', JSON.stringify(buttons));
+await b.close();

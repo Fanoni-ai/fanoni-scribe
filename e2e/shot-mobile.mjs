@@ -1,0 +1,22 @@
+// Capture mobile (375px) renders for the Figma fidelity audit.
+import { chromium } from 'playwright';
+import { mkdirSync } from 'fs';
+const OUT = '/tmp/scribe-shots';
+mkdirSync(OUT, { recursive: true });
+const b = await chromium.launch({ headless: true });
+const ctx = await b.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true });
+const p = await ctx.newPage();
+const shot = async (n) => { await p.waitForTimeout(700); await p.screenshot({ path: `${OUT}/m-${n}.png`, fullPage: true }); console.log('saved m-' + n); };
+const go = async (path, n) => { try { await p.goto('http://localhost:8088' + path); await p.waitForLoadState('domcontentloaded'); await shot(n); } catch (e) { console.log('FAIL', n, e.message); } };
+await go('/', 'landing');
+await go('/signin', 'signin');
+await go('/signup', 'signup');
+await p.goto('http://localhost:8088/signin'); await p.waitForLoadState('domcontentloaded');
+await p.fill('input[type="email"]', 'admin@fanoni.local');
+await p.fill('input[type="password"]', 'test-admin-001');
+await p.getByRole('button', { name: /sign in/i }).first().click();
+await p.waitForURL('**/dashboard', { timeout: 20000 }).catch(() => {});
+await shot('dashboard');
+for (const [path, n] of [['/visits','visits'],['/patients','patients'],['/team','team'],['/analytics','analytics'],['/templates','templates'],['/community','community'],['/forms','forms'],['/settings','settings'],['/billing','billing'],['/profile','profile'],['/audit','audit']]) await go(path, n);
+await b.close();
+console.log('done');

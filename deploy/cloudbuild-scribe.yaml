@@ -1,0 +1,14 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --build-arg
+      - VITE_GOOGLE_OAUTH_CLIENT_ID=${_VITE_GOOGLE_OAUTH_CLIENT_ID}
+      - -t
+      - ${_IMG_SCRIBE}:${_IMAGE_TAG}
+      - -t
+      - ${_IMG_SCRIBE}:latest
+      - .
+images:
+  - ${_IMG_SCRIBE}:${_IMAGE_TAG}
+  - ${_IMG_SCRIBE}:latest
